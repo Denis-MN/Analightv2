@@ -1,0 +1,138 @@
+# Local stack for Analight LabFlow v2 (P0-02, NFR-12). Local development only.
+# Sized for an 8 GB Mac with Docker set to 4 GB (docs/architecture/18).
+#
+#   pnpm stack:up        Postgres only (enough for most backend work)
+#   pnpm stack:up:all    Postgres, login service, object storage, mail catcher
+#   docker compose --profile auth up -d     Postgres, login service and Mailpit
+#   docker compose --profile storage up -d  Postgres and object storage
+#
+# Every port binds to 127.0.0.1 only. Values come from .env (copy .env.example).
+# Synthetic data only. Never load real patient data into this stack (D-45).
+
+name: labflow
+
+services:
+  postgres:
+    image: postgres:16.16-alpine3.24
+    restart: unless-stopped
+    mem_limit: 512m
+    environment:
+      POSTGRES_DB: labflow
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?copy .env.example to .env}
+      LABFLOW_OWNER_PASSWORD: ${LABFLOW_OWNER_PASSWORD:?copy .env.example to .env}
+      LABFLOW_APP_PASSWORD: ${LABFLOW_APP_PASSWORD:?copy .env.example to .env}
+      LABFLOW_AUTH_PASSWORD: ${LABFLOW_AUTH_PASSWORD:?copy .env.example to .env}
+    # Tuned for low memory. Production settings live with the provider (P0-13).
+    command:
+      - postgres
+      - -c
+      - shared_buffers=128MB
+      - -c
+      - effective_cache_size=256MB
+      - -c
+      - work_mem=4MB
+      - -c
+      - maintenance_work_mem=64MB
+      - -c
+      - max_connections=40
+      - -c
+      - wal_buffers=4MB
+      - -c
+      - max_wal_size=512MB
+      - -c
+      - log_min_duration_statement=500
+    ports:
+      - '127.0.0.1:${POSTGRES_PORT:-5432}:5432'
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./docker/postgres/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d labflow']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  gotrue:
+    image: supabase/auth:v2.199.0
+    profiles: [auth, all]
+    restart: unless-stopped
+    mem_limit: 128m
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
+    environment:
+      GOTRUE_API_HOST: 0.0.0.0
+      PORT: 9999
+      API_EXTERNAL_URL: http://localhost:9999
+      GOTRUE_SITE_URL: http://localhost:5173
+      GOTRUE_DB_DRIVER: postgres
+      GOTRUE_DB_DATABASE_URL: postgres://labflow_auth:${LABFLOW_AUTH_PASSWORD}@postgres:5432/labflow?search_path=auth&sslmode=disable
+      GOTRUE_JWT_SECRET: ${GOTRUE_JWT_SECRET:?copy .env.example to .env}
+      GOTRUE_JWT_EXP: 900
+      GOTRUE_JWT_AUD: authenticated
+      GOTRUE_JWT_ADMIN_ROLES: service_role
+      GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
+      # Public signup is off. All signups go through our /auth/register (doc 14, CTL-23).
+      GOTRUE_DISABLE_SIGNUP: 'true'
+      GOTRUE_EXTERNAL_EMAIL_ENABLED: 'true'
+      GOTRUE_EXTERNAL_PHONE_ENABLED: 'false'
+      GOTRUE_MAILER_AUTOCONFIRM: 'false'
+      GOTRUE_SECURITY_REFRESH_TOKEN_ROTATION_ENABLED: 'true'
+      GOTRUE_SECURITY_REFRESH_TOKEN_REUSE_INTERVAL: 0
+      GOTRUE_MFA_TOTP_ENROLL_ENABLED: 'true'
+      GOTRUE_MFA_TOTP_VERIFY_ENABLED: 'true'
+      GOTRUE_SMTP_HOST: mailpit
+      GOTRUE_SMTP_PORT: 1025
+      GOTRUE_SMTP_ADMIN_EMAIL: no-reply@labflow.localhost
+      GOTRUE_SMTP_SENDER_NAME: LabFlow (local)
+      GOTRUE_LOG_LEVEL: info
+    ports:
+      - '127.0.0.1:${GOTRUE_PORT:-9999}:9999'
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://localhost:9999/health']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Local stand-in for S3 compatible object storage (Lineserve in staging and production).
+  # RustFS replaces MinIO, which stopped publishing container images.
+  objectstore:
+    image: rustfs/rustfs:1.0.7
+    profiles: [storage, all]
+    restart: unless-stopped
+    mem_limit: 256m
+    environment:
+      RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY:?copy .env.example to .env}
+      RUSTFS_SECRET_KEY: ${S3_SECRET_KEY:?copy .env.example to .env}
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ENABLE: 'true'
+      RUSTFS_CONSOLE_ADDRESS: 0.0.0.0:9001
+    ports:
+      - '127.0.0.1:${S3_PORT:-9000}:9000'
+      - '127.0.0.1:${S3_CONSOLE_PORT:-9001}:9001'
+    volumes:
+      - objectstore-data:/data
+
+  mailpit:
+    image: axllent/mailpit:v1.34.1
+    profiles: [auth, mail, all]
+    restart: unless-stopped
+    mem_limit: 64m
+    environment:
+      MP_MAX_MESSAGES: 500
+    ports:
+      - '127.0.0.1:${MAILPIT_SMTP_PORT:-1025}:1025'
+      - '127.0.0.1:${MAILPIT_UI_PORT:-8025}:8025'
+    healthcheck:
+      test: ['CMD', '/mailpit', 'readyz']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  postgres-data:
+  objectstore-data:

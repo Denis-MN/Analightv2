@@ -12,7 +12,16 @@
     "typecheck": "turbo run typecheck && tsc -p tsconfig.json --noEmit",
     "lint": "eslint . --max-warnings 0 && prettier --check .",
     "format": "prettier --write .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "dev": "pnpm stack:up:all",
+    "stack:up": "docker compose up -d --wait",
+    "stack:up:all": "docker compose --profile all up -d --wait",
+    "stack:down": "docker compose --profile all down",
+    "stack:ps": "docker compose --profile all ps",
+    "stack:logs": "docker compose --profile all logs -f --tail 100",
+    "stack:mem": "docker stats --no-stream --format \"table {{.Name}}\t{{.MemUsage}}\t{{.CPUPerc}}\"",
+    "stack:wipe": "docker compose --profile all down --volumes",
+    "db:seed": "pnpm --filter @labflow/db seed"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
@@ -21,9 +30,11 @@
     "eslint-config-prettier": "^10.1.9",
     "globals": "^17.15.0",
     "prettier": "^3.10.2",
+    "tsx": "^4.23.15",
     "turbo": "^2.11.13",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.74.0",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "yaml": "^2.9.1"
   }
 }

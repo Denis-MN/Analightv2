@@ -1,0 +1,67 @@
+import { describe, expect, it } from 'vitest';
+import { assertSeedAllowed, SeedRefusedError } from './guard.js';
+
+const ok = {
+  databaseUrl: 'postgres://labflow_owner:secret-pw@localhost:5432/labflow',
+  labflowEnv: 'local',
+  nodeEnv: 'development',
+};
+
+describe('seed guard (NFR-12)', () => {
+  it('allows the local database', () => {
+    expect(() => {
+      assertSeedAllowed(ok);
+    }).not.toThrow();
+  });
+
+  it.each([
+    'postgres://labflow_owner:pw@127.0.0.1:5432/labflow',
+    'postgresql://labflow_owner:pw@[::1]:5432/labflow',
+    'postgres://labflow_owner:pw@LOCALHOST:5433/labflow_test',
+  ])('allows loopback URL %s', (databaseUrl) => {
+    expect(() => {
+      assertSeedAllowed({ ...ok, databaseUrl });
+    }).not.toThrow();
+  });
+
+  it.each([
+    ['LABFLOW_ENV missing', { labflowEnv: undefined }],
+    ['LABFLOW_ENV staging', { labflowEnv: 'staging' }],
+    ['LABFLOW_ENV Local (case)', { labflowEnv: 'Local' }],
+    ['NODE_ENV production', { nodeEnv: 'production' }],
+    ['URL missing', { databaseUrl: undefined }],
+    ['URL empty', { databaseUrl: '' }],
+    ['URL invalid', { databaseUrl: 'not a url' }],
+    ['not postgres', { databaseUrl: 'mysql://u:p@localhost/labflow' }],
+    ['remote host', { databaseUrl: 'postgres://u:p@db.servercore.ke:5432/labflow' }],
+    ['remote IP', { databaseUrl: 'postgres://u:p@10.0.0.5:5432/labflow' }],
+    ['compose service name', { databaseUrl: 'postgres://u:p@postgres:5432/labflow' }],
+    ['host override', { databaseUrl: 'postgres://u:p@localhost/labflow?host=db.example.ke' }],
+    ['hostaddr override', { databaseUrl: 'postgres://u:p@localhost/labflow?hostaddr=10.0.0.5' }],
+    ['no database name', { databaseUrl: 'postgres://u:p@localhost:5432/' }],
+    ['production db name', { databaseUrl: 'postgres://u:p@localhost/labflow_prod' }],
+    ['staging db name', { databaseUrl: 'postgres://u:p@localhost/labflow_staging' }],
+    ['rehearsal db name', { databaseUrl: 'postgres://u:p@localhost/rehearsal_01' }],
+    ['tunnelled live db', { databaseUrl: 'postgres://u:p@localhost:6543/labflow_live' }],
+    ['restore db name', { databaseUrl: 'postgres://u:p@localhost/restore_check' }],
+    ['production user', { databaseUrl: 'postgres://prod_owner:p@localhost/labflow' }],
+  ])('refuses: %s', (_label, change) => {
+    expect(() => {
+      assertSeedAllowed({ ...ok, ...change });
+    }).toThrow(SeedRefusedError);
+  });
+
+  it('never puts the password in the error message', () => {
+    let message = '';
+    try {
+      assertSeedAllowed({
+        ...ok,
+        databaseUrl: 'postgres://u:super-secret-pw@db.example.ke/labflow',
+      });
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toContain('not localhost');
+    expect(message).not.toContain('super-secret-pw');
+  });
+});
