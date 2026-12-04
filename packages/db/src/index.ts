@@ -1,3 +1,3 @@
-// Drizzle schema, SQL migrations, RLS policies, seeds, test factories. Built in P0-03
-// Placeholder from P0-01 (repo bootstrap). Real code arrives in its Phase 0 task.
-export {};
+// Drizzle schema, SQL migrations, RLS policies, seeds, test factories (P0-02 onward).
+export { assertSeedAllowed, SeedRefusedError } from './seed/guard.js';
+export type { SeedTarget } from './seed/guard.js';
