@@ -1,0 +1,33 @@
+-- Cluster roles for LabFlow (P0-02, P0-03, SEC-C-05). Run as the admin role.
+-- Idempotent: safe to run again. No role here is a superuser or has BYPASSRLS
+-- (CLAUDE.md, doc 05 section 2.14). The schema guard checks this in CI.
+--
+-- Variables: owner_pw, app_pw, auth_pw.
+
+\set ON_ERROR_STOP on
+
+SELECT format('CREATE ROLE labflow_owner LOGIN PASSWORD %L', :'owner_pw')
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'labflow_owner') \gexec
+SELECT format('CREATE ROLE labflow_app LOGIN PASSWORD %L', :'app_pw')
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'labflow_app') \gexec
+SELECT format('CREATE ROLE labflow_auth LOGIN PASSWORD %L', :'auth_pw')
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'labflow_auth') \gexec
+
+-- Set the attributes every time, so a role made some other way is corrected.
+ALTER ROLE labflow_owner NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
+ALTER ROLE labflow_app   NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
+ALTER ROLE labflow_auth  NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION;
+
+-- Owner: runs migrations only. Long statements allowed, but never waits long on a lock.
+ALTER ROLE labflow_owner SET search_path = app, pg_catalog;
+ALTER ROLE labflow_owner SET lock_timeout = '10s';
+ALTER ROLE labflow_owner SET statement_timeout = '10min';
+
+-- App: API and worker. Short statements, no idle open transactions.
+ALTER ROLE labflow_app SET search_path = app, pg_catalog;
+ALTER ROLE labflow_app SET statement_timeout = '15s';
+ALTER ROLE labflow_app SET lock_timeout = '5s';
+ALTER ROLE labflow_app SET idle_in_transaction_session_timeout = '30s';
+
+-- Login service: its own schema only.
+ALTER ROLE labflow_auth SET search_path = auth;

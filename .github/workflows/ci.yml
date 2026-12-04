@@ -1,5 +1,6 @@
-# CI skeleton (P0-01, NFR-07). Actions are pinned to full commit SHAs.
-# Jobs still to come: database and tenant isolation suite (P0-03, P0-04),
+# CI (P0-01, P0-03, NFR-07). Actions are pinned to full commit SHAs.
+# Never use pull_request_target here (security/09).
+# Jobs still to come: tenant isolation suite (P0-04),
 # login service signup check (P0-07), e2e smoke (P0-12), image build, SBOM and scan (P0-13).
 name: CI
 
@@ -34,8 +35,13 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+      # Same Postgres image and provisioning as a laptop. Throwaway values from .env.example.
+      - name: Start local database
+        run: cp .env.example .env && docker compose up -d --wait postgres
+      - name: Database tests (migrations, schema guard, RLS, withTenant)
+        run: pnpm test:db
       - name: Validate local stack file
-        run: cp .env.example .env && docker compose --profile all config --quiet
+        run: docker compose --profile all config --quiet
 
   dependencies:
     name: Dependency audit
@@ -50,6 +56,19 @@ jobs:
         with:
           node-version-file: .node-version
       - run: pnpm audit --audit-level high
+
+  dependency-review:
+    name: Dependency review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
 
   secrets:
     name: Secret scan

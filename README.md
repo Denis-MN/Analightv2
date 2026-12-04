@@ -17,21 +17,22 @@ pnpm build
 
 ## Commands and when they arrive
 
-| Command                                                      | What it does                                                        | Arrives in |
-| ------------------------------------------------------------ | ------------------------------------------------------------------- | ---------- |
-| `pnpm install`                                               | Install everything                                                  | P0-01      |
-| `pnpm lint`                                                  | ESLint (with the tenancy rules) and Prettier check                  | P0-01      |
-| `pnpm format`                                                | Prettier write                                                      | P0-01      |
-| `pnpm typecheck`                                             | TypeScript strict, every package                                    | P0-01      |
-| `pnpm test`                                                  | Unit and integration tests                                          | P0-01      |
-| `pnpm build`                                                 | Build every package                                                 | P0-01      |
-| `pnpm stack:up`                                              | Postgres only                                                       | P0-02      |
-| `pnpm stack:up:all`, `stack:down`, `stack:mem`, `stack:wipe` | All local services, stop, memory, delete local data                 | P0-02      |
-| `pnpm dev`                                                   | Docker services now. API, worker and web join as they are built     | P0-02      |
-| `pnpm db:seed`                                               | Seed guard (refuses non-local databases). Synthetic data from P0-03 | P0-02      |
-| `pnpm db:migrate`, `db:reset`                                | Local database migrations                                           | P0-03      |
-| `pnpm test:isolation`                                        | Tenant isolation suite                                              | P0-04      |
-| `pnpm e2e`                                                   | Playwright end to end tests                                         | P0-12      |
+| Command                                                      | What it does                                                                                              | Arrives in |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- | ---------- |
+| `pnpm install`                                               | Install everything                                                                                        | P0-01      |
+| `pnpm lint`                                                  | ESLint (with the tenancy rules) and Prettier check                                                        | P0-01      |
+| `pnpm format`                                                | Prettier write                                                                                            | P0-01      |
+| `pnpm typecheck`                                             | TypeScript strict, every package                                                                          | P0-01      |
+| `pnpm test`                                                  | Unit tests (no database needed)                                                                           | P0-01      |
+| `pnpm build`                                                 | Build every package                                                                                       | P0-01      |
+| `pnpm stack:up`                                              | Postgres only                                                                                             | P0-02      |
+| `pnpm stack:up:all`, `stack:down`, `stack:mem`, `stack:wipe` | All local services, stop, memory, delete local data                                                       | P0-02      |
+| `pnpm dev`                                                   | Docker services now. API, worker and web join as they are built                                           | P0-02      |
+| `pnpm db:seed`                                               | Two synthetic labs. Refuses any database without the `local` marker                                       | P0-03      |
+| `pnpm db:migrate`, `db:reset`                                | Apply migrations. Reset empties `app`, `audit`, `platform` and migrates again (`--test` for labflow_test) | P0-03      |
+| `pnpm test:db`                                               | Resets labflow_test, then migration, schema guard, RLS and `withTenant()` tests. Needs `pnpm stack:up`    | P0-03      |
+| `pnpm test:isolation`                                        | Tenant isolation suite                                                                                    | P0-04      |
+| `pnpm e2e`                                                   | Playwright end to end tests                                                                               | P0-12      |
 
 ## Layout
 
@@ -46,6 +47,12 @@ tools/migration legacy ETL (rehearsal environment only)
 
 ## Tenancy lint rules
 
-`packages/config/eslint.config.js` blocks raw database imports outside `packages/db/src/client` and `packages/db/src/tenant` (use `withTenant()`), and blocks `dangerouslySetInnerHTML` and raw HTML writes. `packages/config/test/tenancy-lint-rules.test.ts` proves they fire. Changing either needs a Security handoff.
+`packages/config/eslint.config.js` blocks raw database drivers outside `packages/db/src/client`, `packages/db/src/tenant` and the db package's tests (use `withTenant()`), including `import()` and `require()`. It blocks `dangerouslySetInnerHTML`, `srcdoc` and other raw HTML sinks, and `eval` in every form. Inline `eslint-disable` comments are switched off. `packages/config/test/tenancy-lint-rules.test.ts` proves they fire. Changing either needs a Security handoff.
 
 No real patient data in this repo, ever (D-45).
+
+## Database rules (P0-03)
+
+- Every tenant table: `tenant_id uuid NOT NULL REFERENCES app.tenants (id)`, `UNIQUE (tenant_id, id)`, composite FKs to other tenant tables, then `SELECT platform.apply_tenant_rls('app.<table>')` in the same migration.
+- Migrations are plain SQL in `packages/db/migrations`, forward only. Never edit an applied file; the runner checks its SHA-256.
+- The schema guard (`packages/db/src/guard`) checks every rule in CI. If it fails, fix the table, not the guard.

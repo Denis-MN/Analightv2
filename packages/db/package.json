@@ -2,7 +2,7 @@
   "name": "@labflow/db",
   "version": "0.0.0",
   "private": true,
-  "description": "Drizzle schema, SQL migrations, RLS policies, seeds, test factories. Built in P0-03",
+  "description": "Database access (withTenant), SQL migrations, RLS template, schema guard, seed",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -15,6 +15,14 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "seed": "node --env-file-if-exists=../../.env --import tsx src/seed/run.ts"
+    "seed": "node --env-file-if-exists=../../.env --import tsx src/client/seed-cli.ts",
+    "migrate": "node --env-file-if-exists=../../.env --import tsx src/client/migrate-cli.ts"
+  },
+  "dependencies": {
+    "drizzle-orm": "0.45.4",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@types/pg": "8.23.1"
   }
 }

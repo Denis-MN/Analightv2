@@ -7,6 +7,8 @@ export default defineConfig({
       'packages/*/{src,test}/**/*.test.{ts,tsx}',
       'tests/stack/**/*.test.ts',
     ],
+    // Database tests run separately: pnpm test:db (vitest.db.config.ts).
+    exclude: ['**/node_modules/**', 'packages/*/test/db/**'],
     passWithNoTests: false,
   },
 });

@@ -1,0 +1,75 @@
+# Security review gate (D-74, security/09 D4, SEC-C-08).
+#
+# PRs that touch security-sensitive paths fail this check until Denis adds the
+# label "security-reviewed". He adds it only after Security replies in
+# docs/handoffs/. Any new push removes the label, so the newest commits are
+# always the ones reviewed. PRs that touch nothing sensitive pass at once.
+#
+# Keep SENSITIVE in step with .github/CODEOWNERS.
+# Runs on pull_request, never pull_request_target, and checks out no code.
+name: Security review gate
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, labeled, unlabeled, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: security-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    name: Security review gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check changed paths and label
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          ACTION: ${{ github.event.action }}
+          LABEL: security-reviewed
+        run: |
+          set -eu
+
+          if [ "$ACTION" = "synchronize" ]; then
+            gh api -X DELETE "repos/$REPO/issues/$PR/labels/$LABEL" >/dev/null 2>&1 || true
+            echo "New commits pushed: any earlier '$LABEL' label was removed."
+          fi
+
+          files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename')
+          prev=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].previous_filename // empty')
+
+          sensitive=""
+          for f in $files $prev; do
+            case "$f" in
+              packages/db/*|packages/config/*|eslint.config.js|\
+              apps/api/*auth*|apps/api/*tenan*|apps/api/*storage*|apps/api/*files*|\
+              apps/api/*billing*|apps/api/*subscription*|apps/worker/*|\
+              docker/*|docker-compose.yml|.env.example|scripts/*|\
+              .github/*|pnpm-workspace.yaml|pnpm-lock.yaml|package.json|.npmrc|CLAUDE.md)
+                sensitive="$sensitive $f" ;;
+            esac
+          done
+
+          if [ -z "$sensitive" ]; then
+            echo "No security-sensitive paths changed. Gate passes."
+            exit 0
+          fi
+
+          echo "Security-sensitive paths changed:"
+          for f in $sensitive; do echo "  $f"; done
+
+          labels=$(gh api "repos/$REPO/issues/$PR/labels" --jq '.[].name')
+          if printf '%s\n' "$labels" | grep -qx "$LABEL"; then
+            echo "Label '$LABEL' present. Gate passes."
+            exit 0
+          fi
+
+          echo "::error::Security review needed (D-74). Send a handoff to Security; Denis adds the '$LABEL' label after their reply."
+          exit 1

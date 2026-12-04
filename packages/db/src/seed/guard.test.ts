@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assertSeedAllowed, SeedRefusedError } from './guard.js';
+import { assertLocalMarker, assertSeedAllowed, SeedRefusedError } from './guard.js';
 
 const ok = {
   databaseUrl: 'postgres://labflow_owner:secret-pw@localhost:5432/labflow',
@@ -45,6 +45,10 @@ describe('seed guard (NFR-12)', () => {
     ['tunnelled live db', { databaseUrl: 'postgres://u:p@localhost:6543/labflow_live' }],
     ['restore db name', { databaseUrl: 'postgres://u:p@localhost/restore_check' }],
     ['production user', { databaseUrl: 'postgres://prod_owner:p@localhost/labflow' }],
+    ['db not on allow list', { databaseUrl: 'postgres://u:p@localhost/labflow_copy' }],
+    ['db name with odd case', { databaseUrl: 'postgres://u:p@localhost/LabFlow' }],
+    ['PGHOST set', { pgHost: 'db.example.ke' }],
+    ['PGHOSTADDR set', { pgHostAddr: '10.0.0.5' }],
   ])('refuses: %s', (_label, change) => {
     expect(() => {
       assertSeedAllowed({ ...ok, ...change });
@@ -64,4 +68,21 @@ describe('seed guard (NFR-12)', () => {
     expect(message).toContain('not localhost');
     expect(message).not.toContain('super-secret-pw');
   });
+});
+
+describe('local marker (SEC-C-04)', () => {
+  it('passes when the database reads "local"', () => {
+    expect(() => {
+      assertLocalMarker('local');
+    }).not.toThrow();
+  });
+
+  it.each([null, undefined, '', 'staging', 'production', 'Local', ' local'])(
+    'refuses marker %o',
+    (marker) => {
+      expect(() => {
+        assertLocalMarker(marker);
+      }).toThrow(SeedRefusedError);
+    },
+  );
 });

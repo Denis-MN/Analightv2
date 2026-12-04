@@ -10,9 +10,11 @@ REQ-
 
 ## Tests added
 
-## For Security to look at
+## Security review needed: yes / no
 
-Touches auth, tenancy, billing, storage or migrations? If yes, name the handoff to Security.
+Yes if it touches the database, RLS, auth, tenancy, files, storage, billing, CI, Docker, dependencies or the lint rules (D-74). If yes, name the handoff to Security. The "Security review gate" check stays red until Denis adds the `security-reviewed` label after Security replies. A new push removes the label.
+
+Handoff:
 
 ## Checklist
 

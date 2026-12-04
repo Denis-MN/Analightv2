@@ -1,3 +1,22 @@
-// Drizzle schema, SQL migrations, RLS policies, seeds, test factories (P0-02 onward).
-export { assertSeedAllowed, SeedRefusedError } from './seed/guard.js';
-export type { SeedTarget } from './seed/guard.js';
+// Public API of @labflow/db (P0-03). Application code uses createDatabase()
+// and withTenant() only. The raw pool is not exported (lint rule, NFR-07).
+export {
+  assertTenantContext,
+  createDatabase,
+  TenantContextError,
+  type Database,
+  type TenantContext,
+  type TenantDb,
+} from './tenant/with-tenant.js';
+export {
+  checkSchema,
+  formatViolations,
+  type Queryable,
+  type Violation,
+} from './guard/schema-guard.js';
+export {
+  assertLocalMarker,
+  assertSeedAllowed,
+  SeedRefusedError,
+  type SeedTarget,
+} from './seed/guard.js';
