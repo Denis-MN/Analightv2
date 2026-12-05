@@ -1,0 +1,32 @@
+-- Creates one LabFlow database and its schemas (P0-03, SEC-C-05). Run as the
+-- admin role, connected to the maintenance database. Idempotent.
+--
+-- The admin role owns the database. labflow_owner owns the app, audit and
+-- platform schemas and has no CREATE on the database, so it can't make new
+-- schemas, drop the database or change database-wide settings. labflow_auth
+-- owns the auth schema. The same steps work on managed Postgres in staging,
+-- where there is no superuser.
+--
+-- Variables: db (database name), environment (marker, 'local' on laptops only).
+
+\set ON_ERROR_STOP on
+
+SELECT format('CREATE DATABASE %I', :'db')
+WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = :'db') \gexec
+
+\connect :db
+
+REVOKE ALL ON DATABASE :"db" FROM PUBLIC;
+GRANT CONNECT ON DATABASE :"db" TO labflow_owner, labflow_app, labflow_auth;
+
+REVOKE ALL ON SCHEMA public FROM PUBLIC;
+
+CREATE SCHEMA IF NOT EXISTS app AUTHORIZATION labflow_owner;
+CREATE SCHEMA IF NOT EXISTS audit AUTHORIZATION labflow_owner;
+CREATE SCHEMA IF NOT EXISTS platform AUTHORIZATION labflow_owner;
+CREATE SCHEMA IF NOT EXISTS auth AUTHORIZATION labflow_auth;
+REVOKE ALL ON SCHEMA auth FROM PUBLIC;
+
+-- Positive marker read back by the seed guard (SEC-C-04). Staging and
+-- production are provisioned with a different value, or none.
+ALTER DATABASE :"db" SET labflow.environment = :'environment';

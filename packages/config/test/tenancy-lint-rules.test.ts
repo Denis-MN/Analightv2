@@ -34,9 +34,69 @@ describe('no raw database pool outside withTenant()', () => {
     "import { pool } from '@labflow/db/pool';",
     "import { pool } from '../../packages/db/src/client/pool';",
     "import { pool } from '@labflow/db/src/client/pool.js';",
+    // SEC-C-01: subpaths and other drivers.
+    "import Client from 'pg/lib/client.js';",
+    "import Cursor from 'pg-cursor';",
+    "import Native from 'pg-native';",
+    "import { Kysely } from 'kysely';",
+    "import { neon } from '@neondatabase/serverless';",
+    "import { drizzle } from 'drizzle-orm/pg-proxy';",
+    "import { drizzle } from 'drizzle-orm/neon-http';",
+    "import { PGlite } from '@electric-sql/pglite';",
+    "export { Pool } from 'pg';",
   ])('blocks %s in application code', async (line) => {
     const ids = await ruleIds(`${line}\nexport const x = 1;\n`, apiFile);
     expect(ids).toContain('no-restricted-imports');
+  });
+
+  it.each([
+    "export const load = () => import('pg');",
+    "export const load = () => import('pg/lib/client.js');",
+    "export const load = () => import('drizzle-orm/node-postgres');",
+    "export const load = () => import('@labflow/db/pool');",
+    "const pg = require('pg');\nexport default pg;",
+    "const k = require('kysely');\nexport default k;",
+    "import pg = require('pg');\nexport default pg;",
+  ])('blocks the dynamic or CommonJS form: %s', async (code) => {
+    const ids = await ruleIds(`${code}\n`, apiFile);
+    expect(ids).toContain('no-restricted-syntax');
+  });
+
+  it.each([
+    'export const load = (name: string) => import(name);',
+    'export const load = (name: string) => import(`${name}`);',
+    'export const load = (name: string): unknown => require(name);',
+    "import { createRequire } from 'node:module';\nexport const r = createRequire(import.meta.url);",
+  ])('blocks loading a module by a computed name: %s', async (code) => {
+    const ids = await ruleIds(`${code}\n`, apiFile);
+    expect(ids).toContain('no-restricted-syntax');
+  });
+
+  it.each([
+    "import { sql } from 'drizzle-orm';\nexport const q = sql`SELECT 1`;",
+    "export const load = () => import('./routes.js');",
+    "import { createDatabase } from '@labflow/db';\nexport const make = createDatabase;",
+  ])('allows ordinary code: %s', async (code) => {
+    const ids = await ruleIds(`${code}\n`, apiFile);
+    expect(ids).not.toContain('no-restricted-imports');
+    expect(ids).not.toContain('no-restricted-syntax');
+  });
+
+  it.each([
+    "// eslint-disable-next-line no-restricted-imports\nimport { Pool } from 'pg';",
+    "/* eslint-disable */\nimport { Pool } from 'pg';",
+    "/* eslint no-restricted-imports: off */\nimport { Pool } from 'pg';",
+  ])('ignores comments that try to switch the rule off: %s', async (code) => {
+    const ids = await ruleIds(`${code}\nexport const x = Pool;\n`, apiFile);
+    expect(ids).toContain('no-restricted-imports');
+  });
+
+  it('allows the raw driver in the db package tests', async () => {
+    const ids = await ruleIds(
+      "import pg from 'pg';\nexport const make = (): pg.Client => new pg.Client();\n",
+      'packages/db/test/db/__lint_fixture__.ts',
+    );
+    expect(ids).not.toContain('no-restricted-imports');
   });
 
   it('allows the raw pool inside packages/db/src/tenant', async () => {
@@ -78,6 +138,13 @@ describe('no user text rendered as HTML', () => {
     'export const f = (el: HTMLElement, t: string): void => { el.outerHTML = t; };',
     "export const f = (el: HTMLElement, t: string): void => { el.insertAdjacentHTML('beforeend', t); };",
     'export const f = (t: string): void => { document.write(t); };',
+    'export const f = (t: string): void => { document.writeln(t); };',
+    'export const f = (el: HTMLIFrameElement, t: string): void => { el.srcdoc = t; };',
+    'export const f = (r: Range, t: string): DocumentFragment => r.createContextualFragment(t);',
+    'export const f = (el: Element, t: string): void => { el.setHTMLUnsafe(t); };',
+    'export const f = (t: string): Document => Document.parseHTMLUnsafe(t);',
+    'export const C = (p: { t: string }) => <iframe srcDoc={p.t} />;',
+    'export const props = (t: string) => ({ srcdoc: t });',
   ])('blocks raw HTML writes: %s', async (code) => {
     const ids = await ruleIds(`${code}\n`, webFile);
     expect(ids).toContain('no-restricted-syntax');
@@ -89,5 +156,20 @@ describe('no user text rendered as HTML', () => {
       webFile,
     );
     expect(ids).not.toContain('no-restricted-syntax');
+  });
+});
+
+describe('no eval in any form (SEC-C-03)', () => {
+  it.each([
+    'export const f = (t: string): unknown => eval(t);',
+    'export const f = (t: string): unknown => window.eval(t);',
+    'export const f = (t: string): unknown => globalThis.eval(t);',
+    'export const f = (t: string): unknown => new Function(t);',
+    'export const f = (t: string): unknown => Function(t);',
+    "export const f = (): unknown => setTimeout('run()', 0);",
+  ])('blocks %s', async (code) => {
+    const ids = await ruleIds(`${code}\n`, webFile);
+    const banned = ['no-eval', 'no-new-func', 'no-implied-eval', 'no-restricted-syntax'];
+    expect(ids.some((id) => banned.includes(id))).toBe(true);
   });
 });

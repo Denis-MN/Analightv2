@@ -47,6 +47,7 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql/data
       - ./docker/postgres/initdb:/docker-entrypoint-initdb.d:ro
+      - ./docker/postgres/provision:/labflow/provision:ro
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U postgres -d labflow']
       interval: 5s
