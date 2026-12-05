@@ -264,3 +264,86 @@ describe('the app role cannot reach around RLS', () => {
     expect(code).toBe('42501');
   });
 });
+
+describe('withTenant guards (SEC-C-09, SEC-C-12)', () => {
+  it.each([
+    [
+      'set_config to another lab',
+      (other: string) => sql`SELECT set_config('app.tenant_id', ${other}, true)`,
+    ],
+    [
+      'SET LOCAL to another lab',
+      (other: string) => sql.raw(`SET LOCAL app.tenant_id = '${other}'`),
+    ],
+  ])('fails and returns nothing when the callback switches lab: %s', async (_how, switchTo) => {
+    let leaked: unknown[] | undefined;
+    const outcome = await failsWith(
+      db.withTenant(ctx(A), async (tx) => {
+        await tx.execute(switchTo(B));
+        const r = await rows<{ id: string }>(tx, sql`SELECT id FROM app.zz_iso_parent`);
+        leaked = r;
+        return r;
+      }),
+    );
+    expect(outcome).toBe('TenantContextError');
+    // The callback did read B's row, but withTenant threw instead of returning it.
+    expect(leaked?.length).toBe(1);
+  });
+
+  it('rolls back writes made after a context switch', async () => {
+    await failsWith(
+      db.withTenant(ctx(A), async (tx) => {
+        await tx.execute(sql`SELECT set_config('app.tenant_id', ${B}, true)`);
+        await tx.execute(
+          sql`INSERT INTO app.zz_iso_parent (tenant_id, label) VALUES (${B}, 'switched')`,
+        );
+      }),
+    );
+    const found = await db.withTenant(ctx(B), (tx) =>
+      rows(tx, sql`SELECT id FROM app.zz_iso_parent WHERE label = 'switched'`),
+    );
+    expect(found).toEqual([]);
+  });
+
+  it('fails when the callback changes the user id', async () => {
+    const outcome = await failsWith(
+      db.withTenant(ctx(A), (tx) =>
+        tx.execute(sql`SELECT set_config('app.user_id', ${randomUUID()}, true)`),
+      ),
+    );
+    expect(outcome).toBe('TenantContextError');
+  });
+
+  it('turns a nested transaction into a savepoint, keeping the lab context', async () => {
+    const seen = await db.withTenant(ctx(A), async (tx) => {
+      await tx.transaction(async (inner) => {
+        await inner.execute(
+          sql`INSERT INTO app.zz_iso_parent (tenant_id, label) VALUES (${A}, 'nested')`,
+        );
+      });
+      return rows<{ t: string }>(tx, sql`SELECT app.current_tenant_id()::text AS t`);
+    });
+    expect(seen[0]?.t).toBe(A);
+  });
+
+  it('rolls back only the nested part when it fails', async () => {
+    const labels = await db.withTenant(ctx(A), async (tx) => {
+      await tx.execute(
+        sql`INSERT INTO app.zz_iso_parent (tenant_id, label) VALUES (${A}, 'outer-kept')`,
+      );
+      await failsWith(
+        tx.transaction(async (inner) => {
+          await inner.execute(
+            sql`INSERT INTO app.zz_iso_parent (tenant_id, label) VALUES (${A}, 'inner-gone')`,
+          );
+          throw new Error('inner failure');
+        }),
+      );
+      return rows<{ label: string }>(
+        tx,
+        sql`SELECT label FROM app.zz_iso_parent WHERE label IN ('outer-kept', 'inner-gone')`,
+      );
+    });
+    expect(labels.map((l) => l.label)).toEqual(['outer-kept']);
+  });
+});

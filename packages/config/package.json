@@ -5,7 +5,7 @@
   "description": "Shared ESLint, TypeScript and Prettier settings, including the tenancy lint rules",
   "type": "module",
   "exports": {
-    "./eslint": "./eslint.config.js",
+    "./eslint": "./eslint.shared.js",
     "./tsconfig.base.json": "./tsconfig.base.json",
     "./tsconfig.web.json": "./tsconfig.web.json"
   },

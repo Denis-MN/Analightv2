@@ -1,25 +1,37 @@
-# Security-sensitive paths (D-74, security/09 D5). A change here needs Security's
-# review before merge. The "Security review gate" check enforces it with the
-# security-reviewed label. Keep this list in step with
-# .github/workflows/security-gate.yml.
+# Security-sensitive paths (D-74, security/09 D5, SEC-C-10). A change here needs
+# Security's review before merge. The "Security review gate" check enforces it
+# with the security-reviewed label. Keep this list in step with
+# .github/workflows/security-gate.yml (tests/stack/security-gate.test.ts checks it).
 
-/packages/db/          @Denis-MN
-/packages/config/      @Denis-MN
-/eslint.config.js      @Denis-MN
-/apps/api/**/auth*     @Denis-MN
-/apps/api/**/tenan*    @Denis-MN
-/apps/api/**/storage*  @Denis-MN
-/apps/api/**/files*    @Denis-MN
-/apps/api/**/billing*  @Denis-MN
-/apps/api/**/subscription* @Denis-MN
-/apps/worker/          @Denis-MN
-/docker/               @Denis-MN
-/docker-compose.yml    @Denis-MN
-/.env.example          @Denis-MN
-/scripts/              @Denis-MN
-/.github/              @Denis-MN
-/pnpm-workspace.yaml   @Denis-MN
-/pnpm-lock.yaml        @Denis-MN
-/package.json          @Denis-MN
-/.npmrc                @Denis-MN
-/CLAUDE.md             @Denis-MN
+# Database, lint rules, shared contracts
+/packages/db/              @Denis-MN
+/packages/config/          @Denis-MN
+/packages/contracts/       @Denis-MN
+/eslint.config.js          @Denis-MN
+
+# All API and worker code (auth, tenancy, permissions, files, billing, audit)
+/apps/api/                 @Denis-MN
+/apps/worker/              @Denis-MN
+
+# Tests and test config: skipping or weakening the isolation suite needs review
+/tests/                    @Denis-MN
+/packages/*/test/          @Denis-MN
+/vitest*.config.ts         @Denis-MN
+/turbo.json                @Denis-MN
+/tsconfig.json             @Denis-MN
+
+# Dependencies and workspace
+/package.json              @Denis-MN
+/apps/*/package.json       @Denis-MN
+/packages/*/package.json   @Denis-MN
+/pnpm-workspace.yaml       @Denis-MN
+/pnpm-lock.yaml            @Denis-MN
+/.npmrc                    @Denis-MN
+
+# Infrastructure, CI and agent rules
+/docker/                   @Denis-MN
+/docker-compose.yml        @Denis-MN
+/.env.example              @Denis-MN
+/scripts/                  @Denis-MN
+/.github/                  @Denis-MN
+/CLAUDE.md                 @Denis-MN

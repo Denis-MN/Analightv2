@@ -8,7 +8,7 @@ if (existsSync('.env')) process.loadEnvFile('.env');
 
 export default defineConfig({
   test: {
-    include: ['packages/*/test/db/**/*.test.ts'],
+    include: ['packages/*/test/db/**/*.test.ts', 'packages/*/test/isolation/**/*.test.ts'],
     fileParallelism: false,
     passWithNoTests: false,
     testTimeout: 20_000,

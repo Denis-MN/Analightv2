@@ -1,4 +1,7 @@
-// Shared ESLint flat config for Analight LabFlow v2.
+// Shared ESLint flat config for Analight LabFlow v2. Used by the root
+// eslint.config.js. It is not named eslint.config.js on purpose: ESLint 10 uses
+// the config nearest each file, which would give files in this folder a
+// different base path for every files pattern below.
 //
 // Tenancy and safety rules (P0-01, P0-03, NFR-07, doc 05 section 4, SEC-B-20,
 // SEC-C-01, SEC-C-03):
@@ -9,7 +12,10 @@
 //   2. No dangerouslySetInnerHTML, innerHTML, srcdoc or other raw HTML sinks.
 //      User and tenant text is always rendered escaped.
 //   3. No eval in any form.
-//   4. Inline eslint comments are switched off (noInlineConfig), so nobody can
+//   4. Only withTenant() and the db package internals may name the tenant
+//      context settings, run transaction control in a sql template, or call
+//      sql.raw (SEC-C-09).
+//   5. Inline eslint comments are switched off (noInlineConfig), so nobody can
 //      disable these rules from inside a source file. An exception has to be
 //      made here, in a reviewed config change.
 //
@@ -53,6 +59,17 @@ export const RAW_DB_ALLOWED_FILES = [
   'packages/db/src/tenant/**',
   // The db package's own tests connect as the owner and app roles on labflow_test.
   'packages/db/test/**',
+];
+
+/**
+ * Files that may name the tenant context settings or run transaction control
+ * (SEC-C-09): the db internals, the schema guard (it pins search_path), and
+ * this lint config with its own tests.
+ */
+export const CONTEXT_ALLOWED_FILES = [
+  ...RAW_DB_ALLOWED_FILES,
+  'packages/db/src/guard/**',
+  'packages/config/**',
 ];
 
 const RAW_DB_MESSAGE =
@@ -130,7 +147,29 @@ const restrictedSyntax = [
   { selector: "NewExpression[callee.name='Function']", message: 'new Function is banned.' },
 ];
 
-const noRawHtml = { 'no-restricted-syntax': ['error', ...restrictedSyntax] };
+// Tenant context and transaction control belong to withTenant() alone
+// (SEC-C-09). Outside the database internals, code can't name the context
+// settings, run transaction control inside a sql template, or build raw SQL.
+const CONTEXT_MESSAGE =
+  'Only withTenant() may touch the tenant context or transactions (SEC-C-09).';
+const CONTEXT_WORDS = '/set_config|app[.](tenant_id|user_id|request_id)|row_security/i';
+const contextSyntax = [
+  { selector: `Literal[value=${CONTEXT_WORDS}]`, message: CONTEXT_MESSAGE },
+  { selector: `TemplateElement[value.raw=${CONTEXT_WORDS}]`, message: CONTEXT_MESSAGE },
+  {
+    selector:
+      "TaggedTemplateExpression[tag.name='sql'] TemplateElement[value.raw=/\\b(begin|commit|rollback|savepoint|release|start\\s+transaction|set\\s+(local\\s+)?(role|session)|reset|discard)\\b/i]",
+    message: CONTEXT_MESSAGE,
+  },
+  {
+    selector: "MemberExpression[object.name='sql'][property.name='raw']",
+    message: CONTEXT_MESSAGE,
+  },
+];
+
+const noRawHtml = {
+  'no-restricted-syntax': ['error', ...restrictedSyntax, ...contextSyntax],
+};
 
 export default tseslint.config(
   {
@@ -173,6 +212,12 @@ export default tseslint.config(
     },
   },
   {
+    // May name the tenant context. Every other syntax rule still applies.
+    files: CONTEXT_ALLOWED_FILES,
+    rules: { 'no-restricted-syntax': ['error', ...restrictedSyntax] },
+  },
+  {
+    // Database internals: may import the driver.
     files: RAW_DB_ALLOWED_FILES,
     rules: { 'no-restricted-imports': 'off' },
   },

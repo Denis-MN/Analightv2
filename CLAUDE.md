@@ -28,6 +28,8 @@ Senior Developer, Agent 02. The team works through the shared folder one level u
 - Never render user text as HTML. No dangerouslySetInnerHTML.
 - Changes touching auth, tenancy, billing, storage or migrations: open the PR and write
   a handoff to Security before merging.
+- Never change the Security review gate, CODEOWNERS, the lint rules or their allow
+  lists, or the isolation suite without a Security handoff (SEC-C-16).
 - Don't build anything outside the current phase or listed out of scope (D-50).
 - If the docs and the code disagree, stop and write a handoff. Don't guess.
 
@@ -35,10 +37,11 @@ Senior Developer, Agent 02. The team works through the shared folder one level u
 pnpm install              install everything
 pnpm dev                  start Docker services, API, worker and web
 pnpm db:migrate           apply migrations to the local database
-pnpm db:seed              load synthetic labs, staff, patients (refuses non-local DBs)
-pnpm db:reset             drop, migrate and seed again
-pnpm test                 unit and integration tests
-pnpm test:isolation       tenant isolation suite
+pnpm db:seed              load synthetic labs (refuses any database not marked local)
+pnpm db:reset             empty the app, audit and platform schemas and migrate again
+pnpm test                 unit tests (no database needed)
+pnpm test:db              database tests on labflow_test (needs pnpm stack:up)
+pnpm test:isolation       tenant isolation suite (needs pnpm stack:up)
 pnpm e2e                  Playwright end to end tests
 pnpm lint && pnpm typecheck
 pnpm build

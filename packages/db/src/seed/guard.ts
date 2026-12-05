@@ -6,13 +6,15 @@
 // Allowed only when all of these hold:
 //   1. LABFLOW_ENV is exactly "local"
 //   2. NODE_ENV is not "production"
-//   3. PGHOST and PGHOSTADDR are not set in the environment
+//   3. PGHOST, PGHOSTADDR and PGOPTIONS are not set in the environment
 //   4. The URL is postgres:// or postgresql:// with a loopback host
-//   5. No host or hostaddr override in the query string
+//   5. No host, hostaddr or options in the query string (SEC-C-11)
 //   6. The database name is on the allow list (labflow, labflow_test)
 //   7. The user name doesn't look like a shared environment (backstop)
-//   8. After connecting, the database's labflow.environment setting reads
-//      "local". Only local provisioning sets it (docker/postgres/provision).
+//   8. After connecting, the marker stored for the database in the catalog
+//      (pg_db_role_setting) reads labflow.environment=local. Only local
+//      provisioning sets it. The catalog is read, not current_setting(), so a
+//      connection option can't fake it (SEC-C-11).
 // Error messages never include the password.
 
 export interface SeedTarget {
@@ -21,6 +23,7 @@ export interface SeedTarget {
   nodeEnv: string | undefined;
   pgHost?: string | undefined;
   pgHostAddr?: string | undefined;
+  pgOptions?: string | undefined;
 }
 
 export class SeedRefusedError extends Error {
@@ -49,6 +52,9 @@ export function assertSeedAllowed(target: SeedTarget): void {
   if (target.pgHost || target.pgHostAddr) {
     refuse('PGHOST or PGHOSTADDR is set and could redirect the connection');
   }
+  if (target.pgOptions) {
+    refuse('PGOPTIONS is set and could change connection settings');
+  }
   if (!target.databaseUrl) {
     refuse('DATABASE_OWNER_URL is not set');
   }
@@ -67,8 +73,12 @@ export function assertSeedAllowed(target: SeedTarget): void {
     refuse(`host "${url.hostname}" is not localhost`);
   }
   for (const key of url.searchParams.keys()) {
-    if (key.toLowerCase() === 'host' || key.toLowerCase() === 'hostaddr') {
+    const lower = key.toLowerCase();
+    if (lower === 'host' || lower === 'hostaddr') {
       refuse(`the URL overrides the host with "${key}"`);
+    }
+    if (lower === 'options') {
+      refuse('the URL sets connection options');
     }
   }
 
@@ -82,6 +92,18 @@ export function assertSeedAllowed(target: SeedTarget): void {
   if (SHARED_ENV_WORDS.test(decodeURIComponent(url.username))) {
     refuse('the user name looks like a shared environment');
   }
+}
+
+/** SQL that reads the database-level settings from the catalog. */
+export const MARKER_QUERY = `SELECT s.setconfig AS config
+  FROM pg_db_role_setting s JOIN pg_database d ON d.oid = s.setdatabase
+ WHERE d.datname = current_database() AND s.setrole = 0`;
+
+/** Picks labflow.environment out of a pg_db_role_setting config array. */
+export function markerFromConfig(config: readonly string[] | null | undefined): string | null {
+  const prefix = 'labflow.environment=';
+  const entry = config?.find((c) => c.startsWith(prefix));
+  return entry === undefined ? null : entry.slice(prefix.length);
 }
 
 /** Second step, after connecting: the database must carry the local marker. */

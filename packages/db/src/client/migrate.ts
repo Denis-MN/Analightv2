@@ -9,6 +9,8 @@
 //   * Files are packages/db/migrations/NNNN_name.sql, applied in name order.
 //   * An applied file must never change. Its SHA-256 is checked on every run.
 //   * All pending files apply in one transaction under an advisory lock.
+//   * A file may not run its own transaction control (BEGIN, COMMIT and the
+//     rest), which would break that single transaction (SEC-C-15).
 import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -35,6 +37,80 @@ export class MigrationError extends Error {
   override readonly name = 'MigrationError';
 }
 
+const TRANSACTION_CONTROL =
+  /^(begin|commit|end|rollback|abort|start\s+transaction|savepoint|release|prepare\s+transaction|set\s+(session\s+)?transaction|set\s+session\s+characteristics)\b/i;
+
+/**
+ * Blanks out comments, quoted strings, quoted identifiers and dollar-quoted
+ * bodies, keeping semicolons only where they end a statement.
+ */
+export function stripSqlNoise(source: string): string {
+  let out = '';
+  let i = 0;
+  while (i < source.length) {
+    const rest = source.slice(i);
+    if (rest.startsWith('--')) {
+      const end = source.indexOf('\n', i);
+      i = end === -1 ? source.length : end;
+      continue;
+    }
+    if (rest.startsWith('/*')) {
+      let depth = 0;
+      let j = i;
+      while (j < source.length) {
+        if (source.startsWith('/*', j)) {
+          depth++;
+          j += 2;
+        } else if (source.startsWith('*/', j)) {
+          depth--;
+          j += 2;
+          if (depth === 0) break;
+        } else j++;
+      }
+      out += ' ';
+      i = j;
+      continue;
+    }
+    const dollar = /^\$([A-Za-z_][A-Za-z0-9_]*)?\$/.exec(rest);
+    if (dollar) {
+      const tag = dollar[0];
+      const end = source.indexOf(tag, i + tag.length);
+      out += ' ';
+      i = end === -1 ? source.length : end + tag.length;
+      continue;
+    }
+    const ch = source.charAt(i);
+    if (ch === "'" || ch === '"') {
+      let j = i + 1;
+      while (j < source.length) {
+        if (source.charAt(j) === ch) {
+          if (source.charAt(j + 1) === ch) {
+            j += 2;
+            continue;
+          }
+          break;
+        }
+        j++;
+      }
+      out += ' ';
+      i = j + 1;
+      continue;
+    }
+    out += ch;
+    i++;
+  }
+  return out;
+}
+
+/** The first statement in a file that is transaction control, or null. */
+export function findTransactionControl(source: string): string | null {
+  for (const statement of stripSqlNoise(source).split(';')) {
+    const text = statement.trim();
+    if (TRANSACTION_CONTROL.test(text)) return text.split(/\s+/).slice(0, 2).join(' ');
+  }
+  return null;
+}
+
 export async function loadMigrations(dir: string): Promise<MigrationFile[]> {
   const entries = (await readdir(dir)).filter((f) => f.endsWith('.sql')).sort();
   const files: MigrationFile[] = [];
@@ -43,6 +119,12 @@ export async function loadMigrations(dir: string): Promise<MigrationFile[]> {
       throw new MigrationError(`Bad migration file name "${name}". Use NNNN_lower_snake.sql`);
     }
     const sql = await readFile(path.join(dir, name), 'utf8');
+    const control = findTransactionControl(sql);
+    if (control !== null) {
+      throw new MigrationError(
+        `Migration ${name} runs its own transaction control ("${control}"). The runner wraps every file in one transaction`,
+      );
+    }
     files.push({ name, sql, sha256: createHash('sha256').update(sql).digest('hex') });
   }
   const prefixes = files.map((f) => f.name.slice(0, 4));

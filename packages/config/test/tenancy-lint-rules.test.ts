@@ -173,3 +173,47 @@ describe('no eval in any form (SEC-C-03)', () => {
     expect(ids.some((id) => banned.includes(id))).toBe(true);
   });
 });
+
+describe('only withTenant touches the tenant context (SEC-C-09)', () => {
+  it.each([
+    "import { sql } from 'drizzle-orm';\nexport const q = (id: string) => sql`SELECT set_config('app.tenant_id', ${id}, true)`;",
+    "import { sql } from 'drizzle-orm';\nexport const q = sql`SET LOCAL app.tenant_id = 'x'`;",
+    "export const key = 'app.tenant_id';",
+    "export const key = 'app.user_id';",
+    "export const off = 'SET row_security = off';",
+    "import { sql } from 'drizzle-orm';\nexport const q = sql`COMMIT`;",
+    "import { sql } from 'drizzle-orm';\nexport const q = sql`begin`;",
+    "import { sql } from 'drizzle-orm';\nexport const q = sql`ROLLBACK`;",
+    "import { sql } from 'drizzle-orm';\nexport const q = sql`SAVEPOINT a`;",
+    "import { sql } from 'drizzle-orm';\nexport const q = sql`SET ROLE labflow_owner`;",
+    "import { sql } from 'drizzle-orm';\nexport const q = sql`RESET ALL`;",
+    "import { sql } from 'drizzle-orm';\nexport const q = (t: string) => sql.raw(t);",
+  ])('blocks %s in application code', async (code) => {
+    const ids = await ruleIds(`${code}\n`, apiFile);
+    expect(ids).toContain('no-restricted-syntax');
+  });
+
+  it('allows the context inside packages/db/src/tenant', async () => {
+    const ids = await ruleIds(
+      "import { sql } from 'drizzle-orm';\nexport const q = (id: string) => sql`SELECT set_config('app.tenant_id', ${id}, true)`;\n",
+      'packages/db/src/tenant/__lint_fixture__.ts',
+    );
+    expect(ids).not.toContain('no-restricted-syntax');
+  });
+
+  it('still blocks raw HTML inside the db internals', async () => {
+    const ids = await ruleIds(
+      'export const f = (t: string): unknown => eval(t);\n',
+      'packages/db/src/tenant/__lint_fixture__.ts',
+    );
+    expect(ids.some((id) => ['no-eval', 'no-restricted-syntax'].includes(id))).toBe(true);
+  });
+
+  it('allows ordinary queries', async () => {
+    const ids = await ruleIds(
+      "import { sql } from 'drizzle-orm';\nexport const q = (id: string) => sql`SELECT id FROM app.patients WHERE id = ${id}`;\nexport const msg = 'Saved. Committed to the record.';\n",
+      apiFile,
+    );
+    expect(ids).not.toContain('no-restricted-syntax');
+  });
+});

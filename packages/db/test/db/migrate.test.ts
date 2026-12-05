@@ -33,6 +33,11 @@ describe('loading migration files', () => {
     await expect(loadMigrations(dir)).rejects.toBeInstanceOf(MigrationError);
   });
 
+  it('rejects a file that runs its own COMMIT (SEC-C-15)', async () => {
+    const dir = await tempDir({ '0001_a.sql': 'CREATE TABLE app.zz (id int);\nCOMMIT;' });
+    await expect(loadMigrations(dir)).rejects.toThrow('runs its own transaction control');
+  });
+
   it('rejects two files with the same number', async () => {
     const dir = await tempDir({ '0001_a.sql': 'SELECT 1;', '0001_b.sql': 'SELECT 1;' });
     await expect(loadMigrations(dir)).rejects.toThrow('share a number');

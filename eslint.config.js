@@ -1,3 +1,3 @@
-import config from './packages/config/eslint.config.js';
+import config from './packages/config/eslint.shared.js';
 
 export default config;
