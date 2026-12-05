@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { assertLocalMarker, assertSeedAllowed, SeedRefusedError } from './guard.js';
+import {
+  assertLocalMarker,
+  assertSeedAllowed,
+  markerFromConfig,
+  SeedRefusedError,
+} from './guard.js';
 
 const ok = {
   databaseUrl: 'postgres://labflow_owner:secret-pw@localhost:5432/labflow',
@@ -49,6 +54,9 @@ describe('seed guard (NFR-12)', () => {
     ['db name with odd case', { databaseUrl: 'postgres://u:p@localhost/LabFlow' }],
     ['PGHOST set', { pgHost: 'db.example.ke' }],
     ['PGHOSTADDR set', { pgHostAddr: '10.0.0.5' }],
+    ['PGOPTIONS set', { pgOptions: '-c labflow.environment=local' }],
+    ['options in URL', { databaseUrl: 'postgres://u:p@localhost/labflow?options=-c%20x%3Dy' }],
+    ['OPTIONS in URL', { databaseUrl: 'postgres://u:p@localhost/labflow?OPTIONS=x' }],
   ])('refuses: %s', (_label, change) => {
     expect(() => {
       assertSeedAllowed({ ...ok, ...change });
@@ -85,4 +93,17 @@ describe('local marker (SEC-C-04)', () => {
       }).toThrow(SeedRefusedError);
     },
   );
+});
+
+describe('reading the marker from the catalog (SEC-C-11)', () => {
+  it.each([
+    [['labflow.environment=local'], 'local'],
+    [['search_path=app', 'labflow.environment=local'], 'local'],
+    [['labflow.environment=staging'], 'staging'],
+    [['search_path=app'], null],
+    [[], null],
+    [null, null],
+  ])('%o gives %o', (config, expected) => {
+    expect(markerFromConfig(config)).toBe(expected);
+  });
 });

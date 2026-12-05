@@ -38,5 +38,8 @@ fi
 
 echo "Resetting $db"
 psql_admin -d "$db" -c 'DROP SCHEMA IF EXISTS app, audit, platform CASCADE'
-psql_admin -d postgres -v db="$db" -v environment=local -f /labflow/provision/database.psql >/dev/null
+# Sent over stdin, not read from the container's mount: a git checkout can
+# replace the folder and leave the bind mount pointing at an empty one.
+psql_admin -d postgres -v db="$db" -v environment=local -f - \
+  <docker/postgres/provision/database.psql >/dev/null
 pnpm --filter @labflow/db migrate $migrate_flag

@@ -37,9 +37,19 @@ jobs:
         run: |
           set -eu
 
-          if [ "$ACTION" = "synchronize" ]; then
-            gh api -X DELETE "repos/$REPO/issues/$PR/labels/$LABEL" >/dev/null 2>&1 || true
-            echo "New commits pushed: any earlier '$LABEL' label was removed."
+          labels=$(gh api "repos/$REPO/issues/$PR/labels" --jq '.[].name')
+          has_label=false
+          if printf '%s\n' "$labels" | grep -qx "$LABEL"; then has_label=true; fi
+
+          # A new push clears the review. If the label can't be removed (for
+          # example a read-only token on a fork PR), fail rather than pass (SEC-C-10).
+          if [ "$ACTION" = "synchronize" ] && [ "$has_label" = true ]; then
+            if ! gh api -X DELETE "repos/$REPO/issues/$PR/labels/$LABEL" >/dev/null; then
+              echo "::error::New commits pushed, but the '$LABEL' label could not be removed."
+              exit 1
+            fi
+            has_label=false
+            echo "New commits pushed: the '$LABEL' label was removed."
           fi
 
           files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename')
@@ -48,9 +58,10 @@ jobs:
           sensitive=""
           for f in $files $prev; do
             case "$f" in
-              packages/db/*|packages/config/*|eslint.config.js|\
-              apps/api/*auth*|apps/api/*tenan*|apps/api/*storage*|apps/api/*files*|\
-              apps/api/*billing*|apps/api/*subscription*|apps/worker/*|\
+              packages/db/*|packages/config/*|packages/contracts/*|eslint.config.js|\
+              apps/api/*|apps/worker/*|\
+              tests/*|packages/*/test/*|vitest*.config.ts|turbo.json|tsconfig.json|\
+              apps/*/package.json|packages/*/package.json|\
               docker/*|docker-compose.yml|.env.example|scripts/*|\
               .github/*|pnpm-workspace.yaml|pnpm-lock.yaml|package.json|.npmrc|CLAUDE.md)
                 sensitive="$sensitive $f" ;;
@@ -65,8 +76,7 @@ jobs:
           echo "Security-sensitive paths changed:"
           for f in $sensitive; do echo "  $f"; done
 
-          labels=$(gh api "repos/$REPO/issues/$PR/labels" --jq '.[].name')
-          if printf '%s\n' "$labels" | grep -qx "$LABEL"; then
+          if [ "$has_label" = true ]; then
             echo "Label '$LABEL' present. Gate passes."
             exit 0
           fi

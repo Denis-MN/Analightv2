@@ -22,9 +22,10 @@
     "stack:mem": "docker stats --no-stream --format \"table {{.Name}}\t{{.MemUsage}}\t{{.CPUPerc}}\"",
     "stack:wipe": "docker compose --profile all down --volumes",
     "db:seed": "pnpm --filter @labflow/db seed",
-    "test:db": "pnpm db:reset --test && vitest run --config vitest.db.config.ts",
+    "test:db": "pnpm db:reset --test && vitest run --config vitest.db.config.ts packages/db/test/db",
     "db:migrate": "pnpm --filter @labflow/db migrate",
-    "db:reset": "sh scripts/db-reset.sh"
+    "db:reset": "sh scripts/db-reset.sh",
+    "test:isolation": "pnpm db:reset --test && vitest run --config vitest.db.config.ts packages/db/test/isolation"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

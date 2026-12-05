@@ -42,7 +42,7 @@ describe('security review gate', () => {
   it.each([
     'packages/db/migrations/0001_memberships.sql',
     'packages/db/src/tenant/with-tenant.ts',
-    'packages/config/eslint.config.js',
+    'packages/config/eslint.shared.js',
     'eslint.config.js',
     'apps/api/src/modules/auth/login.ts',
     'apps/api/src/tenancy/guard.ts',
@@ -60,6 +60,20 @@ describe('security review gate', () => {
     'pnpm-workspace.yaml',
     'package.json',
     'CLAUDE.md',
+    // SEC-C-10
+    'tests/e2e/README.md',
+    'tests/stack/compose.test.ts',
+    'packages/db/test/isolation/suite.ts',
+    'packages/pdf/test/render.test.ts',
+    'vitest.config.ts',
+    'vitest.db.config.ts',
+    'turbo.json',
+    'tsconfig.json',
+    'apps/api/src/modules/permissions/check.ts',
+    'apps/api/src/modules/reports/export.ts',
+    'packages/contracts/src/patients.ts',
+    'apps/web/package.json',
+    'packages/tokens/package.json',
   ])('flags %s', (file) => {
     expect(flagged(file)).toBe(true);
   });
@@ -69,7 +83,7 @@ describe('security review gate', () => {
     'packages/tokens/src/index.ts',
     'packages/pdf/src/index.ts',
     'README.md',
-    'tests/e2e/README.md',
+    'apps/web/src/components/Banner.tsx',
   ])('does not flag %s', (file) => {
     expect(flagged(file)).toBe(false);
   });

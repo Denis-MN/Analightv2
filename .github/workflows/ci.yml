@@ -1,6 +1,6 @@
 # CI (P0-01, P0-03, NFR-07). Actions are pinned to full commit SHAs.
 # Never use pull_request_target here (security/09).
-# Jobs still to come: tenant isolation suite (P0-04),
+# Jobs still to come:
 # login service signup check (P0-07), e2e smoke (P0-12), image build, SBOM and scan (P0-13).
 name: CI
 
@@ -40,6 +40,9 @@ jobs:
         run: cp .env.example .env && docker compose up -d --wait postgres
       - name: Database tests (migrations, schema guard, RLS, withTenant)
         run: pnpm test:db
+      # REQ-TEN-04: blocks merge. Never skip, weaken or mark flaky.
+      - name: Tenant isolation suite
+        run: pnpm test:isolation
       - name: Validate local stack file
         run: docker compose --profile all config --quiet
 

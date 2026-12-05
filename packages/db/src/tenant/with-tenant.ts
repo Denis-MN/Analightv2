@@ -1,12 +1,21 @@
 // withTenant(ctx, fn): the only way application code reaches the database
-// (P0-03, REQ-TEN-03, doc 05 section 2.4).
+// (P0-03, P0-04, REQ-TEN-03, doc 05 section 2.4).
 //
 // Each call is one transaction on one pooled connection. The tenant, user and
 // request ids are set with set_config(..., true), so they last for that
-// transaction only and are gone before the connection returns to the pool.
-// RLS policies read them through app.current_tenant_id(). With nothing set,
-// every tenant table returns no rows and rejects every insert.
+// transaction only. RLS policies read them through app.current_tenant_id().
+// With nothing set, every tenant table returns no rows and rejects every insert.
+//
+// Guards (security/11):
+//   * SEC-C-09: just before COMMIT the settings are read back. If code in the
+//     callback changed them, the transaction is rolled back, the connection is
+//     destroyed, and nothing the callback read is returned.
+//   * SEC-C-12: the callback gets a Drizzle transaction handle, so a nested
+//     db.transaction() becomes a savepoint and can't commit early.
+//   * After COMMIT, a connection that still carries any context (a session
+//     level SET) is destroyed instead of going back to the pool.
 import type { Pool, PoolClient } from 'pg';
+import { sql } from 'drizzle-orm';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { createPool, type PoolOptions } from '../client/pool.js';
 
@@ -17,7 +26,8 @@ export interface TenantContext {
   readonly requestId: string;
 }
 
-export type TenantDb = NodePgDatabase;
+/** A Drizzle transaction handle. Nested transaction() calls become savepoints. */
+export type TenantDb = Parameters<Parameters<NodePgDatabase['transaction']>[0]>[0];
 
 export class TenantContextError extends Error {
   override readonly name = 'TenantContextError';
@@ -33,11 +43,6 @@ export function assertTenantContext(ctx: TenantContext): void {
     throw new TenantContextError('requestId must be 1 to 128 safe characters');
   }
 }
-
-const SET_CONTEXT = `SELECT
-  set_config('app.tenant_id', $1, true),
-  set_config('app.user_id', $2, true),
-  set_config('app.request_id', $3, true)`;
 
 // After COMMIT the transaction-local values are gone. If a value is still
 // there, something ran a session-level SET. That connection is destroyed
@@ -56,20 +61,28 @@ export async function runInTenant<T>(
   const client: PoolClient = await pool.connect();
   let destroy = false;
   try {
-    await client.query('BEGIN');
-    await client.query(SET_CONTEXT, [ctx.tenantId, ctx.userId, ctx.requestId]);
-    let result: T;
-    try {
-      result = await fn(drizzle(client));
-      await client.query('COMMIT');
-    } catch (error) {
-      await client.query('ROLLBACK').catch(() => {
+    const result = await drizzle(client).transaction(async (tx) => {
+      await tx.execute(
+        sql`SELECT set_config('app.tenant_id', ${ctx.tenantId}, true),
+                   set_config('app.user_id', ${ctx.userId}, true),
+                   set_config('app.request_id', ${ctx.requestId}, true)`,
+      );
+      const value = await fn(tx);
+      // SEC-C-09: the context must be exactly what we set, right up to COMMIT.
+      const check = await tx.execute<{ same: boolean }>(
+        sql`SELECT coalesce(current_setting('app.tenant_id', true), '') = ${ctx.tenantId}
+               AND coalesce(current_setting('app.user_id', true), '') = ${ctx.userId}
+               AND coalesce(current_setting('app.request_id', true), '') = ${ctx.requestId}
+               AS same`,
+      );
+      if (check.rows[0]?.same !== true) {
         destroy = true;
-      });
-      throw error;
-    }
-    const check = await client.query<{ leftover: boolean }>(LEFTOVER_CONTEXT);
-    if (check.rows[0]?.leftover !== false) {
+        throw new TenantContextError('Tenant context changed inside withTenant');
+      }
+      return value;
+    });
+    const after = await client.query<{ leftover: boolean }>(LEFTOVER_CONTEXT);
+    if (after.rows[0]?.leftover !== false) {
       destroy = true;
       throw new TenantContextError('Tenant context outlived its transaction');
     }

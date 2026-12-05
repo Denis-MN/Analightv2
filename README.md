@@ -31,7 +31,7 @@ pnpm build
 | `pnpm db:seed`                                               | Two synthetic labs. Refuses any database without the `local` marker                                       | P0-03      |
 | `pnpm db:migrate`, `db:reset`                                | Apply migrations. Reset empties `app`, `audit`, `platform` and migrates again (`--test` for labflow_test) | P0-03      |
 | `pnpm test:db`                                               | Resets labflow_test, then migration, schema guard, RLS and `withTenant()` tests. Needs `pnpm stack:up`    | P0-03      |
-| `pnpm test:isolation`                                        | Tenant isolation suite                                                                                    | P0-04      |
+| `pnpm test:isolation`                                        | Tenant isolation suite: every `app` table, two labs, blocks merge. Needs `pnpm stack:up`                  | P0-04      |
 | `pnpm e2e`                                                   | Playwright end to end tests                                                                               | P0-12      |
 
 ## Layout
@@ -47,7 +47,7 @@ tools/migration legacy ETL (rehearsal environment only)
 
 ## Tenancy lint rules
 
-`packages/config/eslint.config.js` blocks raw database drivers outside `packages/db/src/client`, `packages/db/src/tenant` and the db package's tests (use `withTenant()`), including `import()` and `require()`. It blocks `dangerouslySetInnerHTML`, `srcdoc` and other raw HTML sinks, and `eval` in every form. Inline `eslint-disable` comments are switched off. `packages/config/test/tenancy-lint-rules.test.ts` proves they fire. Changing either needs a Security handoff.
+`packages/config/eslint.shared.js` blocks raw database drivers outside `packages/db/src/client`, `packages/db/src/tenant` and the db package's tests (use `withTenant()`), including `import()` and `require()`. It blocks `dangerouslySetInnerHTML`, `srcdoc` and other raw HTML sinks, and `eval` in every form. Inline `eslint-disable` comments are switched off. `packages/config/test/tenancy-lint-rules.test.ts` proves they fire. Changing either needs a Security handoff.
 
 No real patient data in this repo, ever (D-45).
 

@@ -1,9 +1,14 @@
 // Entry point for `pnpm db:seed` (P0-02, P0-03). Both guard steps run first:
 // the environment and URL checks, then the 'local' marker read from the
-// database itself (SEC-C-04). Idempotent: running it twice changes nothing.
+// catalog (SEC-C-04, SEC-C-11). Idempotent: running it twice changes nothing.
 import pg from 'pg';
 import { SEED_TENANTS } from '../seed/data.js';
-import { assertLocalMarker, assertSeedAllowed } from '../seed/guard.js';
+import {
+  assertLocalMarker,
+  assertSeedAllowed,
+  MARKER_QUERY,
+  markerFromConfig,
+} from '../seed/guard.js';
 
 const databaseUrl = process.env['DATABASE_OWNER_URL'];
 assertSeedAllowed({
@@ -12,15 +17,14 @@ assertSeedAllowed({
   nodeEnv: process.env['NODE_ENV'],
   pgHost: process.env['PGHOST'],
   pgHostAddr: process.env['PGHOSTADDR'],
+  pgOptions: process.env['PGOPTIONS'],
 });
 
 const client = new pg.Client({ connectionString: databaseUrl, application_name: 'labflow-seed' });
 await client.connect();
 try {
-  const marker = await client.query<{ marker: string | null }>(
-    "SELECT current_setting('labflow.environment', true) AS marker",
-  );
-  assertLocalMarker(marker.rows[0]?.marker);
+  const marker = await client.query<{ config: string[] | null }>(MARKER_QUERY);
+  assertLocalMarker(markerFromConfig(marker.rows[0]?.config));
 
   let added = 0;
   for (const tenant of SEED_TENANTS) {
