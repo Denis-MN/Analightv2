@@ -1,4 +1,4 @@
-# Security-sensitive paths (D-74, security/09 D5, SEC-C-10). A change here needs
+# Security-sensitive paths (D-74, security/09 D5, SEC-C-10, SEC-C-19). A change here needs
 # Security's review before merge. The "Security review gate" check enforces it
 # with the security-reviewed label. Keep this list in step with
 # .github/workflows/security-gate.yml (tests/stack/security-gate.test.ts checks it).
@@ -19,6 +19,8 @@
 /vitest*.config.ts         @Denis-MN
 /turbo.json                @Denis-MN
 /tsconfig.json             @Denis-MN
+/apps/*/tsconfig*.json     @Denis-MN
+/packages/*/tsconfig*.json @Denis-MN
 
 # Dependencies and workspace
 /package.json              @Denis-MN

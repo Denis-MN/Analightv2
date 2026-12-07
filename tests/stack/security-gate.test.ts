@@ -74,6 +74,12 @@ describe('security review gate', () => {
     'packages/contracts/src/patients.ts',
     'apps/web/package.json',
     'packages/tokens/package.json',
+    // SEC-C-19
+    'packages/db/tsconfig.json',
+    'packages/config/tsconfig.base.json',
+    'packages/tokens/tsconfig.build.json',
+    'apps/web/tsconfig.json',
+    'apps/web/tsconfig.build.json',
   ])('flags %s', (file) => {
     expect(flagged(file)).toBe(true);
   });

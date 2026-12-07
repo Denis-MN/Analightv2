@@ -56,8 +56,13 @@ describe('applying migrations to labflow_test', () => {
   });
 
   it('refuses when an applied migration was edited', async () => {
-    const original = await readFile(path.join(realDir, '0000_foundations.sql'), 'utf8');
-    const dir = await tempDir({ '0000_foundations.sql': `${original}\n-- edited\n` });
+    // Copy every real file so only the edit differs, then change the first one.
+    const files: Record<string, string> = {};
+    for (const f of await loadMigrations(realDir)) {
+      files[f.name] = await readFile(path.join(realDir, f.name), 'utf8');
+    }
+    files['0000_foundations.sql'] = `${files['0000_foundations.sql'] ?? ''}\n-- edited\n`;
+    const dir = await tempDir(files);
     await expect(migrate(ownerUrl(), dir)).rejects.toThrow('changed after it was applied');
   });
 

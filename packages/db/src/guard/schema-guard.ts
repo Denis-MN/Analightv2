@@ -4,8 +4,11 @@
 // on a freshly migrated database and fails on any violation. P0-04 builds the
 // isolation suite on top of it.
 //
-// Adding a name to GLOBAL_TABLES or DELETE_ALLOWED weakens isolation. That
-// change needs a Security handoff (CODEOWNERS and the review gate flag it).
+// P0-05 adds the audit schema (SEC-C-13, REQ-CMP-01, CTL-70, ADR-013).
+//
+// Adding a name to GLOBAL_TABLES, DELETE_ALLOWED, AUDIT_EXEMPT or APP_AUDIT_GRANTS
+// weakens isolation or the audit trail. That change needs a Security handoff
+// (CODEOWNERS and the review gate flag it).
 
 /** Anything with a pg-style query method, such as a pg Client. */
 export interface Queryable {
@@ -24,6 +27,16 @@ export const TENANT_ROOT = 'tenants';
 export const GLOBAL_TABLES: ReadonlySet<string> = new Set<string>();
 /** Tables where labflow_app may DELETE. Soft lifecycle is the default (doc 03 section 1). */
 export const DELETE_ALLOWED: ReadonlySet<string> = new Set<string>();
+
+/** Tenant tables in app whose changes are not recorded in the audit log. */
+export const AUDIT_EXEMPT: ReadonlySet<string> = new Set<string>();
+export const AUDIT_SCHEMA = 'audit';
+export const AUDIT_EVENTS = 'audit_events';
+export const AUDIT_HEADS = 'chain_heads';
+/** The only rights labflow_app holds on audit tables. Partitions get none. */
+export const APP_AUDIT_GRANTS: Readonly<Record<string, readonly string[]>> = {
+  [AUDIT_EVENTS]: ['SELECT', 'INSERT'],
+};
 
 export const APP_ROLE = 'labflow_app';
 export const OWNER_ROLE = 'labflow_owner';
@@ -304,7 +317,7 @@ async function runChecks(db: Queryable): Promise<Violation[]> {
 
   const tablePrivs = (
     await db.query(
-      `SELECT c.relname AS table,
+      `SELECT n.nspname AS schema, c.relname AS table,
               has_table_privilege($1, c.oid, 'TRUNCATE')   AS truncate,
               has_table_privilege($1, c.oid, 'REFERENCES') AS references,
               has_table_privilege($1, c.oid, 'TRIGGER')    AS trigger,
@@ -314,6 +327,7 @@ async function runChecks(db: Queryable): Promise<Violation[]> {
       [APP_ROLE],
     )
   ).rows as {
+    schema: string;
     table: string;
     truncate: boolean;
     references: boolean;
@@ -324,7 +338,7 @@ async function runChecks(db: Queryable): Promise<Violation[]> {
     if (p.truncate) add('app-table-rights', p.table, 'TRUNCATE skips RLS and is banned');
     if (p.references) add('app-table-rights', p.table, 'REFERENCES is not needed');
     if (p.trigger) add('app-table-rights', p.table, 'TRIGGER is not needed');
-    if (p.delete && !DELETE_ALLOWED.has(p.table)) {
+    if (p.delete && !(p.schema === TENANT_SCHEMA && DELETE_ALLOWED.has(p.table))) {
       add('app-table-rights', p.table, 'DELETE is not in DELETE_ALLOWED');
     }
   }
@@ -344,7 +358,263 @@ async function runChecks(db: Queryable): Promise<Violation[]> {
     if (f.public_exec) add('definer-hygiene', f.name, 'SECURITY DEFINER executable by PUBLIC');
   }
 
+  await checkAudit(db, add, tables);
   return out;
+}
+
+type Add = (check: string, object: string, detail: string) => void;
+
+interface TriggerRow {
+  table: string;
+  name: string;
+  fn: string;
+  type: number;
+  enabled: string;
+  deferred: boolean;
+  args: string;
+}
+
+interface TriggerSpec {
+  fn: string;
+  /** pg_trigger.tgtype: 1 row, 2 before, 4 insert, 8 delete, 16 update, 32 truncate. */
+  type: number;
+  deferred?: boolean;
+  args?: string;
+  what: string;
+}
+
+const STAMP: TriggerSpec = { fn: 'audit.tg_stamp_event', type: 7, what: 'stamp (BEFORE INSERT)' };
+const APPEND_ONLY: TriggerSpec = {
+  fn: 'audit.tg_append_only',
+  type: 27,
+  what: 'append only (BEFORE UPDATE OR DELETE)',
+};
+const NO_TRUNCATE: TriggerSpec = {
+  fn: 'audit.tg_append_only',
+  type: 34,
+  what: 'no truncate (BEFORE TRUNCATE)',
+};
+const SEAL: TriggerSpec = {
+  fn: 'audit.tg_seal_event',
+  type: 5,
+  deferred: true,
+  what: 'seal (deferred AFTER INSERT)',
+};
+const HEAD_FORWARD: TriggerSpec = {
+  fn: 'audit.tg_chain_head_guard',
+  type: 27,
+  what: 'forward only (BEFORE UPDATE OR DELETE)',
+};
+const HEAD_NO_TRUNCATE: TriggerSpec = {
+  fn: 'audit.tg_chain_head_guard',
+  type: 34,
+  what: 'no truncate (BEFORE TRUNCATE)',
+};
+const ROW_CHANGE = 'audit.tg_record_change';
+
+const matches = (t: TriggerRow, spec: TriggerSpec): boolean =>
+  t.fn === spec.fn &&
+  t.type === spec.type &&
+  (t.enabled === 'O' || t.enabled === 'A') &&
+  t.deferred === (spec.deferred ?? false) &&
+  (spec.args === undefined || t.args === spec.args);
+
+/** The audit schema (SEC-C-13). */
+async function checkAudit(db: Queryable, add: Add, appTables: readonly TableRow[]): Promise<void> {
+  const tables = (
+    await db.query(
+      `SELECT c.relname AS name, c.relrowsecurity AS rls, c.relforcerowsecurity AS forced,
+              c.relispartition AS partition,
+              (SELECT p.relname FROM pg_inherits i JOIN pg_class p ON p.oid = i.inhparent
+                WHERE i.inhrelid = c.oid) AS parent
+         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = $1 AND c.relkind IN ('r', 'p')
+        ORDER BY c.relname`,
+      [AUDIT_SCHEMA],
+    )
+  ).rows as {
+    name: string;
+    rls: boolean;
+    forced: boolean;
+    partition: boolean;
+    parent: string | null;
+  }[];
+  const q = (name: string): string => `${AUDIT_SCHEMA}.${name}`;
+
+  for (const name of [AUDIT_EVENTS, AUDIT_HEADS]) {
+    if (!tables.some((t) => t.name === name)) add('audit-tables', q(name), 'missing');
+  }
+
+  // RLS forced and the tenant template on the parent and every partition.
+  const policies = (
+    await db.query(
+      `SELECT tablename AS table, policyname AS policy, permissive, cmd, qual, with_check
+         FROM pg_policies WHERE schemaname = $1`,
+      [AUDIT_SCHEMA],
+    )
+  ).rows as {
+    table: string;
+    policy: string;
+    permissive: string;
+    cmd: string;
+    qual: string | null;
+    with_check: string | null;
+  }[];
+  const expected = canonicalTenantExpr('tenant_id');
+  const columns = (
+    await db.query(
+      `SELECT c.relname AS table, format_type(a.atttypid, a.atttypmod) AS type, a.attnotnull AS notnull
+         FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
+         JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = $1 AND a.attname = 'tenant_id' AND NOT a.attisdropped`,
+      [AUDIT_SCHEMA],
+    )
+  ).rows as { table: string; type: string; notnull: boolean }[];
+  const rootFks = new Set(
+    (
+      await db.query(
+        `SELECT c.relname AS table
+           FROM pg_constraint k
+           JOIN pg_class c ON c.oid = k.conrelid
+           JOIN pg_namespace n ON n.oid = c.relnamespace
+          WHERE n.nspname = $1 AND k.contype = 'f'
+            AND k.confrelid = to_regclass($2 || '.' || $3)
+            AND array_length(k.conkey, 1) = 1
+            AND (SELECT attname FROM pg_attribute WHERE attrelid = k.conrelid AND attnum = k.conkey[1]) = 'tenant_id'
+            AND (SELECT attname FROM pg_attribute WHERE attrelid = k.confrelid AND attnum = k.confkey[1]) = 'id'`,
+        [AUDIT_SCHEMA, TENANT_SCHEMA, TENANT_ROOT],
+      )
+    ).rows.map((r) => (r as { table: string }).table),
+  );
+
+  for (const t of tables) {
+    const object = q(t.name);
+    if (!t.rls) add('audit-rls', object, 'row level security is not enabled');
+    if (!t.forced) add('audit-rls', object, 'row level security is not forced');
+    const mine = policies.filter((p) => p.table === t.name && p.permissive === 'PERMISSIVE');
+    if (!mine.some((p) => p.cmd === 'ALL')) {
+      add('audit-policy', object, 'no permissive tenant policy for ALL commands');
+    }
+    for (const p of mine) {
+      if (p.qual !== expected)
+        add('audit-policy', `${object}.${p.policy}`, `USING is "${p.qual ?? ''}"`);
+      if (p.with_check !== expected && !(p.with_check === null && p.cmd !== 'INSERT')) {
+        add('audit-policy', `${object}.${p.policy}`, `WITH CHECK is "${p.with_check ?? ''}"`);
+      }
+    }
+    const col = columns.find((c) => c.table === t.name);
+    if (!col) add('audit-tenant', object, 'no tenant_id column');
+    else {
+      if (col.type !== 'uuid') add('audit-tenant', object, `tenant_id is ${col.type}, not uuid`);
+      if (!col.notnull) add('audit-tenant', object, 'tenant_id allows NULL');
+    }
+    if (!rootFks.has(t.name))
+      add('audit-tenant', object, 'tenant_id has no FK to app.tenants (id)');
+  }
+
+  // What the app role may do: exactly APP_AUDIT_GRANTS, nothing on partitions.
+  const rights = (
+    await db.query(
+      `SELECT c.relname AS table, r.priv,
+              CASE WHEN r.priv = 'UPDATE' THEN has_any_column_privilege($1, c.oid, r.priv)
+                   ELSE has_table_privilege($1, c.oid, r.priv) END AS held
+         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        CROSS JOIN unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER']) r(priv)
+        WHERE n.nspname = $2 AND c.relkind IN ('r', 'p', 'v', 'm', 'S')`,
+      [APP_ROLE, AUDIT_SCHEMA],
+    )
+  ).rows as { table: string; priv: string; held: boolean }[];
+  for (const r of rights) {
+    if (r.held && !(APP_AUDIT_GRANTS[r.table] ?? []).includes(r.priv)) {
+      add('audit-app-rights', q(r.table), `${APP_ROLE} must not have ${r.priv}`);
+    }
+  }
+  for (const [table, privs] of Object.entries(APP_AUDIT_GRANTS)) {
+    for (const priv of privs) {
+      if (!rights.some((r) => r.table === table && r.priv === priv && r.held)) {
+        add('audit-app-rights', q(table), `${APP_ROLE} needs ${priv}`);
+      }
+    }
+  }
+
+  // Triggers. Audit tables carry exactly the expected ones, switched on.
+  const triggers = (
+    await db.query(
+      `SELECT n.nspname || '.' || c.relname AS table, t.tgname AS name,
+              pn.nspname || '.' || p.proname AS fn, t.tgtype::int AS type, t.tgenabled::text AS enabled,
+              (t.tgdeferrable AND t.tginitdeferred) AS deferred,
+              CASE WHEN t.tgnargs = 0 THEN '' ELSE split_part(encode(t.tgargs, 'escape'), '\\000', 1) END AS args
+         FROM pg_trigger t
+         JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+         JOIN pg_proc p ON p.oid = t.tgfoid JOIN pg_namespace pn ON pn.oid = p.pronamespace
+        WHERE n.nspname IN ($1, $2) AND NOT t.tgisinternal`,
+      [AUDIT_SCHEMA, TENANT_SCHEMA],
+    )
+  ).rows as TriggerRow[];
+
+  const expectTriggers = (table: string, specs: readonly TriggerSpec[]): void => {
+    const mine = triggers.filter((t) => t.table === table);
+    for (const spec of specs) {
+      if (!mine.some((t) => matches(t, spec)))
+        add('audit-triggers', table, `no ${spec.what} trigger`);
+    }
+    for (const t of mine) {
+      if (!specs.some((spec) => matches(t, spec))) {
+        add('audit-triggers', `${table}.${t.name}`, 'unexpected, changed or disabled trigger');
+      }
+    }
+  };
+  for (const t of tables) {
+    if (t.name === AUDIT_EVENTS || t.parent === AUDIT_EVENTS) {
+      expectTriggers(q(t.name), [STAMP, APPEND_ONLY, NO_TRUNCATE, SEAL]);
+    } else if (t.name === AUDIT_HEADS) {
+      expectTriggers(q(t.name), [HEAD_FORWARD, HEAD_NO_TRUNCATE]);
+    } else {
+      expectTriggers(q(t.name), []);
+    }
+  }
+
+  // Every tenant table records its changes (AFTER INSERT OR UPDATE OR DELETE, per row).
+  for (const t of appTables) {
+    if (GLOBAL_TABLES.has(t.name) || AUDIT_EXEMPT.has(t.name)) continue;
+    const table = `${TENANT_SCHEMA}.${t.name}`;
+    const spec: TriggerSpec = {
+      fn: ROW_CHANGE,
+      type: 29,
+      args: t.name === TENANT_ROOT ? 'id' : '',
+      what: 'audit_row_change',
+    };
+    if (!triggers.some((x) => x.table === table && matches(x, spec))) {
+      add(
+        'audit-row-change',
+        table,
+        'no audit_row_change trigger (AFTER INSERT OR UPDATE OR DELETE)',
+      );
+    }
+  }
+
+  // Partitions exist for this month and next month (UTC).
+  const cover = (
+    await db.query(
+      `WITH b AS (
+         SELECT substring(pg_get_expr(c.relpartbound, c.oid) FROM 'FROM \\(''([^'']+)''\\)')::timestamptz AS lo,
+                substring(pg_get_expr(c.relpartbound, c.oid) FROM 'TO \\(''([^'']+)''\\)')::timestamptz AS hi
+           FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid
+          WHERE i.inhparent = to_regclass($1 || '.' || $2)),
+       m AS (
+         SELECT (date_trunc('month', now() AT TIME ZONE 'UTC') + make_interval(months => k)) AT TIME ZONE 'UTC' AS at
+           FROM generate_series(0, 1) k)
+       SELECT to_char(m.at AT TIME ZONE 'UTC', 'YYYY-MM') AS month,
+              EXISTS (SELECT 1 FROM b WHERE b.lo <= m.at AND m.at < b.hi
+                         AND b.lo <= m.at + interval '1 month' - interval '1 microsecond'
+                         AND m.at + interval '1 month' - interval '1 microsecond' < b.hi) AS covered
+         FROM m`,
+      [AUDIT_SCHEMA, AUDIT_EVENTS],
+    )
+  ).rows as { month: string; covered: boolean }[];
+  for (const c of cover) {
+    if (!c.covered) add('audit-partitions', q(AUDIT_EVENTS), `no partition covers ${c.month}`);
+  }
 }
 
 export function formatViolations(violations: readonly Violation[]): string {

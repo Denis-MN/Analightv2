@@ -1,6 +1,7 @@
 // The schema guard must pass on the migrated database and must catch each kind
 // of break (P0-03, REQ-TEN-01, REQ-TEN-03, CTL-02, ADR-006). Each bad case is
-// built inside a transaction that is rolled back.
+// built inside a transaction that is rolled back. P0-05 adds the audit schema
+// (SEC-C-13, REQ-CMP-01, CTL-70).
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { checkSchema, formatViolations, type Violation } from '../../src/guard/schema-guard.js';
@@ -56,7 +57,13 @@ describe('schema guard catches', () => {
       CREATE TABLE app.zz_bad (
         id uuid PRIMARY KEY, tenant_id uuid NOT NULL REFERENCES app.tenants (id),
         UNIQUE (tenant_id, id));`);
-    expect(checks(vs)).toEqual(['rls-enabled', 'rls-forced', 'tenant-immutable', 'tenant-policy']);
+    expect(checks(vs)).toEqual([
+      'audit-row-change',
+      'rls-enabled',
+      'rls-forced',
+      'tenant-immutable',
+      'tenant-policy',
+    ]);
   });
 
   it('RLS enabled but not forced', async () => {
@@ -94,6 +101,7 @@ describe('schema guard catches', () => {
       ALTER TABLE app.zz_bad ENABLE ROW LEVEL SECURITY;
       ALTER TABLE app.zz_bad FORCE ROW LEVEL SECURITY;`);
     expect(checks(vs)).toEqual([
+      'audit-row-change',
       'composite-key',
       'tenant-column',
       'tenant-fk',
@@ -170,5 +178,104 @@ describe('schema guard catches', () => {
       ALTER TABLE app.zz_global ENABLE ROW LEVEL SECURITY;
       ALTER TABLE app.zz_global FORCE ROW LEVEL SECURITY;`);
     expect(vs.length).toBeGreaterThan(0);
+  });
+});
+
+// The partition for the current or next UTC month, by name.
+const partition = (offset: 0 | 1): string =>
+  `audit.audit_events_' || to_char((date_trunc('month', now() AT TIME ZONE 'UTC') + interval '${String(offset)} month'), 'YYYY_MM') || '`;
+const onPartition = (offset: 0 | 1, statement: string): string =>
+  `DO $$ BEGIN EXECUTE '${statement.replace('%P', partition(offset))}'; END $$;`;
+
+describe('schema guard catches in the audit schema (SEC-C-13)', () => {
+  it('a tenant table without the audit trigger', async () => {
+    const vs = await violationsAfter(`
+      ${goodTenantTable('zz_bad')}
+      DROP TRIGGER audit_row_change ON app.zz_bad;`);
+    expect(checks(vs)).toEqual(['audit-row-change']);
+  });
+
+  it('a disabled audit trigger on a tenant table', async () => {
+    const vs = await violationsAfter('ALTER TABLE app.tenants DISABLE TRIGGER audit_row_change;');
+    expect(checks(vs)).toEqual(['audit-row-change']);
+  });
+
+  it('a disabled stamp trigger on the events table', async () => {
+    const vs = await violationsAfter('ALTER TABLE audit.audit_events DISABLE TRIGGER audit_stamp;');
+    expect(checks(vs)).toEqual(['audit-triggers']);
+  });
+
+  it('the append only trigger disabled on one partition', async () => {
+    const vs = await violationsAfter(
+      onPartition(0, 'ALTER TABLE %P DISABLE TRIGGER audit_append_only'),
+    );
+    expect(checks(vs)).toEqual(['audit-triggers']);
+    expect(vs.map((v) => v.object)).toContainEqual(
+      expect.stringMatching(/^audit\.audit_events_\d{4}_\d{2}\.audit_append_only$/),
+    );
+  });
+
+  it('a partition without its TRUNCATE guard', async () => {
+    const vs = await violationsAfter(onPartition(1, 'DROP TRIGGER audit_no_truncate ON %P'));
+    expect(checks(vs)).toEqual(['audit-triggers']);
+  });
+
+  it('a seal trigger that is not deferred to commit', async () => {
+    const vs = await violationsAfter(`
+      DROP TRIGGER audit_seal ON audit.audit_events;
+      CREATE TRIGGER audit_seal AFTER INSERT ON audit.audit_events
+        FOR EACH ROW EXECUTE FUNCTION audit.tg_seal_event();`);
+    expect(checks(vs)).toEqual(['audit-triggers']);
+  });
+
+  it('an extra trigger on the events table', async () => {
+    const vs = await violationsAfter(`
+      CREATE FUNCTION audit.zz_tg() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END';
+      CREATE TRIGGER zz_rewrite BEFORE INSERT ON audit.audit_events
+        FOR EACH ROW EXECUTE FUNCTION audit.zz_tg();`);
+    expect(checks(vs)).toEqual(['audit-triggers']);
+  });
+
+  it.each([
+    ['UPDATE on events', 'GRANT UPDATE ON audit.audit_events TO labflow_app'],
+    ['UPDATE on one column', 'GRANT UPDATE (changes) ON audit.audit_events TO labflow_app'],
+    ['DELETE on events', 'GRANT DELETE ON audit.audit_events TO labflow_app'],
+    ['SELECT on chain heads', 'GRANT SELECT ON audit.chain_heads TO labflow_app'],
+  ])('the app role gaining %s', async (_label, grant) => {
+    const vs = await violationsAfter(`${grant};`);
+    expect(vs.some((v) => v.check === 'audit-app-rights')).toBe(true);
+  });
+
+  it('the app role gaining SELECT on a partition', async () => {
+    const vs = await violationsAfter(onPartition(0, 'GRANT SELECT ON %P TO labflow_app'));
+    expect(checks(vs)).toEqual(['audit-app-rights']);
+  });
+
+  it('the app role losing INSERT on events', async () => {
+    const vs = await violationsAfter('REVOKE INSERT ON audit.audit_events FROM labflow_app;');
+    expect(vs).toEqual([
+      {
+        check: 'audit-app-rights',
+        object: 'audit.audit_events',
+        detail: 'labflow_app needs INSERT',
+      },
+    ]);
+  });
+
+  it('RLS not forced on a partition', async () => {
+    const vs = await violationsAfter(onPartition(0, 'ALTER TABLE %P NO FORCE ROW LEVEL SECURITY'));
+    expect(checks(vs)).toEqual(['audit-rls']);
+  });
+
+  it('an open read policy on the events table', async () => {
+    const vs = await violationsAfter(
+      'CREATE POLICY open_read ON audit.audit_events FOR SELECT USING (true);',
+    );
+    expect(checks(vs)).toEqual(['audit-policy', 'no-true-policy']);
+  });
+
+  it('no partition for next month', async () => {
+    const vs = await violationsAfter(onPartition(1, 'DROP TABLE %P'));
+    expect(checks(vs)).toEqual(['audit-partitions']);
   });
 });

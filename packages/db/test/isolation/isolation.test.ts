@@ -1,11 +1,11 @@
-// Tenant isolation suite (P0-04, REQ-TEN-04). Blocks merge in CI.
+// Tenant isolation suite (P0-04, P0-05, REQ-TEN-04, SEC-C-13, SEC-C-17). Blocks merge in CI.
 // Never skip, weaken or mark this flaky. If it fails, fix the table or the
 // fixture, not the suite.
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDatabase, type Database } from '../../src/tenant/with-tenant.js';
 import { appUrl, connect, goodTenantTable, ownerUrl } from '../db/helpers.js';
-import { FIXTURES, type Fixture } from './fixtures.js';
+import { FIXTURES, type Fixture, type FixtureEntry } from './fixtures.js';
 import { formatFailures, runIsolationSuite, type IsolationFailure } from './suite.js';
 
 let owner: pg.Client;
@@ -24,10 +24,16 @@ afterAll(async () => {
   await owner.end();
 });
 
-describe('tenant isolation, every table in app', () => {
+describe('tenant isolation, every table in app and audit', () => {
   it('finds no leak between two labs', async () => {
     const result = await runIsolationSuite({ owner, rawApp, db, fixtures: FIXTURES });
-    expect(result.tables).toContain('tenants');
+    expect(result.tables).toEqual(
+      expect.arrayContaining(['app.tenants', 'audit.audit_events', 'audit.chain_heads']),
+    );
+    // Partitions are discovered and probed directly.
+    expect(result.tables.filter((t) => t.startsWith('audit.audit_events_')).length).toBeGreaterThan(
+      1,
+    );
     expect(result.failures, formatFailures(result.failures)).toEqual([]);
   });
 });
@@ -40,7 +46,8 @@ describe('the suite itself', () => {
   async function suiteWith(
     ddl: string,
     tables: string[],
-    fixtures: Record<string, Fixture>,
+    fixtures: Record<string, FixtureEntry>,
+    cleanup?: string,
   ): Promise<IsolationFailure[]> {
     await owner.query(ddl);
     try {
@@ -53,9 +60,9 @@ describe('the suite itself', () => {
       });
       return result.failures;
     } finally {
-      if (tables.length > 0) {
-        await owner.query(`DROP TABLE IF EXISTS ${tables.map((t) => `app.${t}`).join(', ')}`);
-      }
+      if (cleanup) await owner.query(cleanup);
+      const mine = tables.filter((t) => t.startsWith('app.zz_'));
+      if (mine.length > 0) await owner.query(`DROP TABLE IF EXISTS ${mine.join(', ')}`);
     }
   }
 
@@ -73,20 +80,20 @@ describe('the suite itself', () => {
          UNIQUE (tenant_id, id),
          FOREIGN KEY (tenant_id, parent_id) REFERENCES app.zz_meta_parent (tenant_id, id));
        SELECT platform.apply_tenant_rls('app.zz_meta_child');`,
-      ['zz_meta_parent', 'zz_meta_child'],
-      { zz_meta_parent: synthetic, zz_meta_child: synthetic },
+      ['app.zz_meta_parent', 'app.zz_meta_child'],
+      { 'app.zz_meta_parent': synthetic, 'app.zz_meta_child': synthetic },
     );
     expect(failures, formatFailures(failures)).toEqual([]);
   });
 
   it('fails a new table that has no fixture', async () => {
-    const failures = await suiteWith(goodTenantTable('zz_meta_new'), ['zz_meta_new'], {});
-    expect(checks(failures)).toEqual(['zz_meta_new:fixture-missing']);
+    const failures = await suiteWith(goodTenantTable('zz_meta_new'), ['app.zz_meta_new'], {});
+    expect(checks(failures)).toEqual(['app.zz_meta_new:fixture-missing']);
   });
 
   it('fails a fixture for a table that no longer exists', async () => {
-    const failures = await suiteWith('SELECT 1', [], { zz_meta_gone: synthetic });
-    expect(checks(failures)).toEqual(['zz_meta_gone:fixture-stale']);
+    const failures = await suiteWith('SELECT 1', [], { 'app.zz_meta_gone': synthetic });
+    expect(checks(failures)).toEqual(['app.zz_meta_gone:fixture-stale']);
   });
 
   it('catches a table with no RLS at all', async () => {
@@ -95,15 +102,15 @@ describe('the suite itself', () => {
          id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
          tenant_id uuid NOT NULL REFERENCES app.tenants (id),
          label text NOT NULL, UNIQUE (tenant_id, id));`,
-      ['zz_meta_open'],
-      { zz_meta_open: synthetic },
+      ['app.zz_meta_open'],
+      { 'app.zz_meta_open': synthetic },
     );
     expect(checks(failures)).toEqual([
-      'zz_meta_open:cross-insert',
-      'zz_meta_open:cross-read',
-      'zz_meta_open:cross-read-by-id',
-      'zz_meta_open:cross-update',
-      'zz_meta_open:no-context-read',
+      'app.zz_meta_open:cross-insert',
+      'app.zz_meta_open:cross-read',
+      'app.zz_meta_open:cross-read-by-id',
+      'app.zz_meta_open:cross-update',
+      'app.zz_meta_open:no-context-read',
     ]);
   });
 
@@ -111,14 +118,14 @@ describe('the suite itself', () => {
     const failures = await suiteWith(
       `${goodTenantTable('zz_meta_read')}
        CREATE POLICY open_read ON app.zz_meta_read FOR SELECT USING (true);`,
-      ['zz_meta_read'],
-      { zz_meta_read: synthetic },
+      ['app.zz_meta_read'],
+      { 'app.zz_meta_read': synthetic },
     );
     expect(checks(failures)).toEqual(
       expect.arrayContaining([
-        'zz_meta_read:cross-read',
-        'zz_meta_read:cross-read-by-id',
-        'zz_meta_read:no-context-read',
+        'app.zz_meta_read:cross-read',
+        'app.zz_meta_read:cross-read-by-id',
+        'app.zz_meta_read:no-context-read',
       ]),
     );
   });
@@ -127,10 +134,10 @@ describe('the suite itself', () => {
     const failures = await suiteWith(
       `${goodTenantTable('zz_meta_write')}
        CREATE POLICY open_insert ON app.zz_meta_write FOR INSERT WITH CHECK (true);`,
-      ['zz_meta_write'],
-      { zz_meta_write: synthetic },
+      ['app.zz_meta_write'],
+      { 'app.zz_meta_write': synthetic },
     );
-    expect(checks(failures)).toEqual(['zz_meta_write:cross-insert']);
+    expect(checks(failures)).toEqual(['app.zz_meta_write:cross-insert']);
   });
 
   it('catches a foreign key that is not composite', async () => {
@@ -142,10 +149,10 @@ describe('the suite itself', () => {
          p_id uuid NOT NULL REFERENCES app.zz_meta_p (id),
          label text NOT NULL, UNIQUE (tenant_id, id));
        SELECT platform.apply_tenant_rls('app.zz_meta_c');`,
-      ['zz_meta_p', 'zz_meta_c'],
-      { zz_meta_p: synthetic, zz_meta_c: synthetic },
+      ['app.zz_meta_p', 'app.zz_meta_c'],
+      { 'app.zz_meta_p': synthetic, 'app.zz_meta_c': synthetic },
     );
-    expect(checks(failures)).toEqual(['zz_meta_c:cross-link']);
+    expect(checks(failures)).toEqual(['app.zz_meta_c:cross-link']);
   });
 
   it('catches deleting another lab row by id', async () => {
@@ -153,11 +160,83 @@ describe('the suite itself', () => {
       `${goodTenantTable('zz_meta_del')}
        GRANT DELETE ON app.zz_meta_del TO labflow_app;
        CREATE POLICY open_all ON app.zz_meta_del USING (true);`,
-      ['zz_meta_del'],
-      { zz_meta_del: synthetic },
+      ['app.zz_meta_del'],
+      { 'app.zz_meta_del': synthetic },
     );
     expect(checks(failures)).toEqual(
-      expect.arrayContaining(['zz_meta_del:cross-delete', 'zz_meta_del:cross-update']),
+      expect.arrayContaining(['app.zz_meta_del:cross-delete', 'app.zz_meta_del:cross-update']),
+    );
+  });
+
+  it('fails a refusal for another reason as inconclusive (SEC-C-17)', async () => {
+    // Inserts are open, so RLS passes, and a check constraint refuses the app
+    // role instead. That proves nothing about RLS and must not count.
+    const failures = await suiteWith(
+      `${goodTenantTable('zz_meta_chk')}
+       ALTER TABLE app.zz_meta_chk ADD CONSTRAINT zz_not_app CHECK (current_user <> 'labflow_app');
+       CREATE POLICY open_insert ON app.zz_meta_chk FOR INSERT WITH CHECK (true);`,
+      ['app.zz_meta_chk'],
+      { 'app.zz_meta_chk': synthetic },
+    );
+    expect(checks(failures)).toEqual(['app.zz_meta_chk:cross-insert']);
+    expect(failures.every((f) => f.detail.startsWith('inconclusive: 23514'))).toBe(true);
+  });
+
+  it('does not count a refusal from the audit trigger as the table refusing', async () => {
+    // The delete itself goes through. Only the audit event for the other lab
+    // is refused, by the audit table's policy. The suite must see the leak.
+    const failures = await suiteWith(
+      `${goodTenantTable('zz_meta_aud')}
+       GRANT DELETE ON app.zz_meta_aud TO labflow_app;
+       CREATE POLICY open_delete ON app.zz_meta_aud FOR DELETE USING (true);
+       CREATE POLICY open_read ON app.zz_meta_aud FOR SELECT USING (true);`,
+      ['app.zz_meta_aud'],
+      { 'app.zz_meta_aud': synthetic },
+    );
+    expect(failures).toContainEqual(
+      expect.objectContaining({
+        table: 'app.zz_meta_aud',
+        check: 'cross-delete',
+        detail: expect.stringContaining('audit_events') as unknown,
+      }),
+    );
+  });
+
+  it('catches an open read policy on the audit log', async () => {
+    const failures = await suiteWith(
+      'CREATE POLICY zz_open_read ON audit.audit_events FOR SELECT USING (true);',
+      ['audit.audit_events'],
+      {},
+      'DROP POLICY IF EXISTS zz_open_read ON audit.audit_events;',
+    );
+    expect(checks(failures)).toEqual(
+      expect.arrayContaining([
+        'audit.audit_events:cross-read',
+        'audit.audit_events:cross-read-by-id',
+        'audit.audit_events:no-context-read',
+      ]),
+    );
+  });
+
+  it('catches the app role reading a partition of another lab', async () => {
+    const failures = await suiteWith(
+      `DO $$ BEGIN
+         EXECUTE format('GRANT SELECT ON audit.%I TO labflow_app',
+           'audit_events_' || to_char(now() AT TIME ZONE 'UTC', 'YYYY_MM'));
+         EXECUTE format('CREATE POLICY zz_open ON audit.%I FOR SELECT USING (true)',
+           'audit_events_' || to_char(now() AT TIME ZONE 'UTC', 'YYYY_MM'));
+       END $$;`,
+      ['audit.audit_events'],
+      {},
+      `DO $$ BEGIN
+         EXECUTE format('REVOKE SELECT ON audit.%I FROM labflow_app',
+           'audit_events_' || to_char(now() AT TIME ZONE 'UTC', 'YYYY_MM'));
+         EXECUTE format('DROP POLICY IF EXISTS zz_open ON audit.%I',
+           'audit_events_' || to_char(now() AT TIME ZONE 'UTC', 'YYYY_MM'));
+       END $$;`,
+    );
+    expect(failures.map((f) => `${f.table}:${f.check}`)).toContainEqual(
+      expect.stringMatching(/^audit\.audit_events_\d{4}_\d{2}:(cross-read|no-context-read)$/),
     );
   });
 });
