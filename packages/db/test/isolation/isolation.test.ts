@@ -28,7 +28,12 @@ describe('tenant isolation, every table in app and audit', () => {
   it('finds no leak between two labs', async () => {
     const result = await runIsolationSuite({ owner, rawApp, db, fixtures: FIXTURES });
     expect(result.tables).toEqual(
-      expect.arrayContaining(['app.tenants', 'audit.audit_events', 'audit.chain_heads']),
+      expect.arrayContaining([
+        'app.tenants',
+        'app.idempotency_keys',
+        'audit.audit_events',
+        'audit.chain_heads',
+      ]),
     );
     // Partitions are discovered and probed directly.
     expect(result.tables.filter((t) => t.startsWith('audit.audit_events_')).length).toBeGreaterThan(

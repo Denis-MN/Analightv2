@@ -20,3 +20,10 @@ export {
   SeedRefusedError,
   type SeedTarget,
 } from './seed/guard.js';
+export {
+  findStoredResponse,
+  isDuplicateKey,
+  saveStoredResponse,
+  type NewStoredResponse,
+  type StoredResponse,
+} from './idempotency/store.js';

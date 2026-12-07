@@ -1,3 +1,10 @@
-// Zod schemas, OpenAPI and typed client shared by web and api
-// Placeholder from P0-01 (repo bootstrap). Real code arrives in its Phase 0 task.
-export {};
+// @labflow/contracts: Zod schemas shared by the API and the web app (P0-06,
+// doc 06). Route contracts, problem+json errors, permissions, the OpenAPI
+// builder and redact().
+export * from './api.js';
+export * from './http.js';
+export * from './openapi.js';
+export * from './permissions.js';
+export * from './problem.js';
+export * from './redact.js';
+export * from './routes.js';

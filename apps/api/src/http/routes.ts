@@ -1,0 +1,281 @@
+// The route runner (P0-06). Every route goes through addRoute(), and the app
+// refuses any route registered another way (app.ts). In order, for each request:
+//   1. Access. Public routes skip this. Others need a session (401). Lab
+//      routes also need an active membership in the lab named in the path
+//      (404 if not, so a lab's existence isn't confirmed), a lab status that
+//      allows the method (404 or 403), and the route's permission (403).
+//   2. No tenant or lab field anywhere in the query or body (400, CTL-01).
+//   3. Params, query and body parsed by the contract (404 for a bad id,
+//      400 with field errors otherwise). Unknown fields are refused.
+//   4. The handler. Lab routes run inside one withTenant() transaction, with
+//      the lab from the path, the user from the session and the request id.
+//   5. The response parsed by the contract, so unlisted fields never leave.
+// Idempotent routes store the response in the same transaction (REQ-ORD-05).
+import { createHash } from 'node:crypto';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import {
+  API_PREFIX,
+  HEADERS,
+  IDEMPOTENCY_KEY_PATTERN,
+  TENANT_KEY_PATTERN,
+  paramsSchema,
+  type BodyOf,
+  type FieldError,
+  type ParamsOf,
+  type QueryOf,
+  type ResponseOf,
+  type RouteContract,
+} from '@labflow/contracts';
+import {
+  findStoredResponse,
+  isDuplicateKey,
+  saveStoredResponse,
+  type Database,
+  type TenantContext,
+  type TenantDb,
+} from '@labflow/db';
+import { AppError } from './errors.js';
+import {
+  labAccess,
+  type Authenticator,
+  type Membership,
+  type MembershipSource,
+  type Session,
+} from './guards.js';
+
+export interface RouteDeps {
+  readonly database: Database;
+  readonly authenticator: Authenticator;
+  readonly memberships: MembershipSource;
+}
+
+export interface LabContext {
+  readonly labId: string;
+  readonly membershipId: string;
+  readonly permissions: Membership['permissions'];
+}
+
+interface BaseInput<C extends RouteContract> {
+  readonly params: ParamsOf<C>;
+  readonly query: QueryOf<C>;
+  readonly body: BodyOf<C>;
+  readonly request: FastifyRequest;
+  readonly reply: FastifyReply;
+}
+
+type AccessInput<C extends RouteContract> = C['access'] extends { kind: 'lab' }
+  ? { readonly session: Session; readonly lab: LabContext; readonly db: TenantDb }
+  : C['access'] extends { kind: 'user' }
+    ? { readonly session: Session }
+    : object;
+
+export type HandlerInput<C extends RouteContract> = BaseInput<C> & AccessInput<C>;
+export type RouteHandler<C extends RouteContract> = (
+  input: HandlerInput<C>,
+) => Promise<ResponseOf<C>>;
+
+/** Marks routes registered through addRoute(). app.ts refuses any other. */
+export const ROUTE_MARK = 'labflowContract';
+
+declare module 'fastify' {
+  interface FastifyContextConfig {
+    labflowContract?: RouteContract;
+  }
+  interface FastifyRequest {
+    labflowUserId?: string;
+    labflowTenantId?: string;
+  }
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const MAX_DEPTH = 32;
+const NO_QUERY = z.strictObject({});
+
+/** True if any key at any depth names a tenant or lab. */
+export function hasTenantKey(value: unknown, depth = 0): boolean {
+  if (depth > MAX_DEPTH || typeof value !== 'object' || value === null) return false;
+  if (Array.isArray(value)) return value.some((v) => hasTenantKey(v, depth + 1));
+  return Object.entries(value).some(
+    ([k, v]) => TENANT_KEY_PATTERN.test(k) || hasTenantKey(v, depth + 1),
+  );
+}
+
+/**
+ * Field errors with fixed text. Only the path comes from the issue, and keys
+ * the caller invented are never echoed back.
+ */
+export function fieldErrors(where: string, error: z.ZodError): FieldError[] {
+  return error.issues.slice(0, 50).map((issue) => ({
+    pointer: [where, ...issue.path.map((p) => String(p).replace(/~/g, '~0').replace(/\//g, '~1'))]
+      .map((p) => `/${p}`)
+      .join(''),
+    code: issue.code,
+    message: issue.code === 'unrecognized_keys' ? 'Unknown field.' : 'Invalid value.',
+  }));
+}
+
+function parse<S extends z.ZodType>(schema: S, value: unknown, where: string): z.output<S> {
+  const result = schema.safeParse(value);
+  if (!result.success) throw new AppError('VALIDATION_FAILED', fieldErrors(where, result.error));
+  return result.data;
+}
+
+/** Stable JSON: object keys sorted at every level. */
+export function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  if (value !== null && typeof value === 'object') {
+    const entries = Object.entries(value)
+      .filter(([, v]) => v !== undefined)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(',')}}`;
+  }
+  return value === undefined ? 'null' : JSON.stringify(value);
+}
+
+interface Outcome {
+  readonly status: number;
+  readonly body: unknown;
+  readonly replayed: boolean;
+}
+
+export function addRoute<const C extends RouteContract>(
+  app: FastifyInstance,
+  deps: RouteDeps,
+  contract: C,
+  handler: RouteHandler<C>,
+): void {
+  const params = paramsSchema(contract.path);
+  const status = contract.status ?? 200;
+
+  async function authorise(request: FastifyRequest): Promise<{
+    session?: Session;
+    lab?: LabContext;
+  }> {
+    if (contract.access.kind === 'public') return {};
+    const session = await deps.authenticator.authenticate(request);
+    if (!session || !UUID.test(session.userId)) throw new AppError('UNAUTHENTICATED');
+    request.labflowUserId = session.userId;
+    if (contract.access.kind === 'user') return { session };
+
+    const labId = (request.params as Record<string, unknown>)['labId'];
+    if (typeof labId !== 'string' || !UUID.test(labId)) throw new AppError('LAB_NOT_FOUND');
+    const membership = await deps.memberships.find({
+      userId: session.userId,
+      labId,
+      requestId: request.id,
+    });
+    if (!membership) throw new AppError('LAB_NOT_FOUND');
+    const access = labAccess(membership.tenantStatus, request.method);
+    if (access === 'hidden') throw new AppError('LAB_NOT_FOUND');
+    request.labflowTenantId = labId;
+    if (access === 'read_only') throw new AppError('LAB_READ_ONLY');
+    if (!membership.permissions.has(contract.access.permission)) throw new AppError('FORBIDDEN');
+    return {
+      session,
+      lab: { labId, membershipId: membership.membershipId, permissions: membership.permissions },
+    };
+  }
+
+  function idempotencyKey(request: FastifyRequest): string {
+    const key = request.headers[HEADERS.idempotencyKey];
+    if (key === undefined) throw new AppError('IDEMPOTENCY_KEY_REQUIRED');
+    if (typeof key !== 'string' || !IDEMPOTENCY_KEY_PATTERN.test(key)) {
+      throw new AppError('IDEMPOTENCY_KEY_INVALID');
+    }
+    return key;
+  }
+
+  app.route({
+    method: contract.method,
+    url: API_PREFIX + contract.path,
+    config: { [ROUTE_MARK]: contract },
+    handler: async (request, reply) => {
+      const { session, lab } = await authorise(request);
+
+      if (hasTenantKey(request.query) || hasTenantKey(request.body)) {
+        throw new AppError('TENANT_IN_BODY');
+      }
+      const paramResult = params.safeParse(request.params);
+      if (!paramResult.success) throw new AppError('NOT_FOUND');
+      const query: unknown = contract.query
+        ? parse(contract.query, request.query, 'query')
+        : parse(NO_QUERY, request.query, 'query');
+      let body: unknown;
+      if (contract.body) body = parse(contract.body, request.body, 'body');
+      else if (request.body !== undefined && request.body !== null) {
+        throw new AppError('VALIDATION_FAILED', [
+          { pointer: '/body', code: 'unexpected_body', message: 'This request takes no body.' },
+        ]);
+      }
+
+      const input = {
+        params: paramResult.data,
+        query,
+        body,
+        request,
+        reply,
+        ...(session ? { session } : {}),
+        ...(lab ? { lab } : {}),
+      };
+      const run = async (db?: TenantDb): Promise<unknown> => {
+        const result = await handler({ ...input, ...(db ? { db } : {}) } as HandlerInput<C>);
+        return contract.response.parse(result);
+      };
+
+      let outcome: Outcome;
+      if (!lab || !session) {
+        outcome = { status, body: await run(), replayed: false };
+      } else {
+        const ctx: TenantContext = {
+          tenantId: lab.labId,
+          userId: session.userId,
+          requestId: request.id,
+        };
+        if (!contract.idempotent) {
+          outcome = {
+            status,
+            body: await deps.database.withTenant(ctx, (db) => run(db)),
+            replayed: false,
+          };
+        } else {
+          const key = idempotencyKey(request);
+          const requestHash = createHash('sha256')
+            .update(
+              canonicalJson({ method: contract.method, path: contract.path, lab: lab.labId, body }),
+            )
+            .digest('hex');
+          const attempt = (): Promise<Outcome> =>
+            deps.database.withTenant(ctx, async (db) => {
+              const stored = await findStoredResponse(db, key);
+              if (stored) {
+                if (stored.requestHash !== requestHash)
+                  throw new AppError('IDEMPOTENCY_KEY_REUSED');
+                return { status: stored.statusCode, body: stored.response, replayed: true };
+              }
+              const fresh = await run(db);
+              await saveStoredResponse(db, {
+                key,
+                requestHash,
+                statusCode: status,
+                response: fresh,
+              });
+              return { status, body: fresh, replayed: false };
+            });
+          try {
+            outcome = await attempt();
+          } catch (error) {
+            // Another request with this key committed first. Ours rolled back
+            // in full, so answer with what the first one stored.
+            if (!isDuplicateKey(error)) throw error;
+            outcome = await attempt();
+          }
+          reply.header(HEADERS.replayed, String(outcome.replayed));
+        }
+      }
+
+      reply.code(outcome.status);
+      return outcome.status === 204 ? reply.send() : reply.send(outcome.body);
+    },
+  });
+}

@@ -17,22 +17,23 @@ pnpm build
 
 ## Commands and when they arrive
 
-| Command                                                      | What it does                                                                                              | Arrives in |
-| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- | ---------- |
-| `pnpm install`                                               | Install everything                                                                                        | P0-01      |
-| `pnpm lint`                                                  | ESLint (with the tenancy rules) and Prettier check                                                        | P0-01      |
-| `pnpm format`                                                | Prettier write                                                                                            | P0-01      |
-| `pnpm typecheck`                                             | TypeScript strict, every package                                                                          | P0-01      |
-| `pnpm test`                                                  | Unit tests (no database needed)                                                                           | P0-01      |
-| `pnpm build`                                                 | Build every package                                                                                       | P0-01      |
-| `pnpm stack:up`                                              | Postgres only                                                                                             | P0-02      |
-| `pnpm stack:up:all`, `stack:down`, `stack:mem`, `stack:wipe` | All local services, stop, memory, delete local data                                                       | P0-02      |
-| `pnpm dev`                                                   | Docker services now. API, worker and web join as they are built                                           | P0-02      |
-| `pnpm db:seed`                                               | Two synthetic labs. Refuses any database without the `local` marker                                       | P0-03      |
-| `pnpm db:migrate`, `db:reset`                                | Apply migrations. Reset empties `app`, `audit`, `platform` and migrates again (`--test` for labflow_test) | P0-03      |
-| `pnpm test:db`                                               | Resets labflow_test, then migration, schema guard, RLS and `withTenant()` tests. Needs `pnpm stack:up`    | P0-03      |
-| `pnpm test:isolation`                                        | Tenant isolation suite: every `app` and `audit` table, two labs, blocks merge. Needs `pnpm stack:up`      | P0-04      |
-| `pnpm e2e`                                                   | Playwright end to end tests                                                                               | P0-12      |
+| Command                                                      | What it does                                                                                                         | Arrives in |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- | ---------- |
+| `pnpm install`                                               | Install everything                                                                                                   | P0-01      |
+| `pnpm lint`                                                  | ESLint (with the tenancy rules) and Prettier check                                                                   | P0-01      |
+| `pnpm format`                                                | Prettier write                                                                                                       | P0-01      |
+| `pnpm typecheck`                                             | TypeScript strict, every package                                                                                     | P0-01      |
+| `pnpm test`                                                  | Unit tests (no database needed)                                                                                      | P0-01      |
+| `pnpm build`                                                 | Build every package                                                                                                  | P0-01      |
+| `pnpm stack:up`                                              | Postgres only                                                                                                        | P0-02      |
+| `pnpm stack:up:all`, `stack:down`, `stack:mem`, `stack:wipe` | All local services, stop, memory, delete local data                                                                  | P0-02      |
+| `pnpm dev`                                                   | Docker services now. API, worker and web join as they are built                                                      | P0-02      |
+| `pnpm db:seed`                                               | Two synthetic labs. Refuses any database without the `local` marker                                                  | P0-03      |
+| `pnpm db:migrate`, `db:reset`                                | Apply migrations. Reset empties `app`, `audit`, `platform` and migrates again (`--test` for labflow_test)            | P0-03      |
+| `pnpm test:db`                                               | Resets labflow_test, then migration, schema guard, RLS, `withTenant()` and API database tests. Needs `pnpm stack:up` | P0-03      |
+| `pnpm test:isolation`                                        | Tenant isolation suite: every `app` and `audit` table, two labs, blocks merge. Needs `pnpm stack:up`                 | P0-04      |
+| `pnpm --filter @labflow/api dev`                             | API on http://127.0.0.1:3000. Every non-public route answers 401 until sign in lands (P0-07)                         | P0-06      |
+| `pnpm e2e`                                                   | Playwright end to end tests                                                                                          | P0-12      |
 
 ## Layout
 

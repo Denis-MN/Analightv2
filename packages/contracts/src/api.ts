@@ -1,0 +1,25 @@
+// The API's route table (doc 06 section 3). Phase 0 routes are added here as
+// their task lands. The API refuses to start with a route that is not listed.
+import { z } from 'zod';
+import { defineRoute, type RouteContract } from './routes.js';
+
+export const health = defineRoute({
+  id: 'health',
+  method: 'GET',
+  path: '/health',
+  summary: 'Liveness check. Says nothing about the database.',
+  access: { kind: 'public' },
+  response: z.strictObject({ status: z.literal('ok') }),
+});
+
+export const csrfToken = defineRoute({
+  id: 'csrfToken',
+  method: 'GET',
+  path: '/csrf',
+  summary:
+    'Returns the CSRF token for this browser and sets it as a cookie. Send it back as X-CSRF-Token on every POST, PUT, PATCH and DELETE.',
+  access: { kind: 'public' },
+  response: z.strictObject({ token: z.string() }),
+});
+
+export const API_ROUTES: readonly RouteContract[] = [health, csrfToken];
