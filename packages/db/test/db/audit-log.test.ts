@@ -103,7 +103,7 @@ async function failsWith(promise: Promise<unknown>): Promise<string> {
 
 const insertEvent = (lab: string): ReturnType<typeof sql> =>
   sql`INSERT INTO audit.audit_events (tenant_id, action, entity_type)
-      VALUES (${lab}, 'report.export', 'report')`;
+      VALUES (${lab}, 'export.report', 'report')`;
 
 beforeAll(async () => {
   owner = await connect(ownerUrl());
@@ -208,7 +208,7 @@ describe('the app role is INSERT only', () => {
   it('can write an event for its own lab', async () => {
     const lab = await newLab();
     await db.withTenant(ctx(lab), (tx) => tx.execute(insertEvent(lab)));
-    expect((await events(lab)).map((e) => e.action)).toEqual(['insert', 'report.export']);
+    expect((await events(lab)).map((e) => e.action)).toEqual(['insert', 'export.report']);
   });
 
   it.each([
@@ -278,7 +278,7 @@ describe('the stamp', () => {
       tx.execute(
         sql`INSERT INTO audit.audit_events
               (tenant_id, action, entity_type, actor_type, actor_user_id, request_id, seq, prev_hash, hash)
-            VALUES (${lab}, 'report.export', 'report', 'platform_admin', ${randomUUID()},
+            VALUES (${lab}, 'export.report', 'report', 'platform_admin', ${randomUUID()},
                     'spoofed', 999, ${'a'.repeat(64)}, ${'b'.repeat(64)})`,
       ),
     );
@@ -299,7 +299,84 @@ describe('the stamp', () => {
       db.withTenant(ctx(lab), (tx) =>
         tx.execute(
           sql`INSERT INTO audit.audit_events (tenant_id, action, entity_type, occurred_at)
-              VALUES (${lab}, 'report.export', 'report', now() - interval '1 hour')`,
+              VALUES (${lab}, 'export.report', 'report', now() - interval '1 hour')`,
+        ),
+      ),
+    );
+    expect(code).toBe('23514');
+  });
+});
+
+describe('who may write which event (SEC-C-20)', () => {
+  const direct = (lab: string, action: string, changes: unknown = null) =>
+    db.withTenant(ctx(lab), (tx) =>
+      tx.execute(
+        sql`INSERT INTO audit.audit_events (tenant_id, action, entity_type, changes)
+            VALUES (${lab}, ${action}, 'report', ${changes === null ? null : JSON.stringify(changes)}::jsonb)`,
+      ),
+    );
+
+  it.each(['insert', 'update', 'delete'])(
+    'refuses a %s event written directly by the app',
+    async (action) => {
+      const lab = await newLab();
+      expect(await failsWith(direct(lab, action))).toBe('42501');
+    },
+  );
+
+  it.each(['report.export', 'isolation.probe', 'platform.suspend', 'read', 'readx.report'])(
+    'refuses the app action %s outside read.*, export.* and auth.*',
+    async (action) => {
+      const lab = await newLab();
+      expect(await failsWith(direct(lab, action))).toBe('42501');
+    },
+  );
+
+  it.each(['read.patient', 'export.report', 'auth.login'])('accepts %s', async (action) => {
+    const lab = await newLab();
+    await direct(lab, action);
+    expect((await events(lab)).at(-1)?.action).toBe(action);
+  });
+
+  it('also holds the owner to the namespaces', async () => {
+    const lab = await newLab();
+    const code = await failsWith(
+      ownerInLab(lab, () =>
+        owner.query(
+          "INSERT INTO audit.audit_events (tenant_id, action, entity_type) VALUES ($1, 'update', 'x')",
+          [lab],
+        ),
+      ),
+    );
+    expect(code).toBe('42501');
+  });
+
+  it('limits changes written directly to 4096 bytes', async () => {
+    const lab = await newLab();
+    await direct(lab, 'export.report', { note: 'x'.repeat(4000) });
+    expect(await failsWith(direct(lab, 'export.report', { note: 'x'.repeat(4100) }))).toBe('23514');
+  });
+
+  it('still lets the row trigger write large changes', async () => {
+    const lab = await newLab();
+    await db.withTenant(ctx(lab), (tx) =>
+      tx.execute(
+        sql`INSERT INTO app.zz_audit_items (tenant_id, label) VALUES (${lab}, ${'x'.repeat(6000)})`,
+      ),
+    );
+    expect((await events(lab)).at(-1)).toMatchObject({
+      action: 'insert',
+      entity_type: 'zz_audit_items',
+    });
+  });
+
+  it('limits user_agent to 512 characters', async () => {
+    const lab = await newLab();
+    const code = await failsWith(
+      db.withTenant(ctx(lab), (tx) =>
+        tx.execute(
+          sql`INSERT INTO audit.audit_events (tenant_id, action, entity_type, user_agent)
+              VALUES (${lab}, 'read.report', 'report', ${'a'.repeat(513)})`,
         ),
       ),
     );
@@ -374,7 +451,7 @@ describe('sealing at commit', () => {
       await tx.execute(insertEvent(lab));
       return rows<{ seq: string | null; hash: string | null }>(
         tx,
-        sql`SELECT seq::text, hash FROM audit.audit_events WHERE action = 'report.export'`,
+        sql`SELECT seq::text, hash FROM audit.audit_events WHERE action = 'export.report'`,
       );
     });
     expect(inside).toEqual([{ seq: null, hash: null }]);

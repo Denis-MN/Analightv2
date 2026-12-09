@@ -6,9 +6,19 @@ import { defineConfig } from 'vitest/config';
 
 if (existsSync('.env')) process.loadEnvFile('.env');
 
+// Tests read workspace packages from source ("source" export condition), the
+// same as lint and typecheck. Only the build and production use dist.
+const conditions = ['source', 'module', 'node', 'development|production'];
+
 export default defineConfig({
+  resolve: { conditions },
+  ssr: { resolve: { conditions } },
   test: {
-    include: ['packages/*/test/db/**/*.test.ts', 'packages/*/test/isolation/**/*.test.ts'],
+    include: [
+      'packages/*/test/db/**/*.test.ts',
+      'packages/*/test/isolation/**/*.test.ts',
+      'apps/*/test/db/**/*.test.ts',
+    ],
     fileParallelism: false,
     passWithNoTests: false,
     testTimeout: 20_000,

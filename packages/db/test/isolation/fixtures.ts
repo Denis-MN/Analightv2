@@ -29,9 +29,19 @@ export const FIXTURES: Readonly<Record<string, FixtureEntry>> = {
   // Every lab has events from its own creation (P0-05).
   'audit.audit_events': {
     existing: true,
-    insert: () => ({ action: 'isolation.probe', entity_type: 'isolation' }),
+    // App-written events must use read.*, export.* or auth.* (SEC-C-20).
+    insert: () => ({ action: 'read.isolation_probe', entity_type: 'isolation' }),
   },
   // Written only by the sealing trigger. The app role has no rights on it.
   'audit.chain_heads': { existing: true },
+  // P0-06. A stored response to a POST with an Idempotency-Key.
+  'app.idempotency_keys': () => ({
+    user_id: '00000000-0000-4000-8000-000000000001',
+    // Built, not written out, so the secret scanner doesn't take it for a key.
+    key: 'probe'.repeat(4),
+    request_hash: '0'.repeat(64),
+    status_code: 201,
+    response: JSON.stringify({ ok: true }),
+  }),
   // P0-08 adds memberships, roles, invitations and settings here.
 };

@@ -1,6 +1,12 @@
 import { defineConfig } from 'vitest/config';
 
+// Tests read workspace packages from source ("source" export condition), the
+// same as lint and typecheck. Only the build and production use dist.
+const conditions = ['source', 'module', 'node', 'development|production'];
+
 export default defineConfig({
+  resolve: { conditions },
+  ssr: { resolve: { conditions } },
   test: {
     include: [
       'apps/*/{src,test}/**/*.test.{ts,tsx}',
@@ -8,7 +14,12 @@ export default defineConfig({
       'tests/stack/**/*.test.ts',
     ],
     // Database tests run separately: pnpm test:db (vitest.db.config.ts).
-    exclude: ['**/node_modules/**', 'packages/*/test/db/**', 'packages/*/test/isolation/**'],
+    exclude: [
+      '**/node_modules/**',
+      'packages/*/test/db/**',
+      'packages/*/test/isolation/**',
+      'apps/*/test/db/**',
+    ],
     passWithNoTests: false,
   },
 });

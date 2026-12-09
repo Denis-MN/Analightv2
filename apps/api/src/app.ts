@@ -1,0 +1,103 @@
+// The Fastify app (P0-06, ADR-014, doc 06). buildApp() wires the security
+// hooks, error handling, logging and the route table. main.ts starts it.
+// Tests call buildApp() with fakes for the session and membership answers.
+import rateLimit from '@fastify/rate-limit';
+import Fastify, { LogController, type FastifyInstance } from 'fastify';
+import type { Database } from '@labflow/db';
+import { AppError, installErrorHandlers } from './http/errors.js';
+import type { Authenticator, MembershipSource } from './http/guards.js';
+import { loggerOptions } from './http/logging.js';
+import { addRoute, ROUTE_MARK } from './http/routes.js';
+import { installSecurity, requestId } from './http/security.js';
+import { registerRoutes } from './routes/index.js';
+
+export interface AppOptions {
+  readonly database: Database;
+  readonly authenticator: Authenticator;
+  readonly memberships: MembershipSource;
+  readonly webOrigins: readonly string[];
+  /** pino level, or 'silent'. */
+  readonly logLevel: string;
+  /** Requests per minute from one client address. Default RATE_LIMIT_PER_MINUTE. */
+  readonly rateLimitPerMinute?: number;
+  /** Where log lines go. Default stdout. Tests read them from here. */
+  readonly logStream?: { write(line: string): void };
+}
+
+export const BODY_LIMIT = 1_048_576;
+
+/**
+ * A ceiling per client address, high because many staff can share one office
+ * IP (SEC-B-08). Per-user limits come with sessions (P0-07). Behind a load
+ * balancer this needs trustProxy set to it, or every client shares one
+ * address (P0-13 checklist).
+ */
+export const RATE_LIMIT_PER_MINUTE = 600;
+
+export function buildApp(options: AppOptions): FastifyInstance {
+  const app = Fastify({
+    logger: loggerOptions(options.logLevel, options.logStream),
+    genReqId: requestId,
+    requestIdHeader: false,
+    // Fastify's own request logs carry raw URLs. We log route templates instead.
+    logController: new LogController({
+      requestIdLogLabel: 'requestId',
+      disableRequestLogging: true,
+    }),
+    exposeHeadRoutes: false,
+    bodyLimit: BODY_LIMIT,
+    onProtoPoisoning: 'error',
+    onConstructorPoisoning: 'error',
+    return503OnClosing: true,
+    routerOptions: { caseSensitive: true, ignoreTrailingSlash: false, maxParamLength: 64 },
+  });
+
+  // Default deny (CTL-11): a route that didn't come through addRoute() has
+  // no declared access rule, so the app refuses to start with it.
+  app.addHook('onRoute', (route) => {
+    if (!route.config?.[ROUTE_MARK]) {
+      throw new Error(`Route ${String(route.method)} ${route.url} has no contract. Use addRoute()`);
+    }
+  });
+
+  // JSON bodies only.
+  app.removeContentTypeParser(['text/plain']);
+
+  installSecurity(app, options.webOrigins);
+  installErrorHandlers(app);
+
+  app.addHook('onResponse', async (request, reply) => {
+    request.log.info(
+      {
+        route: request.routeOptions.url ?? 'unmatched',
+        method: request.method,
+        statusCode: reply.statusCode,
+        durationMs: Math.round(reply.elapsedTime),
+        ...(request.labflowTenantId ? { tenantId: request.labflowTenantId } : {}),
+        ...(request.labflowUserId ? { userId: request.labflowUserId } : {}),
+      },
+      'request.completed',
+    );
+  });
+
+  // Loaded before the routes, so it covers every one of them.
+  void app.register(rateLimit, {
+    global: true,
+    hook: 'onRequest',
+    max: options.rateLimitPerMinute ?? RATE_LIMIT_PER_MINUTE,
+    timeWindow: 60_000,
+    keyGenerator: (request) => request.ip,
+    errorResponseBuilder: () => new AppError('RATE_LIMITED'),
+  });
+  void app.register((scope, _opts, done) => {
+    registerRoutes(scope, {
+      database: options.database,
+      authenticator: options.authenticator,
+      memberships: options.memberships,
+    });
+    done();
+  });
+  return app;
+}
+
+export { addRoute };
