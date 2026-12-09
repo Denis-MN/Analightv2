@@ -292,11 +292,14 @@ describe('one-time tokens', () => {
       }),
     );
     expect(await run((s) => s.consumeToken('verify_email', token))).toBeNull();
+    expect(await run((s) => s.peekToken('reset_password', token))).toEqual({ userId, email: null });
+    expect(await run((s) => s.peekToken('reset_password', token))).toEqual({ userId, email: null });
     expect(await run((s) => s.consumeToken('reset_password', token))).toEqual({
       userId,
       email: null,
     });
     expect(await run((s) => s.consumeToken('reset_password', token))).toBeNull();
+    expect(await run((s) => s.peekToken('reset_password', token))).toBeNull();
   });
 
   it('a newer token voids the older one, and expired tokens are refused', async () => {

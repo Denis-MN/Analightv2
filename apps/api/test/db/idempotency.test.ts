@@ -11,7 +11,7 @@ import { defineRoute } from '@labflow/contracts';
 import { createDatabase, type Database } from '@labflow/db';
 import { buildApp } from '../../src/app.js';
 import { addRoute } from '../../src/http/routes.js';
-import { FakeMemberships, headerSessions, send } from '../helpers.js';
+import { FakeMemberships, headerSessions, send, testIdentity } from '../helpers.js';
 
 function testUrl(key: 'DATABASE_TEST_OWNER_URL' | 'DATABASE_TEST_URL'): string {
   const value = process.env[key];
@@ -103,6 +103,7 @@ beforeAll(async () => {
   }
   app = buildApp({
     database: appDb,
+    identity: testIdentity(appDb),
     authenticator: headerSessions,
     memberships,
     webOrigins: ['http://localhost:5173'],

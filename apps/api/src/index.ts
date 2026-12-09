@@ -5,7 +5,6 @@ export { AppError, problem } from './http/errors.js';
 export {
   labAccess,
   noMemberships,
-  noSessions,
   type Authenticator,
   type Membership,
   type MembershipQuery,

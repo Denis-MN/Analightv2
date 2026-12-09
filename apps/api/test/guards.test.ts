@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { API_ROUTES, defineRoute, type RouteContract } from '@labflow/contracts';
 import { labAccess } from '../src/http/guards.js';
 import { addRoute, canonicalJson, hasTenantKey } from '../src/http/routes.js';
-import { send, testApp, type TestApp } from './helpers.js';
+import { headerSessions, send, testApp, type TestApp } from './helpers.js';
 
 let t: TestApp;
 afterEach(async () => {
@@ -52,16 +52,7 @@ const TEST_ROUTES: readonly RouteContract[] = [readThing, createThing, whoAmI];
 
 function withRoutes(): TestApp {
   t = testApp();
-  const real = {
-    database: t.db,
-    authenticator: {
-      authenticate: (request: { headers: Record<string, unknown> }) => {
-        const user = request.headers['x-test-user'];
-        return Promise.resolve(typeof user === 'string' ? { userId: user } : null);
-      },
-    },
-    memberships: t.memberships,
-  };
+  const real = { database: t.db, authenticator: headerSessions, memberships: t.memberships };
   addRoute(t.app, real, readThing, ({ params }) =>
     // Returns an extra field the contract doesn't list.
     Promise.resolve({ id: params.thingId, label: 'synthetic', secret: 'never-sent' } as {
@@ -248,9 +239,7 @@ describe('lab routes', () => {
       t.app,
       {
         database: t.db,
-        authenticator: {
-          authenticate: (r) => Promise.resolve({ userId: String(r.headers['x-test-user']) }),
-        },
+        authenticator: headerSessions,
         memberships: t.memberships,
       },
       noBody,

@@ -2,7 +2,12 @@
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config.js';
 
-const DB = { DATABASE_URL: 'postgres://labflow_app:x@localhost:5432/labflow' };
+const DB = {
+  DATABASE_URL: 'postgres://labflow_app:x@localhost:5432/labflow',
+  AUTH_SECRET: 'config-test-auth-secret-not-for-real',
+  MFA_KEYS: 'test:config-test-mfa-key-not-for-real-use',
+  GOTRUE_ADMIN_TOKEN: 'config-test-admin-token-value',
+};
 
 describe('loadConfig', () => {
   it('uses local defaults', () => {
@@ -12,6 +17,13 @@ describe('loadConfig', () => {
       databaseUrl: DB.DATABASE_URL,
       webOrigins: ['http://localhost:5173'],
       logLevel: 'info',
+      authSecret: DB.AUTH_SECRET,
+      mfaKeys: DB.MFA_KEYS,
+      goTrueUrl: 'http://localhost:9999',
+      goTrueAdminToken: DB.GOTRUE_ADMIN_TOKEN,
+      captchaCost: 1000,
+      captchaMaxCounter: 5000,
+      authMinResponseMs: 400,
     });
   });
 
@@ -28,9 +40,13 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ ...DB, WEB_ORIGINS: value })).toThrow();
   });
 
+  it('refuses a short auth secret', () => {
+    expect(() => loadConfig({ ...DB, AUTH_SECRET: 'too-short' })).toThrow(/AUTH_SECRET/);
+  });
+
   it('names missing settings without printing values', () => {
     expect(() => loadConfig({ API_PORT: 'x' })).toThrow(
-      'API settings missing or invalid: API_PORT, DATABASE_URL',
+      'API settings missing or invalid: API_PORT, DATABASE_URL, AUTH_SECRET, MFA_KEYS, GOTRUE_ADMIN_TOKEN',
     );
   });
 });

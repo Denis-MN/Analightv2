@@ -629,6 +629,18 @@ BEGIN
 END
 $$;
 
+-- Who a live token belongs to, without spending it. A reset checks the new
+-- password against the person's name and MFA state before the link is spent.
+CREATE FUNCTION identity.token_peek(p_purpose identity.token_purpose, p_token_hash text)
+  RETURNS TABLE (user_id uuid, email text)
+  LANGUAGE sql STABLE SECURITY DEFINER
+  SET search_path = pg_catalog
+  AS $$
+  SELECT t.user_id, t.email FROM identity.one_time_tokens t
+   WHERE t.token_hash = p_token_hash AND t.purpose = p_purpose
+     AND t.used_at IS NULL AND t.expires_at > now()
+$$;
+
 -- Spends a token once. Wrong purpose, expired or used gives nothing.
 CREATE FUNCTION identity.token_consume(p_purpose identity.token_purpose, p_token_hash text)
   RETURNS TABLE (user_id uuid, email text)
@@ -761,6 +773,7 @@ GRANT EXECUTE ON FUNCTION
   identity.recovery_code_use(uuid, text),
   identity.token_issue(identity.token_purpose, text, uuid, text, interval),
   identity.token_consume(identity.token_purpose, text),
+  identity.token_peek(identity.token_purpose, text),
   identity.throttle_hit(text, interval, integer, interval, interval, integer),
   identity.throttle_status(text, interval),
   identity.throttle_clear(text),

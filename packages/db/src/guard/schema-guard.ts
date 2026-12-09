@@ -76,6 +76,7 @@ export const IDENTITY_FUNCTIONS: ReadonlySet<string> = new Set([
   'identity.throttle_status(text,interval)',
   'identity.token_consume(identity.token_purpose,text)',
   'identity.token_issue(identity.token_purpose,text,uuid,text,interval)',
+  'identity.token_peek(identity.token_purpose,text)',
   'identity.user_profile(uuid)',
 ]);
 

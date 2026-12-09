@@ -12,7 +12,9 @@
 //   * query and body schemas are strict, so unknown fields are refused, and
 //     no field may name a tenant or lab (the lab comes from the path, CTL-01);
 //   * Idempotency-Key routes are lab POSTs, because the key is stored in the
-//     request's own lab transaction.
+//     request's own lab transaction;
+//   * only signed-in user routes may also accept a locked or MFA-pending
+//     session (the sign-in steps), and step-up is for lab routes (P0-07).
 import { z } from 'zod';
 import { SAFE_QUERY_KEYS, TENANT_KEY_PATTERN } from './http.js';
 import { PERMISSIONS, type Permission } from './permissions.js';
@@ -23,6 +25,9 @@ export type Access =
   | { readonly kind: 'public' }
   | { readonly kind: 'user' }
   | { readonly kind: 'lab'; readonly permission: Permission };
+
+/** Session states besides 'active' that a user route may accept (architecture/21). */
+export type ExtraSessionState = 'mfa_pending' | 'locked';
 
 export interface RouteContract {
   /** Stable operation id, for OpenAPI and logs. camelCase. */
@@ -39,6 +44,10 @@ export interface RouteContract {
   /** Success status. Default 200. */
   readonly status?: 200 | 201 | 202 | 204;
   readonly idempotent?: boolean;
+  /** User routes only: also run for these session states. Default: active sessions only. */
+  readonly allowStates?: readonly ExtraSessionState[];
+  /** Lab routes only: needs an MFA code from the last 15 minutes (REQ-ACC-16, SEC-B-07). */
+  readonly stepUp?: boolean;
 }
 
 /** The parameter names in a path template. */
@@ -149,6 +158,10 @@ function check(contract: RouteContract): void {
   if (contract.idempotent && (contract.method !== 'POST' || access?.kind !== 'lab')) {
     fail('only lab POST routes can take an Idempotency-Key');
   }
+  if (contract.allowStates && access?.kind !== 'user') {
+    fail('allowStates is for signed-in user routes only');
+  }
+  if (contract.stepUp && access?.kind !== 'lab') fail('stepUp is for lab routes only');
   if (contract.status === 204 && !(contract.response instanceof z.ZodNull)) {
     fail('a 204 route must use z.null() as its response');
   }

@@ -1,24 +1,94 @@
-// Test helpers for the API (P0-06). Fakes stand in for sessions (P0-07) and
+// Test helpers for the API (P0-06, P0-07). Fakes stand in for sessions and
 // memberships (P0-08). Ids are random, names are synthetic (D-45, D-73).
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, InjectOptions, LightMyRequestResponse } from 'fastify';
 import { PERMISSIONS, type Permission, type TenantStatus } from '@labflow/contracts';
 import type { Database, TenantContext, TenantDb } from '@labflow/db';
 import { buildApp, type AppOptions } from '../src/app.js';
-import type { Authenticator, Membership, MembershipSource } from '../src/http/guards.js';
+import type { Authenticator, Membership, MembershipSource, Session } from '../src/http/guards.js';
+import { bundledList } from '../src/identity/breached.js';
+import { altcha } from '../src/identity/captcha.js';
+import { MemoryOutbox } from '../src/identity/email.js';
+import { IdentityProviderError, type IdentityProvider } from '../src/identity/idp.js';
+import { createIdentityKeys, type IdentityKeys } from '../src/identity/secrets.js';
+import { sessionManager } from '../src/identity/sessions.js';
+import type { IdentityDeps } from '../src/routes/auth.js';
 
 export const WEB_ORIGIN = 'http://localhost:5173';
 export const CSRF = 'a'.repeat(43);
 
 export const SESSION_HEADER = 'x-test-user';
+/** Optional: the session's state (default active). */
+export const STATE_HEADER = 'x-test-state';
+/** Optional: seconds since the last MFA code (no header: no MFA in this session). */
+export const MFA_AGE_HEADER = 'x-test-mfa-age';
 
 /** Signed in as whoever the x-test-user header names. */
 export const headerSessions: Authenticator = {
   authenticate: (request) => {
     const user = request.headers[SESSION_HEADER];
-    return Promise.resolve(typeof user === 'string' ? { userId: user } : null);
+    if (typeof user !== 'string') return Promise.resolve(null);
+    const state = request.headers[STATE_HEADER];
+    const mfaAge = request.headers[MFA_AGE_HEADER];
+    const now = new Date();
+    const session: Session = {
+      userId: user,
+      sessionId: randomUUID(),
+      state: state === 'locked' || state === 'mfa_pending' ? state : 'active',
+      mfaVerifiedAt:
+        typeof mfaAge === 'string' ? new Date(now.getTime() - Number(mfaAge) * 1000) : null,
+      sharedComputer: false,
+      expiresAt: new Date(now.getTime() + 3600_000),
+      now,
+    };
+    return Promise.resolve(session);
   },
 };
+
+export const TEST_KEYS: IdentityKeys = createIdentityKeys(
+  'api-test-auth-secret-not-for-real-use',
+  'test:api-test-mfa-key-not-for-real-use-only',
+);
+
+/** A login service in memory: email to { id, password }. */
+export class FakeIdp implements IdentityProvider {
+  readonly users = new Map<string, { id: string; password: string }>();
+  down = false;
+  checkPassword(email: string, password: string): Promise<string | null> {
+    if (this.down) return Promise.reject(new IdentityProviderError('login service unreachable'));
+    const u = this.users.get(email);
+    return Promise.resolve(u?.password === password ? u.id : null);
+  }
+  createUser(email: string, password: string): Promise<string> {
+    const id = randomUUID();
+    this.users.set(email, { id, password });
+    return Promise.resolve(id);
+  }
+  setPassword(userId: string, password: string): Promise<void> {
+    for (const u of this.users.values()) if (u.id === userId) u.password = password;
+    return Promise.resolve();
+  }
+}
+
+/** Identity wiring with fakes: an in-memory login service and outbox, cheap captcha. */
+export function testIdentity(
+  database: Database,
+  overrides: Partial<IdentityDeps> = {},
+): IdentityDeps & { idp: FakeIdp; email: MemoryOutbox } {
+  const email = new MemoryOutbox();
+  const idp = new FakeIdp();
+  return {
+    idp,
+    keys: TEST_KEYS,
+    captcha: altcha({ key: TEST_KEYS.key('captcha'), cost: 10, maxCounter: 20 }),
+    breached: bundledList(),
+    email,
+    sessions: sessionManager({ database, keys: TEST_KEYS, email }),
+    webUrl: WEB_ORIGIN,
+    minResponseMs: 0,
+    ...overrides,
+  } as IdentityDeps & { idp: FakeIdp; email: MemoryOutbox };
+}
 
 export class FakeMemberships implements MembershipSource {
   private readonly rows = new Map<string, Membership>();
@@ -77,6 +147,7 @@ export function testApp(overrides: Partial<AppOptions> = {}): TestApp {
   const logs: Record<string, unknown>[] = [];
   const app = buildApp({
     database: db,
+    identity: testIdentity(db),
     authenticator: headerSessions,
     memberships,
     webOrigins: [WEB_ORIGIN],

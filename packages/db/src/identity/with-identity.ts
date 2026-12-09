@@ -152,6 +152,11 @@ export interface IdentityStore {
     purpose: TokenPurpose,
     tokenHash: string,
   ): Promise<{ userId: string | null; email: string | null } | null>;
+  /** Who a live token belongs to, without spending it. */
+  peekToken(
+    purpose: TokenPurpose,
+    tokenHash: string,
+  ): Promise<{ userId: string | null; email: string | null } | null>;
 
   throttleHit(key: string, policy: ThrottlePolicy): Promise<ThrottleResult>;
   throttleStatus(key: string, windowSeconds: number): Promise<ThrottleStatus>;
@@ -400,6 +405,15 @@ function storeFor(client: PoolClient): IdentityStore {
     },
     async consumeToken(purpose, tokenHash) {
       const r = await one('SELECT * FROM identity.token_consume($1, $2)', [
+        purpose,
+        digest(tokenHash),
+      ]);
+      if (!r) return null;
+      return { userId: textOrNull(r.user_id), email: textOrNull(r.email) };
+    },
+
+    async peekToken(purpose, tokenHash) {
+      const r = await one('SELECT * FROM identity.token_peek($1, $2)', [
         purpose,
         digest(tokenHash),
       ]);

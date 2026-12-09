@@ -1,0 +1,293 @@
+// Identity routes (P0-07, architecture/21, doc 06 section 3, security/15).
+// REQ-ACC-12 to ACC-15, ACC-18, ACC-21.
+//
+// Every body is strict and every response is a strict object, so nothing the
+// contract doesn't name goes in or out. Tokens from email links arrive in a
+// POST body, never in a URL (SEC-B-06).
+import { z } from 'zod';
+import { defineRoute } from './routes.js';
+
+const email = z.email().max(254);
+/** The rule itself (length, bytes, breached) is checked by the API. This is only a ceiling. */
+const password = z.string().min(1).max(256);
+const linkToken = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+const captcha = z.string().min(1).max(4096);
+const totpCode = z.string().min(6).max(16);
+const backupCode = z.string().min(10).max(32);
+
+/** Where the browser goes next after a sign-in step. */
+const SignInStep = z.strictObject({
+  next: z.enum(['mfa', 'done']),
+  /** The CSRF token bound to the new session. Send it as X-CSRF-Token from now on. */
+  csrfToken: z.string(),
+});
+
+const Accepted = z.strictObject({ status: z.literal('check_email') });
+
+export const captchaChallenge = defineRoute({
+  id: 'captchaChallenge',
+  method: 'GET',
+  path: '/auth/captcha',
+  summary: 'A signed proof-of-work challenge (ALTCHA). Valid for 5 minutes, accepted once.',
+  access: { kind: 'public' },
+  response: z.strictObject({
+    parameters: z.looseObject({
+      algorithm: z.string(),
+      nonce: z.string(),
+      salt: z.string(),
+      cost: z.number(),
+      keyLength: z.number(),
+      keyPrefix: z.string(),
+      expiresAt: z.number().optional(),
+    }),
+    signature: z.string().optional(),
+  }),
+});
+
+export const register = defineRoute({
+  id: 'register',
+  method: 'POST',
+  path: '/auth/register',
+  summary:
+    'Creates an account and emails a verification link. Always answers "check your email", account or not (SEC-B-32).',
+  access: { kind: 'public' },
+  body: z.strictObject({
+    fullName: z.string().trim().min(1).max(200),
+    email,
+    password,
+    phone: z
+      .string()
+      .regex(/^\+?[0-9 ]{7,20}$/)
+      .optional(),
+    captcha,
+  }),
+  status: 202,
+  response: Accepted,
+});
+
+export const verifyEmail = defineRoute({
+  id: 'verifyEmail',
+  method: 'POST',
+  path: '/auth/verify-email',
+  summary: 'Spends a verification link token and signs the person in.',
+  access: { kind: 'public' },
+  body: z.strictObject({ token: linkToken }),
+  response: SignInStep,
+});
+
+export const login = defineRoute({
+  id: 'login',
+  method: 'POST',
+  path: '/auth/login',
+  summary:
+    'Checks email and password. With MFA on, the session waits for a code (next: mfa). Captcha after 3 failures.',
+  access: { kind: 'public' },
+  body: z.strictObject({
+    email,
+    password,
+    sharedComputer: z.boolean().default(false),
+    captcha: captcha.optional(),
+  }),
+  response: SignInStep,
+});
+
+const CodeBody = z.strictObject({ code: totpCode.optional(), backupCode: backupCode.optional() });
+
+export const mfaVerify = defineRoute({
+  id: 'mfaVerify',
+  method: 'POST',
+  path: '/auth/mfa/verify',
+  summary: 'The second sign-in step: an authenticator code or a backup code.',
+  access: { kind: 'user' },
+  allowStates: ['mfa_pending'],
+  body: CodeBody,
+  response: SignInStep.extend({ codesLeft: z.number().int() }),
+});
+
+export const stepUp = defineRoute({
+  id: 'stepUp',
+  method: 'POST',
+  path: '/auth/step-up',
+  summary: 'A fresh code for a high-risk action. Valid for 15 minutes (REQ-ACC-16).',
+  access: { kind: 'user' },
+  body: CodeBody,
+  response: z.strictObject({ codesLeft: z.number().int() }),
+});
+
+export const mfaEnroll = defineRoute({
+  id: 'mfaEnroll',
+  method: 'POST',
+  path: '/auth/mfa/enroll',
+  summary: 'Starts two-step sign in: a new secret as a QR image and a key to type.',
+  access: { kind: 'user' },
+  response: z.strictObject({
+    /** A data: URL for an <img>. Never insert it as markup. */
+    qrImage: z.string(),
+    key: z.string(),
+  }),
+});
+
+export const mfaActivate = defineRoute({
+  id: 'mfaActivate',
+  method: 'POST',
+  path: '/auth/mfa/activate',
+  summary: 'Turns two-step sign in on with a first code. Returns 8 backup codes, shown once.',
+  access: { kind: 'user' },
+  body: z.strictObject({ code: totpCode }),
+  response: z.strictObject({ backupCodes: z.array(z.string()).length(8) }),
+});
+
+export const lock = defineRoute({
+  id: 'lock',
+  method: 'POST',
+  path: '/auth/lock',
+  summary: 'Locks this screen now (S-06). The lab is kept; unlocking needs the password.',
+  access: { kind: 'user' },
+  status: 204,
+  response: z.null(),
+});
+
+export const unlock = defineRoute({
+  id: 'unlock',
+  method: 'POST',
+  path: '/auth/unlock',
+  summary: 'Unlocks with the same person’s password. 5 wrong passwords end the session.',
+  access: { kind: 'user' },
+  allowStates: ['locked'],
+  body: z.strictObject({ password }),
+  status: 204,
+  response: z.null(),
+});
+
+export const logout = defineRoute({
+  id: 'logout',
+  method: 'POST',
+  path: '/auth/logout',
+  summary: 'Ends this session.',
+  access: { kind: 'user' },
+  allowStates: ['mfa_pending', 'locked'],
+  status: 204,
+  response: z.null(),
+});
+
+export const logoutEverywhere = defineRoute({
+  id: 'logoutEverywhere',
+  method: 'POST',
+  path: '/auth/logout-everywhere',
+  summary: 'Ends every session of this person, this one included.',
+  access: { kind: 'user' },
+  status: 204,
+  response: z.null(),
+});
+
+export const forgotPassword = defineRoute({
+  id: 'forgotPassword',
+  method: 'POST',
+  path: '/auth/forgot-password',
+  summary:
+    'Emails a reset link (30 minutes, single use). Always the same answer. Captcha from the 2nd request in an hour.',
+  access: { kind: 'public' },
+  body: z.strictObject({ email, captcha: captcha.optional() }),
+  status: 202,
+  response: Accepted,
+});
+
+export const resetPassword = defineRoute({
+  id: 'resetPassword',
+  method: 'POST',
+  path: '/auth/reset-password',
+  summary: 'Sets a new password with a reset link token. Ends every session.',
+  access: { kind: 'public' },
+  body: z.strictObject({ token: linkToken, password }),
+  status: 204,
+  response: z.null(),
+});
+
+export const me = defineRoute({
+  id: 'me',
+  method: 'GET',
+  path: '/me',
+  summary:
+    'The signed-in person and this session. Also answers while locked or waiting for a code.',
+  access: { kind: 'user' },
+  allowStates: ['mfa_pending', 'locked'],
+  response: z.strictObject({
+    user: z.strictObject({
+      id: z.uuid(),
+      email: z.string(),
+      fullName: z.string(),
+      mfaEnabled: z.boolean(),
+      emailVerified: z.boolean(),
+      backupCodesLeft: z.number().int(),
+    }),
+    session: z.strictObject({
+      state: z.enum(['mfa_pending', 'active', 'locked']),
+      mfaFresh: z.boolean(),
+      sharedComputer: z.boolean(),
+      expiresAt: z.iso.datetime(),
+    }),
+  }),
+});
+
+export const mySessions = defineRoute({
+  id: 'mySessions',
+  method: 'GET',
+  path: '/me/sessions',
+  summary: 'This person’s signed-in devices.',
+  access: { kind: 'user' },
+  response: z.strictObject({
+    sessions: z.array(
+      z.strictObject({
+        id: z.uuid(),
+        current: z.boolean(),
+        createdAt: z.iso.datetime(),
+        lastActiveAt: z.iso.datetime(),
+        sharedComputer: z.boolean(),
+        userAgent: z.string().nullable(),
+        ip: z.string().nullable(),
+      }),
+    ),
+  }),
+});
+
+export const endMySession = defineRoute({
+  id: 'endMySession',
+  method: 'DELETE',
+  path: '/me/sessions/:sessionId',
+  summary: 'Signs out one of this person’s own devices.',
+  access: { kind: 'user' },
+  status: 204,
+  response: z.null(),
+});
+
+export const changePassword = defineRoute({
+  id: 'changePassword',
+  method: 'PUT',
+  path: '/me/password',
+  summary: 'Changes the password. Every other session ends (security/15 C1).',
+  access: { kind: 'user' },
+  body: z.strictObject({ currentPassword: password, newPassword: password }),
+  status: 204,
+  response: z.null(),
+});
+
+export const AUTH_ROUTES = [
+  captchaChallenge,
+  register,
+  verifyEmail,
+  login,
+  mfaVerify,
+  stepUp,
+  mfaEnroll,
+  mfaActivate,
+  lock,
+  unlock,
+  logout,
+  logoutEverywhere,
+  forgotPassword,
+  resetPassword,
+  me,
+  mySessions,
+  endMySession,
+  changePassword,
+] as const;

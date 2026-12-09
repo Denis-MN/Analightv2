@@ -1,0 +1,750 @@
+// Identity endpoints against Postgres (P0-07, architecture/21, security/15).
+// REQ-ACC-12, ACC-13, ACC-14, ACC-15, ACC-18, SEC-B-06, SEC-B-08, SEC-B-32.
+//
+// Real sessions, CSRF binding and identity functions; a fake login service
+// and an in-memory outbox. Covers Security's conditions C1 to C8 and the
+// tests listed in architecture/21 section 11. All people are synthetic.
+import { randomUUID } from 'node:crypto';
+import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
+import { solveChallenge } from 'altcha-lib';
+import { deriveKey } from 'altcha-lib/algorithms/pbkdf2';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { sql, type SQL } from 'drizzle-orm';
+import { createDatabase, type Database } from '@labflow/db';
+import { buildApp } from '../../src/app.js';
+import { noMemberships } from '../../src/http/guards.js';
+import { totpCodeAt } from '../../src/identity/totp.js';
+import { testIdentity, WEB_ORIGIN } from '../helpers.js';
+
+let db: Database;
+let ownerDb: Database;
+
+function testUrl(key: 'DATABASE_TEST_OWNER_URL' | 'DATABASE_TEST_URL'): string {
+  const value = process.env[key];
+  if (!value) throw new Error(`${key} is not set. Copy .env.example to .env`);
+  if (new URL(value).pathname !== '/labflow_test') throw new Error(`${key} must use labflow_test`);
+  return value;
+}
+
+type DbRow = Record<string, unknown>;
+
+/** Setup and checks as the schema owner. The identity tables have no app grants. */
+async function asOwner(query: SQL): Promise<DbRow[]> {
+  const ctx = { tenantId: randomUUID(), userId: randomUUID(), requestId: 'test-setup' };
+  const result = (await ownerDb.withTenant(ctx, (tx) => tx.execute(query))) as { rows: DbRow[] };
+  return result.rows;
+}
+
+/** A timestamp column as a Date (raw execute returns text). */
+const at = (row: DbRow | undefined, column: string): Date => new Date(String(row?.[column]));
+
+const digestOf = (token: string | undefined) =>
+  sql`encode(sha256(convert_to(${token ?? ''}, 'UTF8')), 'hex')`;
+let app: FastifyInstance;
+let identity: ReturnType<typeof testIdentity>;
+const logs: Record<string, unknown>[] = [];
+
+// Plainly fake and low entropy, so it never looks like a real secret (D-73).
+const GOOD_PASSWORD = 'aaaa-bbbb-cccc-dddd-1';
+const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+/** A browser: keeps cookies and the CSRF token like the web app will. */
+class Browser {
+  readonly cookies = new Map<string, string>();
+  csrf: string | undefined;
+
+  cookieHeader(): string {
+    return [...this.cookies].map(([k, v]) => `${k}=${v}`).join('; ');
+  }
+
+  absorb(r: LightMyRequestResponse): void {
+    const raw = r.headers['set-cookie'];
+    const list = raw === undefined ? [] : Array.isArray(raw) ? raw : [raw];
+    for (const line of list) {
+      const [pair] = line.split(';');
+      const eq = pair?.indexOf('=') ?? -1;
+      if (!pair || eq < 1) continue;
+      const name = pair.slice(0, eq);
+      const value = pair.slice(eq + 1);
+      if (/Max-Age=0\b/.test(line) || value === '') this.cookies.delete(name);
+      else this.cookies.set(name, value);
+    }
+    if (r.headers['content-type']?.toString().includes('json') && r.body) {
+      const token = r.json<{ csrfToken?: unknown }>().csrfToken;
+      if (typeof token === 'string') this.csrf = token;
+    }
+  }
+
+  async refreshCsrf(): Promise<void> {
+    const r = await app.inject({
+      method: 'GET',
+      url: '/api/v1/csrf',
+      headers: { cookie: this.cookieHeader() },
+    });
+    this.absorb(r);
+    this.csrf = r.json<{ token: string }>().token;
+  }
+
+  async call(
+    method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+    url: string,
+    payload?: object,
+    headers: Record<string, string> = {},
+  ): Promise<LightMyRequestResponse> {
+    if (MUTATING.has(method) && !this.csrf) await this.refreshCsrf();
+    const r = await app.inject({
+      method,
+      url: `/api/v1${url}`,
+      ...(payload ? { payload } : {}),
+      headers: {
+        cookie: this.cookieHeader(),
+        ...(MUTATING.has(method) && this.csrf ? { 'x-csrf-token': this.csrf } : {}),
+        'user-agent': 'synthetic-browser/1.0',
+        ...headers,
+      },
+    });
+    this.absorb(r);
+    return r;
+  }
+
+  get session(): string | undefined {
+    return this.cookies.get('__Host-labflow-session');
+  }
+}
+
+async function captcha(): Promise<string> {
+  const r = await app.inject({ method: 'GET', url: '/api/v1/auth/captcha' });
+  const challenge = r.json<Parameters<typeof solveChallenge>[0]['challenge']>();
+  const solution = await solveChallenge({ challenge, deriveKey });
+  return Buffer.from(JSON.stringify({ challenge, solution })).toString('base64');
+}
+
+const fragmentToken = (link: string): string => new URL(link).hash.replace('#t=', '');
+
+function newEmail(): string {
+  return `person-${randomUUID().slice(0, 8)}@example.test`;
+}
+
+/** Registers, verifies and returns a signed-in browser. */
+async function signedUpUser(): Promise<{ b: Browser; email: string; userId: string }> {
+  const email = newEmail();
+  const b = new Browser();
+  const r = await b.call('POST', '/auth/register', {
+    fullName: 'Synthetic Person',
+    email,
+    password: GOOD_PASSWORD,
+    captcha: await captcha(),
+  });
+  expect(r.statusCode).toBe(202);
+  const sent = identity.email.last('verify_email', email);
+  if (sent?.kind !== 'verify_email') throw new Error('no verification email');
+  const v = await b.call('POST', '/auth/verify-email', { token: fragmentToken(sent.link) });
+  expect(v.statusCode).toBe(200);
+  const userId = identity.idp.users.get(email)?.id ?? '';
+  return { b, email, userId };
+}
+
+async function signIn(
+  email: string,
+  password = GOOD_PASSWORD,
+  extra: object = {},
+): Promise<{ b: Browser; r: LightMyRequestResponse }> {
+  const b = new Browser();
+  const r = await b.call('POST', '/auth/login', { email, password, ...extra });
+  return { b, r };
+}
+
+async function sessionRow(token: string | undefined): Promise<DbRow | undefined> {
+  const rows = await asOwner(
+    sql`SELECT * FROM identity.sessions
+         WHERE token_hash = ${digestOf(token)} OR previous_hash = ${digestOf(token)}`,
+  );
+  return rows[0];
+}
+
+beforeAll(async () => {
+  db = createDatabase({
+    connectionString: testUrl('DATABASE_TEST_URL'),
+    max: 4,
+    applicationName: 'labflow-test',
+  });
+  ownerDb = createDatabase({
+    connectionString: testUrl('DATABASE_TEST_OWNER_URL'),
+    max: 2,
+    applicationName: 'labflow-test-owner',
+  });
+  identity = testIdentity(db);
+  app = buildApp({
+    database: db,
+    identity,
+    memberships: noMemberships,
+    webOrigins: [WEB_ORIGIN],
+    logLevel: 'info',
+    logStream: { write: (line) => logs.push(JSON.parse(line) as Record<string, unknown>) },
+  });
+  await app.ready();
+});
+
+beforeEach(async () => {
+  // Throttle counts are per IP and email; inject always uses 127.0.0.1.
+  await asOwner(sql`DELETE FROM identity.throttle`);
+});
+
+afterAll(async () => {
+  await app.close();
+  await db.close();
+  await ownerDb.close();
+});
+
+describe('registration and verification (SEC-B-32, C3)', () => {
+  it('registers, verifies by a fragment link, and signs in with safe cookie flags', async () => {
+    const email = newEmail();
+    const b = new Browser();
+    const r = await b.call('POST', '/auth/register', {
+      fullName: 'Synthetic Person',
+      email,
+      password: GOOD_PASSWORD,
+      captcha: await captcha(),
+    });
+    expect(r.statusCode).toBe(202);
+    expect(r.json()).toEqual({ status: 'check_email' });
+    const sent = identity.email.last('verify_email', email);
+    expect(sent?.kind).toBe('verify_email');
+    const link = sent?.kind === 'verify_email' ? sent.link : '';
+    expect(link.startsWith(`${WEB_ORIGIN}/verify-email#t=`)).toBe(true);
+    expect(new URL(link).search).toBe('');
+
+    const v = await b.call('POST', '/auth/verify-email', { token: fragmentToken(link) });
+    expect(v.statusCode).toBe(200);
+    expect(v.json()).toMatchObject({ next: 'done' });
+    const cookie = [v.headers['set-cookie']]
+      .flat()
+      .find((c) => c?.startsWith('__Host-labflow-session='));
+    expect(cookie).toMatch(/; Path=\/; Secure; HttpOnly; SameSite=Lax; Max-Age=4320\d/);
+
+    const me = await b.call('GET', '/me');
+    expect(me.statusCode).toBe(200);
+    expect(me.json()).toMatchObject({
+      user: { email, emailVerified: true, mfaEnabled: false },
+      session: { state: 'active', mfaFresh: false, sharedComputer: false },
+    });
+
+    const again = await new Browser().call('POST', '/auth/verify-email', {
+      token: fragmentToken(link),
+    });
+    expect(again.statusCode).toBe(400);
+    expect(again.json()).toMatchObject({ code: 'TOKEN_INVALID' });
+  });
+
+  it('answers the same for an existing email and sends a different email', async () => {
+    const { email } = await signedUpUser();
+    const before = identity.idp.users.size;
+    const r = await new Browser().call('POST', '/auth/register', {
+      fullName: 'Someone Else',
+      email: email.toUpperCase(),
+      password: 'another-long-password-99',
+      captcha: await captcha(),
+    });
+    expect(r.statusCode).toBe(202);
+    expect(r.json()).toEqual({ status: 'check_email' });
+    expect(identity.idp.users.size).toBe(before);
+    expect(identity.email.last('account_exists', email)).toBeDefined();
+  });
+
+  it('needs a captcha, and a solved one works once', async () => {
+    const b = new Browser();
+    const base = { fullName: 'Synthetic Person', password: GOOD_PASSWORD };
+    const none = await b.call('POST', '/auth/register', { ...base, email: newEmail() });
+    expect(none.statusCode).toBe(400);
+    const solved = await captcha();
+    const first = await b.call('POST', '/auth/register', {
+      ...base,
+      email: newEmail(),
+      captcha: solved,
+    });
+    expect(first.statusCode).toBe(202);
+    const reused = await b.call('POST', '/auth/register', {
+      ...base,
+      email: newEmail(),
+      captcha: solved,
+    });
+    expect(reused.statusCode).toBe(400);
+    expect(reused.json()).toMatchObject({ code: 'CAPTCHA_REQUIRED', captchaRequired: true });
+  });
+
+  it('refuses short, breached, personal and over-72-byte passwords (C4)', async () => {
+    const tryPassword = async (password: string, fullName = 'Synthetic Person') =>
+      new Browser().call('POST', '/auth/register', {
+        fullName,
+        email: newEmail(),
+        password,
+        captcha: await captcha(),
+      });
+    const cases: [string, string][] = [
+      ['short-pass', 'too_short'],
+      ['passwordpassword', 'breached'],
+      ['synthetic-is-my-name-1', 'contains_personal'],
+      ['€'.repeat(25), 'too_many_bytes'],
+    ];
+    for (const [password, code] of cases) {
+      const r = await tryPassword(password);
+      expect(r.statusCode, code).toBe(400);
+      expect(r.json(), code).toMatchObject({
+        code: 'PASSWORD_REJECTED',
+        errors: [{ pointer: '/body/password', code }],
+      });
+    }
+    expect((await tryPassword('b'.repeat(64))).statusCode).toBe(202);
+  });
+});
+
+describe('sign in and login protection (REQ-ACC-14, SEC-B-08, C2)', () => {
+  it('gives one answer for a wrong password and an unknown email', async () => {
+    const { email } = await signedUpUser();
+    const wrong = await signIn(email, 'not-the-right-password');
+    const unknown = await signIn(newEmail(), 'not-the-right-password');
+    expect(wrong.r.statusCode).toBe(401);
+    expect(unknown.r.statusCode).toBe(401);
+    const strip = (r: LightMyRequestResponse) => {
+      const rest = r.json<Record<string, unknown>>();
+      delete rest['requestId'];
+      return rest;
+    };
+    expect(strip(wrong.r)).toEqual(strip(unknown.r));
+    expect(strip(wrong.r)).toMatchObject({ code: 'LOGIN_FAILED' });
+  });
+
+  it('asks for a captcha after 3 failures, then delays, with no lockout of others', async () => {
+    const { email } = await signedUpUser();
+    const other = await signedUpUser();
+    for (let i = 1; i <= 3; i++) {
+      const { r } = await signIn(email, 'wrong-password-attempt');
+      const body = r.json<{ code: string; captchaRequired?: boolean }>();
+      expect(body.code).toBe('LOGIN_FAILED');
+      expect(body.captchaRequired).toBe(i >= 3 ? true : undefined);
+    }
+    const noCaptcha = await signIn(email, 'wrong-password-attempt');
+    expect(noCaptcha.r.json()).toMatchObject({ code: 'CAPTCHA_REQUIRED' });
+    const fourth = await signIn(email, 'wrong-password-attempt', { captcha: await captcha() });
+    expect(fourth.r.json()).toMatchObject({ code: 'LOGIN_FAILED', captchaRequired: true });
+    const delayed = await signIn(email, GOOD_PASSWORD, { captcha: await captcha() });
+    expect(delayed.r.statusCode).toBe(429);
+    expect(Number(delayed.r.headers['retry-after'])).toBeGreaterThan(0);
+    expect(delayed.r.json()).toMatchObject({ code: 'RATE_LIMITED', captchaRequired: true });
+
+    // Another account on the same address is unaffected.
+    const fine = await signIn(other.email);
+    expect(fine.r.statusCode).toBe(200);
+  });
+
+  it('keys the throttle by an HMAC, never the email or a plain hash (C2)', async () => {
+    const email = newEmail();
+    await signIn(email, 'wrong-password-attempt');
+    const keys = await asOwner(sql`SELECT key FROM identity.throttle`);
+    const plain = await asOwner(sql`SELECT ${digestOf(email)} AS h`);
+    expect(keys.length).toBeGreaterThan(0);
+    for (const { key } of keys) {
+      expect(String(key)).not.toContain('@');
+      expect(key).not.toBe(plain[0]?.['h']);
+    }
+  });
+
+  it('refuses an unverified account and resends the link', async () => {
+    const email = newEmail();
+    await new Browser().call('POST', '/auth/register', {
+      fullName: 'Synthetic Person',
+      email,
+      password: GOOD_PASSWORD,
+      captcha: await captcha(),
+    });
+    const sentBefore = identity.email.sent.length;
+    const { r } = await signIn(email);
+    expect(r.statusCode).toBe(403);
+    expect(r.json()).toMatchObject({ code: 'EMAIL_NOT_VERIFIED' });
+    expect(identity.email.sent.length).toBe(sentBefore + 1);
+  });
+
+  it('a shared computer gets a 4 hour session and a cookie without Max-Age', async () => {
+    const { email } = await signedUpUser();
+    const { b, r } = await signIn(email, GOOD_PASSWORD, { sharedComputer: true });
+    expect(r.statusCode).toBe(200);
+    const cookie = [r.headers['set-cookie']]
+      .flat()
+      .find((c) => c?.startsWith('__Host-labflow-session='));
+    expect(cookie).not.toMatch(/Max-Age/);
+    const row = await sessionRow(b.session);
+    const hours = (at(row, 'expires_at').getTime() - at(row, 'created_at').getTime()) / 3600_000;
+    expect(hours).toBe(4);
+  });
+
+  it('a disabled user is signed out at once (C1)', async () => {
+    const { b, userId } = await signedUpUser();
+    await asOwner(sql`UPDATE identity.users SET status = 'disabled' WHERE id = ${userId}`);
+    const me = await b.call('GET', '/me');
+    expect(me.statusCode).toBe(401);
+    expect(b.session).toBeUndefined();
+  });
+
+  it('pads sign-in answers to the minimum time (C3)', async () => {
+    const slow = testIdentity(db, { minResponseMs: 120 });
+    const timed = buildApp({
+      database: db,
+      identity: slow,
+      memberships: noMemberships,
+      webOrigins: [WEB_ORIGIN],
+      logLevel: 'silent',
+    });
+    const csrf = await timed.inject({ method: 'GET', url: '/api/v1/csrf' });
+    const token = csrf.json<{ token: string }>().token;
+    const start = performance.now();
+    const r = await timed.inject({
+      method: 'POST',
+      url: '/api/v1/auth/login',
+      payload: { email: newEmail(), password: 'whatever-password-1' },
+      headers: { cookie: `__Host-labflow-csrf=${token}`, 'x-csrf-token': token },
+    });
+    expect(r.statusCode).toBe(401);
+    expect(performance.now() - start).toBeGreaterThanOrEqual(115);
+    await timed.close();
+  });
+});
+
+describe('CSRF bound to the session (architecture/21 section 9)', () => {
+  it('refuses the pre-sign-in token and another session’s token after sign in', async () => {
+    const { email } = await signedUpUser();
+    const b = new Browser();
+    await b.refreshCsrf();
+    const preLogin = b.csrf;
+    await b.call('POST', '/auth/login', { email, password: GOOD_PASSWORD });
+    expect(b.csrf).not.toBe(preLogin);
+    expect(b.cookies.has('__Host-labflow-csrf')).toBe(false);
+
+    const withOld = await b.call('POST', '/auth/lock', undefined, {
+      'x-csrf-token': preLogin ?? '',
+    });
+    expect(withOld.json()).toMatchObject({ code: 'CSRF_FAILED' });
+    const other = await signIn(email);
+    const withOther = await b.call('POST', '/auth/lock', undefined, {
+      'x-csrf-token': other.b.csrf ?? '',
+    });
+    expect(withOther.json()).toMatchObject({ code: 'CSRF_FAILED' });
+    const fresh = await b.call('GET', '/csrf');
+    expect(fresh.json<{ token: string }>().token).toBe(b.csrf);
+    expect((await b.call('POST', '/auth/lock')).statusCode).toBe(204);
+  });
+});
+
+describe('rotation, reuse, idle and expiry (REQ-ACC-18, C8)', () => {
+  it('rotates after 15 minutes; the old value works for 30 seconds only', async () => {
+    const { b } = await signedUpUser();
+    const first = b.session;
+    await asOwner(
+      sql`UPDATE identity.sessions SET rotated_at = now() - interval '16 minutes'
+           WHERE token_hash = ${digestOf(first)}`,
+    );
+    expect((await b.call('GET', '/me')).statusCode).toBe(200);
+    const second = b.session;
+    expect(second).toBeDefined();
+    expect(second).not.toBe(first);
+
+    // In flight with the old value, inside the grace period: still fine.
+    const stale = new Browser();
+    stale.cookies.set('__Host-labflow-session', first ?? '');
+    expect((await stale.call('GET', '/me')).statusCode).toBe(200);
+
+    // After the grace period the old value revokes the whole session.
+    await asOwner(
+      sql`UPDATE identity.sessions SET rotated_at = now() - interval '31 seconds'
+           WHERE previous_hash = ${digestOf(first)}`,
+    );
+    const reuse = new Browser();
+    reuse.cookies.set('__Host-labflow-session', first ?? '');
+    expect((await reuse.call('GET', '/me')).statusCode).toBe(401);
+    expect((await b.call('GET', '/me')).statusCode).toBe(401);
+    const row = await sessionRow(second);
+    expect(row).toMatchObject({ state: 'revoked', revoked_reason: 'token_reuse' });
+    expect(identity.email.sent.at(-1)?.kind).toBe('session_reuse');
+  });
+
+  it('locks after the idle timeout, background polls do not count, unlock needs the password', async () => {
+    const { b, userId } = await signedUpUser();
+    const before = at(await sessionRow(b.session), 'last_activity_at');
+    await asOwner(
+      sql`UPDATE identity.sessions SET last_activity_at = now() - interval '2 minutes'
+           WHERE user_id = ${userId}`,
+    );
+    await b.call('GET', '/me', undefined, { 'x-labflow-background': '1' });
+    const after = at(await sessionRow(b.session), 'last_activity_at');
+    expect(after.getTime()).toBeLessThan(before.getTime());
+
+    await asOwner(
+      sql`UPDATE identity.sessions SET last_activity_at = now() - interval '16 minutes'
+           WHERE user_id = ${userId}`,
+    );
+    // A background poll still locks (C8: the header never skips a check).
+    const polled = await b.call('GET', '/me/sessions', undefined, { 'x-labflow-background': '1' });
+    expect(polled.json()).toMatchObject({ code: 'SESSION_LOCKED' });
+    const me = await b.call('GET', '/me');
+    expect(me.json()).toMatchObject({ session: { state: 'locked' } });
+
+    const wrong = await b.call('POST', '/auth/unlock', { password: 'not-my-password-123' });
+    expect(wrong.json()).toMatchObject({ code: 'LOGIN_FAILED' });
+    const right = await b.call('POST', '/auth/unlock', { password: GOOD_PASSWORD });
+    expect(right.statusCode).toBe(204);
+    expect((await b.call('GET', '/me/sessions')).statusCode).toBe(200);
+  });
+
+  it('5 wrong unlock passwords end the session (security/15 answer 5)', async () => {
+    const { b } = await signedUpUser();
+    await b.call('POST', '/auth/lock');
+    // The account throttle delays the 4th try; clear it to prove the session cap alone.
+    for (let i = 0; i < 4; i++) {
+      await asOwner(sql`DELETE FROM identity.throttle`);
+      const r = await b.call('POST', '/auth/unlock', {
+        password: `wrong-password-${String(i)}-xx`,
+      });
+      expect(r.json()).toMatchObject({ code: 'LOGIN_FAILED' });
+    }
+    expect((await b.call('GET', '/me')).statusCode).toBe(200);
+    await asOwner(sql`DELETE FROM identity.throttle`);
+    await b.call('POST', '/auth/unlock', { password: 'wrong-password-4-xx' });
+    expect((await b.call('GET', '/me')).statusCode).toBe(401);
+    // Without clearing, the 4th try is delayed instead (unlock counts toward the account).
+    const { b: c } = await signedUpUser();
+    await c.call('POST', '/auth/lock');
+    for (let i = 0; i < 4; i++) {
+      await c.call('POST', '/auth/unlock', { password: `nope-password-${String(i)}-xx` });
+    }
+    const fourth = await c.call('POST', '/auth/unlock', { password: GOOD_PASSWORD });
+    expect(fourth.statusCode).toBe(429);
+  });
+
+  it('stops at the absolute expiry', async () => {
+    const { b, userId } = await signedUpUser();
+    await asOwner(
+      sql`UPDATE identity.sessions SET created_at = now() - interval '13 hours',
+             expires_at = now() - interval '1 hour' WHERE user_id = ${userId}`,
+    );
+    expect((await b.call('GET', '/me')).statusCode).toBe(401);
+  });
+
+  it('a session is never bound to an IP, but records it (C7)', async () => {
+    const { b } = await signedUpUser();
+    const list = await b.call('GET', '/me/sessions');
+    const sessions = list.json<{
+      sessions: { ip: string; userAgent: string; current: boolean }[];
+    }>().sessions;
+    expect(sessions[0]).toMatchObject({
+      ip: '127.0.0.1',
+      userAgent: 'synthetic-browser/1.0',
+      current: true,
+    });
+  });
+});
+
+describe('MFA, backup codes and step-up (REQ-ACC-15, ACC-16)', () => {
+  async function withMfa(): Promise<{
+    b: Browser;
+    email: string;
+    secret: string;
+    codes: string[];
+  }> {
+    const { b, email } = await signedUpUser();
+    const enroll = await b.call('POST', '/auth/mfa/enroll');
+    expect(enroll.statusCode).toBe(200);
+    const body = enroll.json<{ qrImage: string; key: string }>();
+    expect(body.qrImage).toMatch(/^data:image\/svg\+xml;base64,/);
+    const secret = body.key.replace(/ /g, '');
+    const now = Date.now();
+    const activate = await b.call('POST', '/auth/mfa/activate', { code: totpCodeAt(secret, now) });
+    expect(activate.statusCode).toBe(200);
+    const codes = activate.json<{ backupCodes: string[] }>().backupCodes;
+    expect(codes).toHaveLength(8);
+    return { b, email, secret, codes };
+  }
+
+  it('signs in with a code, refuses a replay, and the pending session can do nothing else', async () => {
+    const { email, secret } = await withMfa();
+    const { b, r } = await signIn(email);
+    expect(r.json()).toMatchObject({ next: 'mfa' });
+    expect((await b.call('GET', '/me/sessions')).statusCode).toBe(401);
+    expect((await b.call('GET', '/me')).json()).toMatchObject({
+      session: { state: 'mfa_pending' },
+    });
+
+    const bad = await b.call('POST', '/auth/mfa/verify', { code: '000000' });
+    expect(bad.json()).toMatchObject({ code: 'MFA_CODE_INVALID' });
+    const code = totpCodeAt(secret, Date.now() + 30_000);
+    const ok = await b.call('POST', '/auth/mfa/verify', { code });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json()).toMatchObject({ next: 'done', codesLeft: 8 });
+    expect((await b.call('GET', '/me')).json()).toMatchObject({
+      session: { state: 'active', mfaFresh: true },
+    });
+
+    const second = await signIn(email);
+    const replay = await second.b.call('POST', '/auth/mfa/verify', { code });
+    expect(replay.json()).toMatchObject({ code: 'MFA_CODE_INVALID' });
+  });
+
+  it('each backup code works once', async () => {
+    const { email, codes } = await withMfa();
+    const first = await signIn(email);
+    const ok = await first.b.call('POST', '/auth/mfa/verify', { backupCode: codes[0] });
+    expect(ok.json()).toMatchObject({ next: 'done', codesLeft: 7 });
+    const again = await signIn(email);
+    const reused = await again.b.call('POST', '/auth/mfa/verify', { backupCode: codes[0] });
+    expect(reused.json()).toMatchObject({ code: 'MFA_CODE_INVALID' });
+  });
+
+  it('5 wrong codes end the pending session', async () => {
+    const { email } = await withMfa();
+    const { b } = await signIn(email);
+    for (let i = 0; i < 5; i++) await b.call('POST', '/auth/mfa/verify', { code: '000000' });
+    expect((await b.call('GET', '/me')).statusCode).toBe(401);
+  });
+
+  it('refuses a second enrolment once MFA is on', async () => {
+    const { b } = await withMfa();
+    const r = await b.call('POST', '/auth/mfa/enroll');
+    expect(r.json()).toMatchObject({ code: 'MFA_ALREADY_ENABLED' });
+  });
+
+  it('step-up refreshes the MFA time', async () => {
+    const { b, secret, email } = await withMfa();
+    const userId = identity.idp.users.get(email)?.id ?? '';
+    await asOwner(
+      sql`UPDATE identity.sessions SET mfa_verified_at = now() - interval '20 minutes'
+           WHERE user_id = ${userId}`,
+    );
+    expect((await b.call('GET', '/me')).json()).toMatchObject({ session: { mfaFresh: false } });
+    const r = await b.call('POST', '/auth/step-up', {
+      code: totpCodeAt(secret, Date.now() + 30_000),
+    });
+    expect(r.statusCode).toBe(200);
+    expect((await b.call('GET', '/me')).json()).toMatchObject({ session: { mfaFresh: true } });
+  });
+});
+
+describe('sign out, devices, passwords (REQ-ACC-13, C1)', () => {
+  it('signs out this session or every session', async () => {
+    const { b, email } = await signedUpUser();
+    const other = await signIn(email);
+    expect((await b.call('POST', '/auth/logout')).statusCode).toBe(204);
+    expect(b.session).toBeUndefined();
+    expect((await other.b.call('GET', '/me')).statusCode).toBe(200);
+    const third = await signIn(email);
+    expect((await third.b.call('POST', '/auth/logout-everywhere')).statusCode).toBe(204);
+    expect((await other.b.call('GET', '/me')).statusCode).toBe(401);
+  });
+
+  it('ends one of my own devices, never someone else’s', async () => {
+    const { b, email } = await signedUpUser();
+    const phone = await signIn(email);
+    const stranger = await signedUpUser();
+    const list = (await b.call('GET', '/me/sessions')).json<{
+      sessions: { id: string; current: boolean }[];
+    }>();
+    const phoneId = list.sessions.find((s) => !s.current)?.id ?? '';
+    const strangerList = (await stranger.b.call('GET', '/me/sessions')).json<{
+      sessions: { id: string }[];
+    }>();
+    const strangerId = strangerList.sessions[0]?.id ?? '';
+    expect((await b.call('DELETE', `/me/sessions/${strangerId}`)).statusCode).toBe(404);
+    expect((await stranger.b.call('GET', '/me')).statusCode).toBe(200);
+    expect((await b.call('DELETE', `/me/sessions/${phoneId}`)).statusCode).toBe(204);
+    expect((await phone.b.call('GET', '/me')).statusCode).toBe(401);
+  });
+
+  it('forgot password answers the same for anyone and sends a fragment link', async () => {
+    const { email } = await signedUpUser();
+    const known = await new Browser().call('POST', '/auth/forgot-password', { email });
+    const unknown = await new Browser().call('POST', '/auth/forgot-password', {
+      email: newEmail(),
+    });
+    expect(known.statusCode).toBe(202);
+    expect(unknown.statusCode).toBe(202);
+    expect(known.json()).toEqual(unknown.json());
+    const sent = identity.email.last('reset_password', email);
+    expect(sent?.kind === 'reset_password' && sent.link).toMatch(/\/reset-password#t=/);
+  });
+
+  it('a reset checks the password before spending the link, then ends every session', async () => {
+    const { b, email } = await signedUpUser();
+    await new Browser().call('POST', '/auth/forgot-password', { email });
+    const sent = identity.email.last('reset_password', email);
+    const token = sent?.kind === 'reset_password' ? fragmentToken(sent.link) : '';
+    const weak = await new Browser().call('POST', '/auth/reset-password', {
+      token,
+      password: 'short',
+    });
+    expect(weak.json()).toMatchObject({ code: 'PASSWORD_REJECTED' });
+    const ok = await new Browser().call('POST', '/auth/reset-password', {
+      token,
+      password: 'brand-new-password-for-test',
+    });
+    expect(ok.statusCode).toBe(204);
+    expect((await b.call('GET', '/me')).statusCode).toBe(401);
+    expect((await signIn(email, 'brand-new-password-for-test')).r.statusCode).toBe(200);
+    const reused = await new Browser().call('POST', '/auth/reset-password', {
+      token,
+      password: 'another-new-password-x',
+    });
+    expect(reused.json()).toMatchObject({ code: 'TOKEN_INVALID' });
+    expect(identity.email.last('password_changed', email)).toBeDefined();
+  });
+
+  it('a password change keeps this session and ends the others (C1)', async () => {
+    const { b, email } = await signedUpUser();
+    const other = await signIn(email);
+    const wrong = await b.call('PUT', '/me/password', {
+      currentPassword: 'not-the-current-one',
+      newPassword: 'changed-password-value-1',
+    });
+    expect(wrong.json()).toMatchObject({
+      code: 'PASSWORD_REJECTED',
+      errors: [{ pointer: '/body/currentPassword', code: 'wrong_password' }],
+    });
+    const ok = await b.call('PUT', '/me/password', {
+      currentPassword: GOOD_PASSWORD,
+      newPassword: 'changed-password-value-1',
+    });
+    expect(ok.statusCode).toBe(204);
+    expect((await b.call('GET', '/me')).statusCode).toBe(200);
+    expect((await other.b.call('GET', '/me')).statusCode).toBe(401);
+  });
+
+  it('the login service being down gives 503 and leaks nothing', async () => {
+    const { email } = await signedUpUser();
+    identity.idp.down = true;
+    try {
+      const { r } = await signIn(email);
+      expect(r.statusCode).toBe(503);
+      expect(r.json()).toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
+      expect(JSON.stringify(r.json())).not.toContain(email);
+    } finally {
+      identity.idp.down = false;
+    }
+  });
+});
+
+describe('records', () => {
+  it('sign-in events stay one intact chain', async () => {
+    expect(await asOwner(sql`SELECT * FROM identity.verify_auth_chain()`)).toEqual([]);
+    const events = await asOwner(
+      sql`SELECT DISTINCT event FROM identity.auth_events WHERE event LIKE 'auth.%'`,
+    );
+    const names = events.map((e) => e['event']);
+    for (const name of ['auth.login', 'auth.login_failed', 'auth.mfa_verified', 'auth.logout']) {
+      expect(names).toContain(name);
+    }
+  });
+
+  it('logs carry no email, password, token or cookie', () => {
+    const text = JSON.stringify(logs);
+    expect(text).not.toMatch(/@example\.test/);
+    expect(text).not.toContain(GOOD_PASSWORD);
+    expect(text).not.toContain('labflow-session');
+    expect(text).not.toMatch(/#t=/);
+  });
+});
