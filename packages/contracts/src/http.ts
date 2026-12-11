@@ -8,7 +8,13 @@ export const HEADERS = {
   idempotencyKey: 'idempotency-key',
   replayed: 'idempotent-replayed',
   csrf: 'x-csrf-token',
+  /** Sent by the web app on polling, so polls never count as activity (architecture/21 C8). */
+  background: 'x-labflow-background',
+  retryAfter: 'retry-after',
 } as const;
+
+/** The session cookie: an opaque random value, its hash in identity.sessions (architecture/21). */
+export const SESSION_COOKIE = '__Host-labflow-session';
 
 /** The double-submit CSRF cookie (ADR-018). __Host- keeps it on this host only. */
 export const CSRF_COOKIE = '__Host-labflow-csrf';

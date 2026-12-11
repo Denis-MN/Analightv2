@@ -2,6 +2,7 @@
 // doc 06). Route contracts, problem+json errors, permissions, the OpenAPI
 // builder and redact().
 export * from './api.js';
+export * from './auth.js';
 export * from './http.js';
 export * from './openapi.js';
 export * from './permissions.js';

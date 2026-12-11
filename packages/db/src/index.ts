@@ -1,5 +1,5 @@
 // Public API of @labflow/db (P0-03). Application code uses createDatabase()
-// and withTenant() only. The raw pool is not exported (lint rule, NFR-07).
+// and withTenant() only, plus withIdentity() for user-level identity data (P0-07). The raw pool is not exported (lint rule, NFR-07).
 export {
   assertTenantContext,
   createDatabase,
@@ -8,6 +8,23 @@ export {
   type TenantContext,
   type TenantDb,
 } from './tenant/with-tenant.js';
+export {
+  IdentityArgumentError,
+  type AuthEvent,
+  type DeviceSession,
+  type IdentityStore,
+  type LoginRecord,
+  type MfaFactor,
+  type NewSession,
+  type SessionRecord,
+  type SessionState,
+  type ThrottlePolicy,
+  type ThrottleResult,
+  type ThrottleStatus,
+  type TokenPurpose,
+  type UserProfile,
+  type UserStatus,
+} from './identity/with-identity.js';
 export {
   checkSchema,
   formatViolations,

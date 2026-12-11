@@ -37,7 +37,7 @@ if [ "$marker" != "local" ]; then
 fi
 
 echo "Resetting $db"
-psql_admin -d "$db" -c 'DROP SCHEMA IF EXISTS app, audit, platform CASCADE'
+psql_admin -d "$db" -c 'DROP SCHEMA IF EXISTS app, audit, platform, identity CASCADE'
 # Sent over stdin, not read from the container's mount: a git checkout can
 # replace the folder and leave the bind mount pointing at an empty one.
 psql_admin -d postgres -v db="$db" -v environment=local -f - \
