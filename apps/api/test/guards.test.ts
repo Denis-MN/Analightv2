@@ -21,8 +21,8 @@ const readThing = defineRoute({
   summary: 'Test only',
   access: { kind: 'lab', permission: 'patients.read' },
   query: z.strictObject({ limit: z.coerce.number().int().min(1).max(100).optional() }),
-  // z.object drops fields it doesn't list. A strict response would fail with 500 instead.
-  response: z.object({ id: z.string(), label: z.string() }),
+  // Strict: a field the contract doesn't list fails the request (security/15 C6).
+  response: z.strictObject({ id: z.string(), label: z.string() }),
 });
 
 const createThing = defineRoute({
@@ -54,11 +54,12 @@ function withRoutes(): TestApp {
   t = testApp();
   const real = { database: t.db, authenticator: headerSessions, memberships: t.memberships };
   addRoute(t.app, real, readThing, ({ params }) =>
-    // Returns an extra field the contract doesn't list.
-    Promise.resolve({ id: params.thingId, label: 'synthetic', secret: 'never-sent' } as {
-      id: string;
-      label: string;
-    }),
+    // For one id, returns an extra field the contract doesn't list.
+    Promise.resolve(
+      (params.thingId === leakyThing
+        ? { id: params.thingId, label: 'synthetic', secret: 'never-sent' }
+        : { id: params.thingId, label: 'synthetic' }) as { id: string; label: string },
+    ),
   );
   addRoute(t.app, real, createThing, () => Promise.resolve({ id: randomUUID() }));
   addRoute(t.app, real, whoAmI, ({ session }) => Promise.resolve({ userId: session.userId }));
@@ -69,6 +70,7 @@ const user = randomUUID();
 const labA = randomUUID();
 const labB = randomUUID();
 const thing: string = randomUUID();
+const leakyThing: string = randomUUID();
 
 describe('signed-in routes', () => {
   it('returns 401 without a session', async () => {
@@ -155,6 +157,15 @@ describe('lab routes', () => {
     withRoutes();
     t.memberships.add(user, labA);
     expect((await get(labA)).json()).toEqual({ id: thing, label: 'synthetic' });
+  });
+
+  it('fails with 500, sending nothing, when a handler returns an unlisted field', async () => {
+    withRoutes();
+    t.memberships.add(user, labA);
+    const r = await get(labA, user, leakyThing);
+    expect(r.statusCode).toBe(500);
+    expect(r.body).not.toContain('never-sent');
+    expect(r.body).not.toContain('secret');
   });
 
   it('returns 404 for a resource id that is not a UUID', async () => {

@@ -11,6 +11,9 @@
 //   * query parameters come from SAFE_QUERY_KEYS only;
 //   * query and body schemas are strict, so unknown fields are refused, and
 //     no field may name a tenant or lab (the lab comes from the path, CTL-01);
+//   * every object in a response is strict at every depth, so a field the
+//     contract doesn't list fails the request instead of reaching the
+//     browser (P0-07, security/15 C6);
 //   * Idempotency-Key routes are lab POSTs, because the key is stored in the
 //     request's own lab transaction;
 //   * only signed-in user routes may also accept a locked or MFA-pending
@@ -91,6 +94,24 @@ function isStrict(schema: z.ZodObject): boolean {
   return schema.def.catchall instanceof z.ZodNever;
 }
 
+/** Every object schema inside a schema, at any depth, the schema itself included. */
+function objectsIn(schema: z.ZodType, seen = new Set<z.ZodType>()): z.ZodObject[] {
+  if (seen.has(schema)) return [];
+  seen.add(schema);
+  const found: z.ZodObject[] = schema instanceof z.ZodObject ? [schema] : [];
+  const def = schema.def as unknown as Record<string, unknown>;
+  const children: unknown[] = Object.values(def);
+  if (schema instanceof z.ZodObject) {
+    const shape: Record<string, unknown> = schema.shape;
+    children.push(...Object.values(shape));
+  }
+  for (const value of children) {
+    const items: unknown[] = Array.isArray(value) ? value : [value];
+    for (const item of items) if (item instanceof z.ZodType) found.push(...objectsIn(item, seen));
+  }
+  return found;
+}
+
 /** Every object key in a schema, at any depth, so a nested tenant_id is caught too. */
 function schemaKeys(schema: z.ZodType, seen = new Set<z.ZodType>()): string[] {
   if (seen.has(schema)) return [];
@@ -162,6 +183,9 @@ function check(contract: RouteContract): void {
     fail('allowStates is for signed-in user routes only');
   }
   if (contract.stepUp && access?.kind !== 'lab') fail('stepUp is for lab routes only');
+  if (objectsIn(contract.response).some((o) => !isStrict(o))) {
+    fail('response objects must be strict at every depth (z.strictObject)');
+  }
   if (contract.status === 204 && !(contract.response instanceof z.ZodNull)) {
     fail('a 204 route must use z.null() as its response');
   }

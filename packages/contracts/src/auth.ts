@@ -31,14 +31,17 @@ export const captchaChallenge = defineRoute({
   summary: 'A signed proof-of-work challenge (ALTCHA). Valid for 5 minutes, accepted once.',
   access: { kind: 'public' },
   response: z.strictObject({
-    parameters: z.looseObject({
+    // Signed by the server, so it must reach the browser exactly as made.
+    // Strict: a new field from the library fails the tests, not the client.
+    parameters: z.strictObject({
       algorithm: z.string(),
       nonce: z.string(),
       salt: z.string(),
       cost: z.number(),
       keyLength: z.number(),
       keyPrefix: z.string(),
-      expiresAt: z.number().optional(),
+      keySignature: z.string().optional(),
+      expiresAt: z.number(),
     }),
     signature: z.string().optional(),
   }),

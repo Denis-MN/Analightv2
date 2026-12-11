@@ -193,11 +193,11 @@ export function registerAuthRoutes(
 
   // Captcha ----------------------------------------------------------------------------
   add(app, deps, captchaChallenge, async () => {
-    const challenge = await captcha.challenge(Date.now());
-    return {
-      parameters: { ...challenge.parameters },
-      ...(challenge.signature ? { signature: challenge.signature } : {}),
-    };
+    const { parameters, signature } = await captcha.challenge(Date.now());
+    const { expiresAt } = parameters;
+    // Always set by altcha(); the strict contract refuses any other change.
+    if (expiresAt === undefined) throw new Error('captcha challenge without expiry');
+    return { parameters: { ...parameters, expiresAt }, ...(signature ? { signature } : {}) };
   });
 
   // Registration and verification ----------------------------------------------------------

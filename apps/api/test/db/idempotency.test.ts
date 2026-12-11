@@ -32,6 +32,20 @@ const createItem = defineRoute({
   idempotent: true,
 });
 
+// An action on one record, like "cancel order :itemId" (SEC-C-25).
+const noteItem = defineRoute({
+  id: 'testNoteItem',
+  method: 'POST',
+  path: '/labs/:labId/test-items/:itemId/notes',
+  summary: 'Test only',
+  access: { kind: 'lab', permission: 'orders.create' },
+  query: z.strictObject({ status: z.enum(['draft', 'final']).optional() }),
+  body: z.strictObject({ note: z.string().max(40) }),
+  response: z.strictObject({ itemId: z.uuid(), status: z.string(), call: z.number() }),
+  status: 201,
+  idempotent: true,
+});
+
 let ownerDb: Database;
 let appDb: Database;
 let memberships: FakeMemberships;
@@ -129,6 +143,19 @@ beforeAll(async () => {
       return { id: result.rows[0]?.id ?? '', label: body.label, call };
     },
   );
+  addRoute(
+    app,
+    { database: appDb, authenticator: headerSessions, memberships },
+    noteItem,
+    ({ params, query }) => {
+      calls += 1;
+      return Promise.resolve({
+        itemId: params.itemId,
+        status: query.status ?? 'draft',
+        call: calls,
+      });
+    },
+  );
   await app.ready();
 });
 
@@ -181,6 +208,30 @@ describe('idempotency keys', () => {
     const other = await post(labA, key, { label: 'second' });
     expect(other.statusCode).toBe(422);
     expect(other.json()).toMatchObject({ code: 'IDEMPOTENCY_KEY_REUSED' });
+  });
+
+  it('refuses one key reused on another record with the same body (SEC-C-25)', async () => {
+    const key = newKey();
+    const note = (item: string, query = '') =>
+      send(app, {
+        method: 'POST',
+        url: `/api/v1/labs/${labA}/test-items/${item}/notes${query}`,
+        user,
+        payload: { note: 'same body' },
+        headers: { 'idempotency-key': key },
+      });
+    const orderA = randomUUID();
+    const first = await note(orderA);
+    expect(first.statusCode).toBe(201);
+    expect((await note(orderA)).json()).toEqual(first.json());
+
+    const otherRecord = await note(randomUUID());
+    expect(otherRecord.statusCode).toBe(422);
+    expect(otherRecord.json()).toMatchObject({ code: 'IDEMPOTENCY_KEY_REUSED' });
+
+    const otherQuery = await note(orderA, '?status=final');
+    expect(otherQuery.statusCode).toBe(422);
+    expect(otherQuery.json()).toMatchObject({ code: 'IDEMPOTENCY_KEY_REUSED' });
   });
 
   it('keeps keys apart per user and per lab', async () => {
