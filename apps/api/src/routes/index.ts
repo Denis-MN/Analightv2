@@ -5,6 +5,7 @@ import { API_ROUTES, csrfToken, health, type RouteContract } from '@labflow/cont
 import { addRoute, type RouteDeps } from '../http/routes.js';
 import { issueCsrfToken } from '../http/security.js';
 import { registerAuthRoutes, type IdentityDeps } from './auth.js';
+import { registerTenancyRoutes } from './tenancy.js';
 
 export function registerRoutes(
   app: FastifyInstance,
@@ -29,6 +30,7 @@ export function registerRoutes(
     };
   });
   registerAuthRoutes(app, deps, identity, add);
+  registerTenancyRoutes(app, deps, identity, add);
 
   const missing = API_ROUTES.filter((r) => !served.includes(r)).map((r) => r.id);
   if (missing.length > 0) throw new Error(`Routes without a handler: ${missing.join(', ')}`);

@@ -1,0 +1,238 @@
+// Roles and what they may do (architecture/04 §4.2, updated for CR-02, D-77).
+// REQ-ACC-02, ACC-03, ACC-09, ACC-23.
+//
+// This file is the permission matrix. The database stores which roles a member
+// holds, never what a role means, so a change here is a reviewed code change
+// and the matrix test (roles.test.ts) checks every role against every permission.
+// Checks always use permissions, never role names (REQ-ACC-02).
+import { PERMISSIONS, type Permission } from './permissions.js';
+
+export const ROLE_KEYS = [
+  'lab_admin',
+  'lab_manager',
+  'pathologist',
+  'lab_technician',
+  'finance_officer',
+  'receptionist',
+  'auditor',
+] as const;
+
+export type RoleKey = (typeof ROLE_KEYS)[number];
+
+const LAB_ADMIN: readonly Permission[] = [
+  'patients.read',
+  'patients.create',
+  'patients.update',
+  'patients.merge',
+  'patients.export',
+  'bookings.read',
+  'bookings.manage',
+  'orders.read',
+  'orders.create',
+  'orders.cancel',
+  'results.read',
+  'results.enter',
+  'results.amend',
+  'reports.read',
+  'reports.issue',
+  'reports.download',
+  'catalog.read',
+  'catalog.manage',
+  'billing.read',
+  'billing.adjust',
+  'billing.payments.record',
+  'billing.payments.void',
+  'billing.cancel',
+  'providers.read',
+  'providers.manage',
+  'billing.provider_invoices.manage',
+  'analytics.clinical',
+  'analytics.financial',
+  'members.read',
+  'members.invite',
+  'members.manage',
+  'roles.manage',
+  'members.addons.grant',
+  'settings.read',
+  'settings.manage',
+  'settings.approval_policy',
+  'audit.read',
+  'profile.self',
+];
+
+export const ROLE_PERMISSIONS: Readonly<Record<RoleKey, readonly Permission[]>> = {
+  // Everything but clinical sign-off. Approves only if also a Doctor (REQ-ACC-03).
+  lab_admin: LAB_ADMIN,
+  lab_manager: [
+    'patients.read',
+    'patients.create',
+    'patients.update',
+    'bookings.read',
+    'bookings.manage',
+    'orders.read',
+    'orders.create',
+    'orders.cancel',
+    'results.read',
+    'results.enter',
+    'results.check',
+    'results.return',
+    'results.amend',
+    'reports.read',
+    'reports.issue',
+    'reports.download',
+    'catalog.read',
+    'billing.read',
+    'providers.read',
+    'analytics.clinical',
+    'members.read',
+    'profile.self',
+  ],
+  pathologist: [
+    'patients.read',
+    'patients.create',
+    'bookings.read',
+    'bookings.manage',
+    'orders.read',
+    'orders.create',
+    'orders.cancel',
+    'results.read',
+    'results.enter',
+    'results.approve',
+    'results.return',
+    'results.amend',
+    'reports.read',
+    'reports.issue',
+    'reports.download',
+    'catalog.read',
+    'billing.read',
+    'analytics.clinical',
+    'profile.self',
+  ],
+  lab_technician: [
+    'patients.read',
+    'patients.create',
+    'patients.update',
+    'bookings.read',
+    'bookings.manage',
+    'orders.read',
+    'orders.create',
+    'orders.cancel',
+    'results.read',
+    'results.enter',
+    'results.amend',
+    'reports.read',
+    'reports.issue',
+    'reports.download',
+    'catalog.read',
+    'billing.read',
+    'analytics.clinical',
+    'profile.self',
+  ],
+  // Test names and prices, never result values or result reports (REQ-ACC-23).
+  finance_officer: [
+    'patients.read',
+    'bookings.read',
+    'orders.read',
+    'catalog.read',
+    'billing.read',
+    'billing.adjust',
+    'billing.payments.record',
+    'billing.payments.void',
+    'billing.cancel',
+    'providers.read',
+    'providers.manage',
+    'billing.provider_invoices.manage',
+    'analytics.financial',
+    'profile.self',
+  ],
+  // Front desk: patients, bookings, orders, the cash desk. Never result values.
+  receptionist: [
+    'patients.read',
+    'patients.create',
+    'patients.update',
+    'bookings.read',
+    'bookings.manage',
+    'orders.read',
+    'orders.create',
+    'catalog.read',
+    'billing.read',
+    'billing.payments.record',
+    'providers.read',
+    'profile.self',
+  ],
+  // Reads everything, changes nothing (REQ-ACC-23).
+  auditor: [
+    'patients.read',
+    'patients.export',
+    'bookings.read',
+    'orders.read',
+    'results.read',
+    'reports.read',
+    'reports.download',
+    'catalog.read',
+    'billing.read',
+    'providers.read',
+    'analytics.clinical',
+    'analytics.financial',
+    'members.read',
+    'settings.read',
+    'audit.read',
+    'profile.self',
+  ],
+};
+
+/**
+ * Permissions that come only from holding two roles together, never from one.
+ * Late amendments need someone who is both Lab Admin and Doctor (REQ-LAB-11).
+ */
+export const COMBINED_PERMISSIONS: readonly {
+  readonly roles: readonly RoleKey[];
+  readonly permission: Permission;
+}[] = [{ roles: ['lab_admin', 'pathologist'], permission: 'results.amend_late' }];
+
+/**
+ * Clinical sign-off keys. Lab Admin doesn't hold them, by design (REQ-ACC-03),
+ * so the grant rule can't require the granter to hold them, or no Lab Admin
+ * could ever add a Doctor. Holding roles.manage is enough to grant a role that
+ * carries them. Granting to yourself is always refused (REQ-ACC-09).
+ */
+export const SIGN_OFF_PERMISSIONS: ReadonlySet<Permission> = new Set<Permission>([
+  'results.check',
+  'results.approve',
+  'results.return',
+  'results.amend_late',
+]);
+
+/** Everything a member may do in a lab with these roles. */
+export function permissionsOf(roles: Iterable<RoleKey>): Set<Permission> {
+  const held = new Set(roles);
+  const out = new Set<Permission>();
+  for (const role of held) for (const p of ROLE_PERMISSIONS[role]) out.add(p);
+  for (const c of COMBINED_PERMISSIONS) {
+    if (c.roles.every((r) => held.has(r))) out.add(c.permission);
+  }
+  return out;
+}
+
+/**
+ * The grant rule (REQ-ACC-09): a member may grant a role only if they hold
+ * roles.manage and every permission of that role, sign-off keys aside.
+ */
+export function canGrant(granter: ReadonlySet<Permission>, role: RoleKey): boolean {
+  if (!granter.has('roles.manage')) return false;
+  return ROLE_PERMISSIONS[role].every((p) => SIGN_OFF_PERMISSIONS.has(p) || granter.has(p));
+}
+
+/** The roles this member may hand out, for the invite dialog. */
+export function grantableRoles(granter: ReadonlySet<Permission>): RoleKey[] {
+  return ROLE_KEYS.filter((r) => canGrant(granter, r));
+}
+
+// Every listed permission must exist (caught at load, like defineRoute()).
+for (const [role, list] of Object.entries(ROLE_PERMISSIONS)) {
+  for (const p of list) {
+    if (!(PERMISSIONS as readonly string[]).includes(p)) {
+      throw new Error(`Role ${role} lists unknown permission ${p}`);
+    }
+  }
+}

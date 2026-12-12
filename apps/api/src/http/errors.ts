@@ -78,12 +78,25 @@ function frameworkCode(error: FastifyError): ErrorCode | undefined {
   return 'BAD_REQUEST';
 }
 
+/**
+ * Rules the database enforces at COMMIT, after the handler has returned, that
+ * have their own answer. The handler checks them first; this catches a race.
+ */
+function databaseRuleCode(error: unknown): ErrorCode | undefined {
+  for (let e: unknown = error, depth = 0; e && depth < 5; depth++) {
+    const { message, cause, code } = e as { message?: unknown; cause?: unknown; code?: unknown };
+    if (code === '23514' && message === 'LAST_LAB_ADMIN') return 'LAST_LAB_ADMIN';
+    e = cause;
+  }
+  return undefined;
+}
+
 export function installErrorHandlers(app: FastifyInstance): void {
   app.setErrorHandler((error: FastifyError, request, reply) => {
     if (error instanceof AppError) {
       return sendProblem(request, reply, error.code, error.errors, error.extra);
     }
-    const code = frameworkCode(error);
+    const code = frameworkCode(error) ?? databaseRuleCode(error);
     if (code) return sendProblem(request, reply, code);
     request.log.error({ err: error }, 'request.failed');
     return sendProblem(request, reply, 'INTERNAL_ERROR');

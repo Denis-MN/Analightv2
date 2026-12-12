@@ -1,5 +1,5 @@
-// Permissions and lab statuses (doc 04 section 4.1, doc 05 section 1).
-// The role to permission seed arrives with memberships in P0-08.
+// Permissions and lab statuses (doc 04 section 4.1 as updated for CR-02, doc 05 section 1).
+// Which role holds which permission is in roles.ts.
 
 export const PERMISSIONS = [
   'patients.read',
@@ -9,12 +9,14 @@ export const PERMISSIONS = [
   'patients.export',
   'bookings.read',
   'bookings.manage',
+  'orders.read',
   'orders.create',
   'orders.cancel',
   'results.read',
   'results.enter',
-  'results.verify',
+  'results.check',
   'results.approve',
+  'results.return',
   'results.amend',
   'results.amend_late',
   'reports.read',
@@ -27,14 +29,19 @@ export const PERMISSIONS = [
   'billing.payments.record',
   'billing.payments.void',
   'billing.cancel',
+  'providers.read',
+  'providers.manage',
+  'billing.provider_invoices.manage',
   'analytics.clinical',
   'analytics.financial',
   'members.read',
   'members.invite',
   'members.manage',
   'roles.manage',
+  'members.addons.grant',
   'settings.read',
   'settings.manage',
+  'settings.approval_policy',
   'audit.read',
   'profile.self',
 ] as const;

@@ -59,6 +59,7 @@ export interface RouteDeps {
 export interface LabContext {
   readonly labId: string;
   readonly membershipId: string;
+  readonly roles: Membership['roles'];
   readonly permissions: Membership['permissions'];
 }
 
@@ -181,12 +182,29 @@ export function addRoute<const C extends RouteContract>(
     const access = labAccess(membership.tenantStatus, request.method);
     if (access === 'hidden') throw new AppError('LAB_NOT_FOUND');
     request.labflowTenantId = labId;
+    // Signed out of this lab by an admin: other labs and the session go on (SEC-B-12).
+    if (membership.labSignoutAt && session.createdAt <= membership.labSignoutAt) {
+      throw new AppError('LAB_SESSION_ENDED');
+    }
+    // A Lab Admin of an active lab needs MFA on (D-37, REQ-ACC-15, architecture/21 §5).
+    if (
+      membership.roles.has('lab_admin') &&
+      membership.tenantStatus === 'active' &&
+      session.aal < 2
+    ) {
+      throw new AppError('MFA_ENROLMENT_REQUIRED');
+    }
     if (access === 'read_only') throw new AppError('LAB_READ_ONLY');
     if (!membership.permissions.has(contract.access.permission)) throw new AppError('FORBIDDEN');
     if (contract.stepUp && !isMfaFresh(session)) throw new AppError('MFA_REQUIRED');
     return {
       session,
-      lab: { labId, membershipId: membership.membershipId, permissions: membership.permissions },
+      lab: {
+        labId,
+        membershipId: membership.membershipId,
+        roles: membership.roles,
+        permissions: membership.permissions,
+      },
     };
   }
 

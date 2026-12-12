@@ -15,7 +15,21 @@
 // Values must be synthetic (D-45, D-73): nothing that looks like a real person,
 // lab or patient. app.tenants is the root and is built by the suite.
 
+import { randomBytes } from 'node:crypto';
+
 export type Fixture = (tenantId: string) => Record<string, unknown>;
+
+/**
+ * Synthetic people for membership rows (P0-08). memberships.user_id points at
+ * identity.users, so isolation.test.ts creates these before the suite runs.
+ * Each call takes the next one, so no lab gets the same person twice.
+ */
+export const FIXTURE_USERS: readonly string[] = Array.from(
+  { length: 32 },
+  (_, i) => `00000000-0000-4000-9000-${String(i + 1).padStart(12, '0')}`,
+);
+let nextUser = 0;
+const fixtureUser = (): string => FIXTURE_USERS[nextUser++ % FIXTURE_USERS.length] ?? '';
 
 export interface ExistingRows {
   existing: true;
@@ -43,5 +57,14 @@ export const FIXTURES: Readonly<Record<string, FixtureEntry>> = {
     status_code: 201,
     response: JSON.stringify({ ok: true }),
   }),
-  // P0-08 adds memberships, roles, invitations and settings here.
+  // P0-08. A person's membership in a lab, the roles they hold, invitations.
+  'app.memberships': () => ({ user_id: fixtureUser(), title: 'Synthetic title' }),
+  'app.membership_roles': () => ({ role: 'auditor' }),
+  'app.invitations': () => ({
+    email: 'invitee@example.test',
+    roles: '{auditor}',
+    token_hash: randomBytes(32).toString('hex'),
+    invited_by: '00000000-0000-4000-8000-000000000001',
+    expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+  }),
 };
