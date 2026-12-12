@@ -76,6 +76,8 @@ export class ContractError extends Error {
 const SEGMENT = /^(:[a-z][A-Za-z0-9]{0,31}|[a-z][a-z0-9-]{0,31})$/;
 const ID = /^[a-z][A-Za-z0-9]{0,63}$/;
 const LAB_PREFIX = '/labs/:labId';
+/** Body keys an idempotent route may never have (SEC-C-28). */
+export const CREDENTIAL_KEY_PATTERN = /password|secret|code|pin|token|otp/i;
 
 /** Path parameter names, in order. */
 export function pathParams(path: string): string[] {
@@ -178,6 +180,12 @@ function check(contract: RouteContract): void {
   }
   if (contract.idempotent && (contract.method !== 'POST' || access?.kind !== 'lab')) {
     fail('only lab POST routes can take an Idempotency-Key');
+  }
+  // SEC-C-28: a stored response must never be keyed on a credential, so an
+  // idempotent body can't carry one at any depth.
+  if (contract.idempotent && contract.body) {
+    const secret = schemaKeys(contract.body).filter((k) => CREDENTIAL_KEY_PATTERN.test(k));
+    if (secret.length > 0) fail(`idempotent body carries a credential: ${secret.join(', ')}`);
   }
   if (contract.allowStates && access?.kind !== 'user') {
     fail('allowStates is for signed-in user routes only');

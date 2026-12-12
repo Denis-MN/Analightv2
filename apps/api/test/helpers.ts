@@ -2,7 +2,7 @@
 // memberships (P0-08). Ids are random, names are synthetic (D-45, D-73).
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, InjectOptions, LightMyRequestResponse } from 'fastify';
-import { PERMISSIONS, type Permission, type TenantStatus } from '@labflow/contracts';
+import { PERMISSIONS, type Permission, type RoleKey, type TenantStatus } from '@labflow/contracts';
 import type { Database, TenantContext, TenantDb } from '@labflow/db';
 import { buildApp, type AppOptions } from '../src/app.js';
 import type { Authenticator, Membership, MembershipSource, Session } from '../src/http/guards.js';
@@ -22,6 +22,8 @@ export const SESSION_HEADER = 'x-test-user';
 export const STATE_HEADER = 'x-test-state';
 /** Optional: seconds since the last MFA code (no header: no MFA in this session). */
 export const MFA_AGE_HEADER = 'x-test-mfa-age';
+/** Optional: seconds since the session was created (default 60). */
+export const SESSION_AGE_HEADER = 'x-test-session-age';
 
 /** Signed in as whoever the x-test-user header names. */
 export const headerSessions: Authenticator = {
@@ -30,11 +32,16 @@ export const headerSessions: Authenticator = {
     if (typeof user !== 'string') return Promise.resolve(null);
     const state = request.headers[STATE_HEADER];
     const mfaAge = request.headers[MFA_AGE_HEADER];
+    const sessionAge = request.headers[SESSION_AGE_HEADER];
     const now = new Date();
     const session: Session = {
       userId: user,
       sessionId: randomUUID(),
       state: state === 'locked' || state === 'mfa_pending' ? state : 'active',
+      aal: typeof mfaAge === 'string' ? 2 : 1,
+      createdAt: new Date(
+        now.getTime() - (typeof sessionAge === 'string' ? Number(sessionAge) : 60) * 1000,
+      ),
       mfaVerifiedAt:
         typeof mfaAge === 'string' ? new Date(now.getTime() - Number(mfaAge) * 1000) : null,
       sharedComputer: false,
@@ -97,11 +104,14 @@ export class FakeMemberships implements MembershipSource {
     labId: string,
     permissions: readonly Permission[] = PERMISSIONS,
     tenantStatus: TenantStatus = 'active',
+    extra: { roles?: readonly RoleKey[]; labSignoutAt?: Date | null } = {},
   ): void {
     this.rows.set(`${userId}/${labId}`, {
       membershipId: randomUUID(),
       tenantStatus,
+      roles: new Set(extra.roles ?? []),
       permissions: new Set(permissions),
+      labSignoutAt: extra.labSignoutAt ?? null,
     });
   }
   find(q: { userId: string; labId: string }): Promise<Membership | null> {

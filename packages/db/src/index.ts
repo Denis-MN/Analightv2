@@ -13,6 +13,7 @@ export {
   type AuthEvent,
   type DeviceSession,
   type IdentityStore,
+  type InvitationPreview,
   type LoginRecord,
   type MfaFactor,
   type NewSession,
@@ -44,3 +45,15 @@ export {
   type NewStoredResponse,
   type StoredResponse,
 } from './idempotency/store.js';
+export * as tenancy from './tenancy/store.js';
+export type {
+  Invitation,
+  InvitationStatus,
+  Lab,
+  LabChanges,
+  Member,
+  MemberChanges,
+  MembershipStatus,
+  NewInvitation,
+  OwnMembership,
+} from './tenancy/store.js';

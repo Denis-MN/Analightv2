@@ -8,7 +8,9 @@ export type AuthEmail =
   | { kind: 'reset_password'; to: string; link: string }
   | { kind: 'password_changed'; to: string }
   | { kind: 'failed_sign_ins'; to: string }
-  | { kind: 'session_reuse'; to: string };
+  | { kind: 'session_reuse'; to: string }
+  // P0-08. Lab name and inviter name only, never patient data.
+  | { kind: 'invitation'; to: string; link: string; labName: string; inviterName: string };
 
 export interface EmailSender {
   send(message: AuthEmail): Promise<void>;

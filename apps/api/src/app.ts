@@ -11,6 +11,7 @@ import { addRoute, ROUTE_MARK } from './http/routes.js';
 import { installSecurity, requestId } from './http/security.js';
 import type { IdentityDeps } from './routes/auth.js';
 import { registerRoutes } from './routes/index.js';
+import { createMembershipSource } from './tenancy/memberships.js';
 
 export interface AppOptions {
   readonly database: Database;
@@ -18,7 +19,8 @@ export interface AppOptions {
   readonly identity: IdentityDeps;
   /** Who is calling. Default: the session cookie. Unit tests pass a fake. */
   readonly authenticator?: Authenticator;
-  readonly memberships: MembershipSource;
+  /** Who may use which lab. Default: memberships in the database (P0-08). Unit tests pass a fake. */
+  readonly memberships?: MembershipSource;
   readonly webOrigins: readonly string[];
   /** pino level, or 'silent'. */
   readonly logLevel: string;
@@ -103,7 +105,11 @@ export function buildApp(options: AppOptions): FastifyInstance {
   void app.register((scope, _opts, done) => {
     registerRoutes(
       scope,
-      { database: options.database, authenticator, memberships: options.memberships },
+      {
+        database: options.database,
+        authenticator,
+        memberships: options.memberships ?? createMembershipSource(options.database),
+      },
       options.identity,
     );
     done();
