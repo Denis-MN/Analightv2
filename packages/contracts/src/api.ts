@@ -1,6 +1,7 @@
 // The API's route table (doc 06 section 3). Phase 0 routes are added here as
 // their task lands. The API refuses to start with a route that is not listed.
 import { z } from 'zod';
+import { AUTH_ROUTES } from './auth.js';
 import { defineRoute, type RouteContract } from './routes.js';
 
 export const health = defineRoute({
@@ -22,4 +23,4 @@ export const csrfToken = defineRoute({
   response: z.strictObject({ token: z.string() }),
 });
 
-export const API_ROUTES: readonly RouteContract[] = [health, csrfToken];
+export const API_ROUTES: readonly RouteContract[] = [health, csrfToken, ...AUTH_ROUTES];

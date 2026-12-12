@@ -4,8 +4,13 @@ import type { FastifyInstance } from 'fastify';
 import { API_ROUTES, csrfToken, health, type RouteContract } from '@labflow/contracts';
 import { addRoute, type RouteDeps } from '../http/routes.js';
 import { issueCsrfToken } from '../http/security.js';
+import { registerAuthRoutes, type IdentityDeps } from './auth.js';
 
-export function registerRoutes(app: FastifyInstance, deps: RouteDeps): void {
+export function registerRoutes(
+  app: FastifyInstance,
+  deps: RouteDeps,
+  identity: IdentityDeps,
+): void {
   const served: RouteContract[] = [];
   const add: typeof addRoute = (a, d, contract, handler) => {
     served.push(contract);
@@ -13,9 +18,17 @@ export function registerRoutes(app: FastifyInstance, deps: RouteDeps): void {
   };
 
   add(app, deps, health, () => Promise.resolve({ status: 'ok' as const }));
-  add(app, deps, csrfToken, ({ request, reply }) =>
-    Promise.resolve({ token: issueCsrfToken(request, reply) }),
-  );
+  // Signed in, the token is bound to the session (P0-07). Signed out, it is
+  // the double-submit cookie that protects sign in itself.
+  add(app, deps, csrfToken, async ({ request, reply }) => {
+    const session = await identity.sessions.resolve(request, reply);
+    return {
+      token: session
+        ? identity.sessions.csrfFor(session.sessionId)
+        : issueCsrfToken(request, reply),
+    };
+  });
+  registerAuthRoutes(app, deps, identity, add);
 
   const missing = API_ROUTES.filter((r) => !served.includes(r)).map((r) => r.id);
   if (missing.length > 0) throw new Error(`Routes without a handler: ${missing.join(', ')}`);

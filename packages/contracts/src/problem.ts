@@ -26,7 +26,47 @@ export const ERRORS = {
     title: 'Bad Request',
     detail: 'The Idempotency-Key must be 16 to 128 letters, digits, dashes or underscores.',
   },
+  PASSWORD_REJECTED: {
+    status: 400,
+    title: 'Bad Request',
+    detail: 'Choose a different password. The errors list says why.',
+  },
+  TOKEN_INVALID: {
+    status: 400,
+    title: 'Bad Request',
+    detail: 'This link has expired or was already used. Ask for a new one.',
+  },
+  CAPTCHA_REQUIRED: {
+    status: 400,
+    title: 'Bad Request',
+    detail: 'Complete the check that you are not a robot, then try again.',
+  },
   UNAUTHENTICATED: { status: 401, title: 'Unauthorized', detail: 'Sign in to continue.' },
+  LOGIN_FAILED: {
+    status: 401,
+    title: 'Unauthorized',
+    detail: 'That email and password do not match an account.',
+  },
+  SESSION_LOCKED: {
+    status: 401,
+    title: 'Unauthorized',
+    detail: 'This screen is locked. Enter your password to continue.',
+  },
+  MFA_REQUIRED: {
+    status: 401,
+    title: 'Unauthorized',
+    detail: 'This action needs a fresh code from your authenticator app.',
+  },
+  MFA_CODE_INVALID: {
+    status: 401,
+    title: 'Unauthorized',
+    detail: "That code didn't work. Codes change every 30 seconds.",
+  },
+  EMAIL_NOT_VERIFIED: {
+    status: 403,
+    title: 'Forbidden',
+    detail: 'Confirm your email address first. We have sent you a new link.',
+  },
   FORBIDDEN: { status: 403, title: 'Forbidden', detail: 'You do not have permission for this.' },
   CSRF_FAILED: {
     status: 403,
@@ -38,6 +78,16 @@ export const ERRORS = {
     status: 403,
     title: 'Forbidden',
     detail: 'This lab is read only at the moment.',
+  },
+  MFA_ALREADY_ENABLED: {
+    status: 409,
+    title: 'Conflict',
+    detail: 'Two-step sign in is already on. Contact LabFlow support to replace it.',
+  },
+  MFA_NOT_STARTED: {
+    status: 409,
+    title: 'Conflict',
+    detail: 'Start two-step sign in setup first.',
   },
   NOT_FOUND: { status: 404, title: 'Not Found', detail: 'Nothing was found at this address.' },
   LAB_NOT_FOUND: { status: 404, title: 'Not Found', detail: 'This lab was not found.' },
@@ -66,6 +116,11 @@ export const ERRORS = {
     title: 'Internal Server Error',
     detail: 'Something went wrong. Quote the request id if you report it.',
   },
+  SERVICE_UNAVAILABLE: {
+    status: 503,
+    title: 'Service Unavailable',
+    detail: 'Sign in is not available at the moment. Try again in a few minutes.',
+  },
 } as const satisfies Record<string, { status: number; title: string; detail: string }>;
 
 export type ErrorCode = keyof typeof ERRORS;
@@ -87,6 +142,8 @@ export const ProblemSchema = z.strictObject({
   detail: z.string(),
   requestId: z.string(),
   errors: z.array(FieldErrorSchema).optional(),
+  /** On LOGIN_FAILED and RATE_LIMITED from sign in: show the captcha next time (P-06). */
+  captchaRequired: z.boolean().optional(),
 });
 
 export type Problem = z.infer<typeof ProblemSchema>;

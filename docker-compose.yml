@@ -83,8 +83,21 @@ services:
       GOTRUE_MAILER_AUTOCONFIRM: 'false'
       GOTRUE_SECURITY_REFRESH_TOKEN_ROTATION_ENABLED: 'true'
       GOTRUE_SECURITY_REFRESH_TOKEN_REUSE_INTERVAL: 0
-      GOTRUE_MFA_TOTP_ENROLL_ENABLED: 'true'
-      GOTRUE_MFA_TOTP_VERIFY_ENABLED: 'true'
+      # Hardening (SEC-C-06). Email links come from the API, never from here.
+      GOTRUE_URI_ALLOW_LIST: http://localhost:5173
+      # A floor under our own password rule (D-27): 10 with MFA, 15 without.
+      GOTRUE_PASSWORD_MIN_LENGTH: 10
+      GOTRUE_SECURITY_UPDATE_PASSWORD_REQUIRE_REAUTHENTICATION: 'true'
+      # Every password check arrives from the API's one address, so the token
+      # limit is per platform, not per person. It is set high; the API's own
+      # account and address throttles do the real work (architecture/21).
+      GOTRUE_RATE_LIMIT_TOKEN_REFRESH: 6000
+      GOTRUE_RATE_LIMIT_VERIFY: 30
+      GOTRUE_RATE_LIMIT_OTP: 5
+      GOTRUE_RATE_LIMIT_EMAIL_SENT: 5
+      # Two-step sign in runs in the API, not here (security/15 answer 2).
+      GOTRUE_MFA_TOTP_ENROLL_ENABLED: 'false'
+      GOTRUE_MFA_TOTP_VERIFY_ENABLED: 'false'
       GOTRUE_SMTP_HOST: mailpit
       GOTRUE_SMTP_PORT: 1025
       GOTRUE_SMTP_ADMIN_EMAIL: no-reply@labflow.localhost

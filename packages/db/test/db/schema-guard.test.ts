@@ -279,3 +279,67 @@ describe('schema guard catches in the audit schema (SEC-C-13)', () => {
     expect(checks(vs)).toEqual(['audit-partitions']);
   });
 });
+
+describe('schema guard catches in the identity schema (P0-07, security/15)', () => {
+  it('any table grant to the app role', async () => {
+    for (const priv of ['SELECT', 'INSERT', 'UPDATE', 'DELETE']) {
+      const vs = await violationsAfter(`GRANT ${priv} ON identity.sessions TO labflow_app`);
+      expect(checks(vs), priv).toContain('identity-app-rights');
+    }
+  });
+
+  it('a column grant to the app role', async () => {
+    const vs = await violationsAfter('GRANT SELECT (email) ON identity.users TO labflow_app');
+    expect(checks(vs)).toContain('identity-app-rights');
+  });
+
+  it('a new function the app role may execute', async () => {
+    const vs = await violationsAfter(`
+      CREATE FUNCTION identity.list_everyone() RETURNS SETOF text
+        LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog
+        AS $$ SELECT email FROM identity.users $$;
+      GRANT EXECUTE ON FUNCTION identity.list_everyone() TO labflow_app;`);
+    expect(vs.map((v) => v.object)).toContain('identity.list_everyone()');
+  });
+
+  it('a listed function whose signature changed', async () => {
+    const vs = await violationsAfter(`
+      DROP FUNCTION identity.session_touch(uuid);
+      CREATE FUNCTION identity.session_touch(p uuid, q int) RETURNS void
+        LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog AS $$ SELECT $$;
+      GRANT EXECUTE ON FUNCTION identity.session_touch(uuid, int) TO labflow_app;`);
+    expect(vs.map((v) => v.object)).toEqual(
+      expect.arrayContaining([
+        'identity.session_touch(uuid)',
+        'identity.session_touch(uuid,integer)',
+      ]),
+    );
+  });
+
+  it('a listed function that is no longer SECURITY DEFINER', async () => {
+    const vs = await violationsAfter(
+      'ALTER FUNCTION identity.session_touch(uuid) SECURITY INVOKER',
+    );
+    expect(checks(vs)).toContain('identity-functions');
+  });
+
+  it('a definer function without a pinned search_path', async () => {
+    const vs = await violationsAfter(
+      'ALTER FUNCTION identity.session_touch(uuid) RESET search_path',
+    );
+    expect(checks(vs)).toContain('definer-hygiene');
+  });
+
+  it('the sign-in chain or append-only trigger disabled', async () => {
+    for (const trigger of ['auth_events_chain', 'auth_events_append_only', 'users_disabled']) {
+      const table = trigger === 'users_disabled' ? 'users' : 'auth_events';
+      const vs = await violationsAfter(`ALTER TABLE identity.${table} DISABLE TRIGGER ${trigger}`);
+      expect(checks(vs), trigger).toContain('identity-triggers');
+    }
+  });
+
+  it('the app role gaining CREATE on identity', async () => {
+    const vs = await violationsAfter('GRANT CREATE ON SCHEMA identity TO labflow_app');
+    expect(checks(vs)).toContain('role-rights');
+  });
+});

@@ -62,4 +62,14 @@ describe('local stack (docker-compose.yml)', () => {
       .environment;
     expect(env?.['GOTRUE_DISABLE_SIGNUP']).toBe('true');
   });
+
+  it('hardens the login service (SEC-C-06, security/15 answer 2)', () => {
+    const env = (compose.services['gotrue'] as { environment?: Record<string, unknown> })
+      .environment;
+    expect(env?.['GOTRUE_URI_ALLOW_LIST']).toBe('http://localhost:5173');
+    expect(Number(env?.['GOTRUE_PASSWORD_MIN_LENGTH'])).toBeGreaterThanOrEqual(10);
+    expect(env?.['GOTRUE_SECURITY_UPDATE_PASSWORD_REQUIRE_REAUTHENTICATION']).toBe('true');
+    expect(env?.['GOTRUE_MFA_TOTP_ENROLL_ENABLED']).toBe('false');
+    expect(env?.['GOTRUE_MFA_TOTP_VERIFY_ENABLED']).toBe('false');
+  });
 });

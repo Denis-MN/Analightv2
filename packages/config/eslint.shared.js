@@ -57,6 +57,8 @@ export const RAW_DB_MODULES = [
 export const RAW_DB_ALLOWED_FILES = [
   'packages/db/src/client/**',
   'packages/db/src/tenant/**',
+  // withIdentity(): typed wrappers around the identity definer functions (security/15).
+  'packages/db/src/identity/**',
   // The db package's own tests connect as the owner and app roles on labflow_test.
   'packages/db/test/**',
 ];

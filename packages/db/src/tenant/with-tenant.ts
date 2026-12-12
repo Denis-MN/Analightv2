@@ -18,6 +18,7 @@ import type { Pool, PoolClient } from 'pg';
 import { sql } from 'drizzle-orm';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { createPool, type PoolOptions } from '../client/pool.js';
+import { runInIdentity, type IdentityStore } from '../identity/with-identity.js';
 
 export interface TenantContext {
   /** From the URL path only, after the membership check (doc 05 section 2.1). */
@@ -101,6 +102,8 @@ function isConnectionError(error: Error): boolean {
 
 export interface Database {
   withTenant<T>(ctx: TenantContext, fn: (db: TenantDb) => Promise<T>): Promise<T>;
+  /** User-level identity data, through definer functions only (P0-07, architecture/21). */
+  withIdentity<T>(requestId: string, fn: (store: IdentityStore) => Promise<T>): Promise<T>;
   close(): Promise<void>;
 }
 
@@ -109,6 +112,7 @@ export function createDatabase(options: PoolOptions): Database {
   const pool = createPool(options);
   return {
     withTenant: (ctx, fn) => runInTenant(pool, ctx, fn),
+    withIdentity: (requestId, fn) => runInIdentity(pool, requestId, fn),
     close: () => pool.end(),
   };
 }

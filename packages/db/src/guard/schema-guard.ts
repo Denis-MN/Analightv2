@@ -5,8 +5,10 @@
 // isolation suite on top of it.
 //
 // P0-05 adds the audit schema (SEC-C-13, REQ-CMP-01, CTL-70, ADR-013).
+// P0-07 adds the identity schema (architecture/21, security/15 answer 7).
 //
-// Adding a name to GLOBAL_TABLES, DELETE_ALLOWED, AUDIT_EXEMPT or APP_AUDIT_GRANTS
+// Adding a name to GLOBAL_TABLES, DELETE_ALLOWED, AUDIT_EXEMPT, APP_AUDIT_GRANTS or
+// IDENTITY_FUNCTIONS
 // weakens isolation or the audit trail. That change needs a Security handoff
 // (CODEOWNERS and the review gate flag it).
 
@@ -37,6 +39,46 @@ export const AUDIT_HEADS = 'chain_heads';
 export const APP_AUDIT_GRANTS: Readonly<Record<string, readonly string[]>> = {
   [AUDIT_EVENTS]: ['SELECT', 'INSERT'],
 };
+
+export const IDENTITY_SCHEMA = 'identity';
+/** Schemas labflow_owner builds. The guard checks rights and hygiene in all of them. */
+const OWNED_SCHEMAS = `('app', 'audit', 'platform', 'identity')`;
+
+/**
+ * The only identity functions labflow_app may execute, with exact signatures.
+ * labflow_app has no grant on any identity table: these are its only way in.
+ */
+export const IDENTITY_FUNCTIONS: ReadonlySet<string> = new Set([
+  'identity.captcha_spend(text,timestamp with time zone)',
+  'identity.login_lookup(text)',
+  'identity.mark_email_verified(uuid)',
+  'identity.mfa_accept_step(uuid,bigint)',
+  'identity.mfa_begin(uuid,text,text)',
+  'identity.mfa_enable(uuid,bigint,text[])',
+  'identity.mfa_get(uuid)',
+  'identity.record_event(uuid,text,uuid,inet,text)',
+  'identity.recovery_code_use(uuid,text)',
+  'identity.register_user(uuid,text,text,text)',
+  'identity.session_by_token(text)',
+  'identity.session_create(uuid,text,boolean,boolean,interval,text,inet)',
+  'identity.session_failure(uuid,text,integer)',
+  'identity.session_lock(uuid)',
+  'identity.session_mfa_passed(uuid,interval)',
+  'identity.session_revoke(uuid,text)',
+  'identity.session_revoke_own(uuid,uuid)',
+  'identity.session_rotate(uuid,text,text)',
+  'identity.session_touch(uuid)',
+  'identity.session_unlock(uuid)',
+  'identity.sessions_of_user(uuid)',
+  'identity.sessions_revoke_user(uuid,uuid,text)',
+  'identity.throttle_clear(text)',
+  'identity.throttle_hit(text,interval,integer,interval,interval,integer)',
+  'identity.throttle_status(text,interval)',
+  'identity.token_consume(identity.token_purpose,text)',
+  'identity.token_issue(identity.token_purpose,text,uuid,text,interval)',
+  'identity.token_peek(identity.token_purpose,text)',
+  'identity.user_profile(uuid)',
+]);
 
 export const APP_ROLE = 'labflow_app';
 export const OWNER_ROLE = 'labflow_owner';
@@ -229,7 +271,7 @@ async function runChecks(db: Queryable): Promise<Violation[]> {
          FROM pg_constraint k
          JOIN pg_class sc ON sc.oid = k.conrelid JOIN pg_namespace sn ON sn.oid = sc.relnamespace
          JOIN pg_class tc ON tc.oid = k.confrelid JOIN pg_namespace tn ON tn.oid = tc.relnamespace
-        WHERE k.contype = 'f' AND sn.nspname IN ('app', 'audit', 'platform')`,
+        WHERE k.contype = 'f' AND sn.nspname IN ${OWNED_SCHEMAS}`,
     )
   ).rows as {
     name: string;
@@ -292,6 +334,7 @@ async function runChecks(db: Queryable): Promise<Violation[]> {
          has_schema_privilege($1, 'app', 'CREATE')       AS app_create_app,
          has_schema_privilege($1, 'audit', 'CREATE')     AS app_create_audit,
          has_schema_privilege($1, 'platform', 'CREATE')  AS app_create_platform,
+         has_schema_privilege($1, 'identity', 'CREATE')  AS app_create_identity,
          has_schema_privilege($1, 'public', 'CREATE')    AS app_create_public,
          has_database_privilege($1, current_database(), 'CREATE') AS app_create_db,
          has_database_privilege($1, current_database(), 'TEMP')   AS app_temp_db,
@@ -323,7 +366,7 @@ async function runChecks(db: Queryable): Promise<Violation[]> {
               has_table_privilege($1, c.oid, 'TRIGGER')    AS trigger,
               has_table_privilege($1, c.oid, 'DELETE')     AS delete
          FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-        WHERE n.nspname IN ('app', 'audit', 'platform') AND c.relkind IN ('r', 'p')`,
+        WHERE n.nspname IN ${OWNED_SCHEMAS} AND c.relkind IN ('r', 'p')`,
       [APP_ROLE],
     )
   ).rows as {
@@ -350,7 +393,7 @@ async function runChecks(db: Queryable): Promise<Violation[]> {
               coalesce(EXISTS (SELECT 1 FROM unnest(p.proconfig) s WHERE s LIKE 'search_path=%'), false) AS pinned,
               has_function_privilege('public', p.oid, 'EXECUTE') AS public_exec
          FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-        WHERE n.nspname IN ('app', 'audit', 'platform') AND p.prosecdef`,
+        WHERE n.nspname IN ${OWNED_SCHEMAS} AND p.prosecdef`,
     )
   ).rows as { name: string; pinned: boolean; public_exec: boolean }[];
   for (const f of definers) {
@@ -359,7 +402,94 @@ async function runChecks(db: Queryable): Promise<Violation[]> {
   }
 
   await checkAudit(db, add, tables);
+  await checkIdentity(db, add);
   return out;
+}
+
+/** The identity schema: no table rights for the app, a pinned function list (security/15). */
+async function checkIdentity(db: Queryable, add: Add): Promise<void> {
+  const q = (name: string): string => `${IDENTITY_SCHEMA}.${name}`;
+
+  const rights = (
+    await db.query(
+      `SELECT c.relname AS table, r.priv,
+              CASE WHEN r.priv IN ('SELECT', 'INSERT', 'UPDATE')
+                   THEN has_any_column_privilege($1, c.oid, r.priv)
+                   ELSE has_table_privilege($1, c.oid, r.priv) END AS held
+         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        CROSS JOIN unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER']) r(priv)
+        WHERE n.nspname = $2 AND c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f')`,
+      [APP_ROLE, IDENTITY_SCHEMA],
+    )
+  ).rows as { table: string; priv: string; held: boolean }[];
+  for (const r of rights) {
+    if (r.held) add('identity-app-rights', q(r.table), `${APP_ROLE} must not have ${r.priv}`);
+  }
+
+  const functions = (
+    await db.query(
+      `SELECT p.oid::regprocedure::text AS signature, p.prosecdef AS definer,
+              has_function_privilege($1, p.oid, 'EXECUTE') AS app_exec
+         FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = $2`,
+      [APP_ROLE, IDENTITY_SCHEMA],
+    )
+  ).rows as { signature: string; definer: boolean; app_exec: boolean }[];
+  for (const f of functions) {
+    const listed = IDENTITY_FUNCTIONS.has(f.signature);
+    if (f.app_exec && !listed) {
+      add('identity-functions', f.signature, `${APP_ROLE} may execute it but it is not listed`);
+    }
+    if (listed && !f.definer) {
+      add('identity-functions', f.signature, 'listed functions must be SECURITY DEFINER');
+    }
+  }
+  for (const signature of IDENTITY_FUNCTIONS) {
+    const f = functions.find((x) => x.signature === signature);
+    if (!f) add('identity-functions', signature, 'missing (signature changed?)');
+    else if (!f.app_exec) add('identity-functions', signature, `${APP_ROLE} needs EXECUTE`);
+  }
+
+  // Sign-in events: chained on insert, append only, head moves forward only.
+  const triggers = (
+    await db.query(
+      `SELECT c.relname AS table, pn.nspname || '.' || p.proname AS fn,
+              t.tgtype::int AS type, t.tgenabled::text AS enabled
+         FROM pg_trigger t
+         JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+         JOIN pg_proc p ON p.oid = t.tgfoid JOIN pg_namespace pn ON pn.oid = p.pronamespace
+        WHERE n.nspname = $1 AND NOT t.tgisinternal`,
+      [IDENTITY_SCHEMA],
+    )
+  ).rows as { table: string; fn: string; type: number; enabled: string }[];
+  const expected: { table: string; fn: string; type: number; what: string }[] = [
+    {
+      table: 'auth_events',
+      fn: 'identity.tg_chain_auth_event',
+      type: 7,
+      what: 'chain (BEFORE INSERT)',
+    },
+    { table: 'auth_events', fn: 'identity.tg_append_only', type: 27, what: 'append only' },
+    { table: 'auth_events', fn: 'identity.tg_append_only', type: 34, what: 'no truncate' },
+    {
+      table: 'auth_chain_head',
+      fn: 'identity.tg_chain_head_guard',
+      type: 27,
+      what: 'forward only',
+    },
+    { table: 'auth_chain_head', fn: 'identity.tg_chain_head_guard', type: 34, what: 'no truncate' },
+    { table: 'users', fn: 'identity.tg_user_disabled', type: 19, what: 'disable revokes sessions' },
+  ];
+  for (const e of expected) {
+    const ok = triggers.some(
+      (t) =>
+        t.table === e.table &&
+        t.fn === e.fn &&
+        t.type === e.type &&
+        (t.enabled === 'O' || t.enabled === 'A'),
+    );
+    if (!ok) add('identity-triggers', q(e.table), `no ${e.what} trigger`);
+  }
 }
 
 type Add = (check: string, object: string, detail: string) => void;

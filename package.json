@@ -23,9 +23,11 @@
     "stack:wipe": "docker compose --profile all down --volumes",
     "db:seed": "pnpm --filter @labflow/db seed",
     "test:db": "pnpm db:reset --test && vitest run --config vitest.db.config.ts packages/db/test/db apps/api/test/db",
+    "test:gotrue": "docker compose --profile auth up -d --wait gotrue && vitest run --config vitest.gotrue.config.ts",
     "db:migrate": "pnpm --filter @labflow/db migrate",
     "db:reset": "sh scripts/db-reset.sh",
-    "test:isolation": "pnpm db:reset --test && vitest run --config vitest.db.config.ts packages/db/test/isolation"
+    "test:isolation": "pnpm db:reset --test && vitest run --config vitest.db.config.ts packages/db/test/isolation",
+    "auth:admin-token": "node --env-file-if-exists=.env scripts/gotrue-admin-token.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

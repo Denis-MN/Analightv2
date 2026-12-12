@@ -11,7 +11,7 @@ const base: RouteContract = {
   path: '/labs/:labId/things',
   summary: 'Test only',
   access: { kind: 'lab', permission: 'patients.read' },
-  response: z.object({}),
+  response: z.strictObject({}),
 };
 
 const bad = (change: Partial<RouteContract> & Record<string, unknown>) => () =>
@@ -48,6 +48,17 @@ describe('defineRoute', () => {
     ['a loose query schema', { query: z.object({ limit: z.string() }) }, /strict/],
     ['a body on GET', { body: z.strictObject({}) }, /take no body/],
     ['a loose body', { method: 'POST', body: z.object({}) }, /strict/],
+    ['a loose response', { response: z.object({ id: z.string() }) }, /response objects/],
+    [
+      'a loose object nested in a response',
+      { response: z.strictObject({ items: z.array(z.object({ id: z.string() })) }) },
+      /response objects/,
+    ],
+    [
+      'a loose object inside an optional response field',
+      { response: z.strictObject({ next: z.looseObject({ id: z.string() }).optional() }) },
+      /response objects/,
+    ],
     [
       'tenant_id in the body',
       { method: 'POST', body: z.strictObject({ tenant_id: z.string() }) },

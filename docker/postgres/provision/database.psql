@@ -1,8 +1,8 @@
 -- Creates one LabFlow database and its schemas (P0-03, SEC-C-05). Run as the
 -- admin role, connected to the maintenance database. Idempotent.
 --
--- The admin role owns the database. labflow_owner owns the app, audit and
--- platform schemas and has no CREATE on the database, so it can't make new
+-- The admin role owns the database. labflow_owner owns the app, audit,
+-- platform and identity schemas and has no CREATE on the database, so it can't make new
 -- schemas, drop the database or change database-wide settings. labflow_auth
 -- owns the auth schema. The same steps work on managed Postgres in staging,
 -- where there is no superuser.
@@ -24,6 +24,8 @@ REVOKE ALL ON SCHEMA public FROM PUBLIC;
 CREATE SCHEMA IF NOT EXISTS app AUTHORIZATION labflow_owner;
 CREATE SCHEMA IF NOT EXISTS audit AUTHORIZATION labflow_owner;
 CREATE SCHEMA IF NOT EXISTS platform AUTHORIZATION labflow_owner;
+-- People, sessions and sign-in events (P0-07, architecture/21).
+CREATE SCHEMA IF NOT EXISTS identity AUTHORIZATION labflow_owner;
 CREATE SCHEMA IF NOT EXISTS auth AUTHORIZATION labflow_auth;
 REVOKE ALL ON SCHEMA auth FROM PUBLIC;
 

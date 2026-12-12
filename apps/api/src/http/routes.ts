@@ -1,9 +1,12 @@
 // The route runner (P0-06). Every route goes through addRoute(), and the app
 // refuses any route registered another way (app.ts). In order, for each request:
-//   1. Access. Public routes skip this. Others need a session (401). Lab
-//      routes also need an active membership in the lab named in the path
-//      (404 if not, so a lab's existence isn't confirmed), a lab status that
-//      allows the method (404 or 403), and the route's permission (403).
+//   1. Access. Public routes skip this. Others need an active session (401;
+//      SESSION_LOCKED when locked), unless the contract also allows a locked
+//      or MFA-pending one. Lab routes also need an active membership in the
+//      lab named in the path (404 if not, so a lab's existence isn't
+//      confirmed), a lab status that allows the method (404 or 403), the
+//      route's permission (403), and for step-up routes an MFA code from the
+//      last 15 minutes (401 MFA_REQUIRED), all before the handler runs.
 //   2. No tenant or lab field anywhere in the query or body (400, CTL-01).
 //   3. Params, query and body parsed by the contract (404 for a bad id,
 //      400 with field errors otherwise). Unknown fields are refused.
@@ -11,6 +14,8 @@
 //      the lab from the path, the user from the session and the request id.
 //   5. The response parsed by the contract, so unlisted fields never leave.
 // Idempotent routes store the response in the same transaction (REQ-ORD-05).
+// The stored hash covers the method, path template, lab, parsed path params,
+// parsed query and body, so a key reused on another record is refused (SEC-C-25).
 import { createHash } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -37,6 +42,7 @@ import {
 } from '@labflow/db';
 import { AppError } from './errors.js';
 import {
+  isMfaFresh,
   labAccess,
   type Authenticator,
   type Membership,
@@ -148,13 +154,19 @@ export function addRoute<const C extends RouteContract>(
   const params = paramsSchema(contract.path);
   const status = contract.status ?? 200;
 
-  async function authorise(request: FastifyRequest): Promise<{
+  async function authorise(
+    request: FastifyRequest,
+    reply: FastifyReply,
+  ): Promise<{
     session?: Session;
     lab?: LabContext;
   }> {
     if (contract.access.kind === 'public') return {};
-    const session = await deps.authenticator.authenticate(request);
+    const session = await deps.authenticator.authenticate(request, reply);
     if (!session || !UUID.test(session.userId)) throw new AppError('UNAUTHENTICATED');
+    if (session.state !== 'active' && !(contract.allowStates ?? []).includes(session.state)) {
+      throw new AppError(session.state === 'locked' ? 'SESSION_LOCKED' : 'UNAUTHENTICATED');
+    }
     request.labflowUserId = session.userId;
     if (contract.access.kind === 'user') return { session };
 
@@ -171,6 +183,7 @@ export function addRoute<const C extends RouteContract>(
     request.labflowTenantId = labId;
     if (access === 'read_only') throw new AppError('LAB_READ_ONLY');
     if (!membership.permissions.has(contract.access.permission)) throw new AppError('FORBIDDEN');
+    if (contract.stepUp && !isMfaFresh(session)) throw new AppError('MFA_REQUIRED');
     return {
       session,
       lab: { labId, membershipId: membership.membershipId, permissions: membership.permissions },
@@ -191,7 +204,7 @@ export function addRoute<const C extends RouteContract>(
     url: API_PREFIX + contract.path,
     config: { [ROUTE_MARK]: contract },
     handler: async (request, reply) => {
-      const { session, lab } = await authorise(request);
+      const { session, lab } = await authorise(request, reply);
 
       if (hasTenantKey(request.query) || hasTenantKey(request.body)) {
         throw new AppError('TENANT_IN_BODY');
@@ -242,7 +255,14 @@ export function addRoute<const C extends RouteContract>(
           const key = idempotencyKey(request);
           const requestHash = createHash('sha256')
             .update(
-              canonicalJson({ method: contract.method, path: contract.path, lab: lab.labId, body }),
+              canonicalJson({
+                method: contract.method,
+                path: contract.path,
+                lab: lab.labId,
+                params: paramResult.data,
+                query,
+                body,
+              }),
             )
             .digest('hex');
           const attempt = (): Promise<Outcome> =>

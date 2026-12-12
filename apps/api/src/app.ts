@@ -9,11 +9,15 @@ import type { Authenticator, MembershipSource } from './http/guards.js';
 import { loggerOptions } from './http/logging.js';
 import { addRoute, ROUTE_MARK } from './http/routes.js';
 import { installSecurity, requestId } from './http/security.js';
+import type { IdentityDeps } from './routes/auth.js';
 import { registerRoutes } from './routes/index.js';
 
 export interface AppOptions {
   readonly database: Database;
-  readonly authenticator: Authenticator;
+  /** Login service, keys, captcha, email and the session manager (P0-07). */
+  readonly identity: IdentityDeps;
+  /** Who is calling. Default: the session cookie. Unit tests pass a fake. */
+  readonly authenticator?: Authenticator;
   readonly memberships: MembershipSource;
   readonly webOrigins: readonly string[];
   /** pino level, or 'silent'. */
@@ -28,9 +32,9 @@ export const BODY_LIMIT = 1_048_576;
 
 /**
  * A ceiling per client address, high because many staff can share one office
- * IP (SEC-B-08). Per-user limits come with sessions (P0-07). Behind a load
- * balancer this needs trustProxy set to it, or every client shares one
- * address (P0-13 checklist).
+ * IP (SEC-B-08). Signed-in users also have a per-user limit (identity/sessions.ts).
+ * Behind a load balancer this needs trustProxy set to it, or every client
+ * shares one address (staging task, D-76).
  */
 export const RATE_LIMIT_PER_MINUTE = 600;
 
@@ -63,7 +67,14 @@ export function buildApp(options: AppOptions): FastifyInstance {
   // JSON bodies only.
   app.removeContentTypeParser(['text/plain']);
 
-  installSecurity(app, options.webOrigins);
+  const sessions = options.identity.sessions;
+  const authenticator: Authenticator = options.authenticator ?? {
+    authenticate: (request, reply) => sessions.resolve(request, reply),
+  };
+  installSecurity(app, options.webOrigins, async (request, reply) => {
+    const session = await sessions.resolve(request, reply);
+    return session ? sessions.csrfFor(session.sessionId) : null;
+  });
   installErrorHandlers(app);
 
   app.addHook('onResponse', async (request, reply) => {
@@ -90,11 +101,11 @@ export function buildApp(options: AppOptions): FastifyInstance {
     errorResponseBuilder: () => new AppError('RATE_LIMITED'),
   });
   void app.register((scope, _opts, done) => {
-    registerRoutes(scope, {
-      database: options.database,
-      authenticator: options.authenticator,
-      memberships: options.memberships,
-    });
+    registerRoutes(
+      scope,
+      { database: options.database, authenticator, memberships: options.memberships },
+      options.identity,
+    );
     done();
   });
   return app;

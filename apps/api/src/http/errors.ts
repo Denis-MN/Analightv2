@@ -10,11 +10,18 @@ import {
   type Problem,
 } from '@labflow/contracts';
 
+/** Extra parts of a problem: a Retry-After header and the captcha hint (P0-07). */
+export interface ProblemExtra {
+  readonly retryAfter?: number;
+  readonly captchaRequired?: boolean;
+}
+
 export class AppError extends Error {
   override readonly name = 'AppError';
   constructor(
     readonly code: ErrorCode,
     readonly errors?: readonly FieldError[],
+    readonly extra?: ProblemExtra,
   ) {
     super(code);
   }
@@ -24,6 +31,7 @@ export function problem(
   code: ErrorCode,
   requestId: string,
   errors?: readonly FieldError[],
+  extra?: ProblemExtra,
 ): Problem {
   const e = ERRORS[code];
   return {
@@ -34,6 +42,7 @@ export function problem(
     detail: e.detail,
     requestId,
     ...(errors && errors.length > 0 ? { errors: [...errors] } : {}),
+    ...(extra?.captchaRequired ? { captchaRequired: true } : {}),
   };
 }
 
@@ -42,11 +51,15 @@ export function sendProblem(
   reply: FastifyReply,
   code: ErrorCode,
   errors?: readonly FieldError[],
+  extra?: ProblemExtra,
 ): FastifyReply {
+  if (extra?.retryAfter && extra.retryAfter > 0) {
+    reply.header('retry-after', String(Math.ceil(extra.retryAfter)));
+  }
   return reply
     .code(ERRORS[code].status)
     .type(PROBLEM_CONTENT_TYPE)
-    .send(problem(code, request.id, errors));
+    .send(problem(code, request.id, errors, extra));
 }
 
 /** Maps errors Fastify raises itself (body parsing and limits) to our codes. */
@@ -67,7 +80,9 @@ function frameworkCode(error: FastifyError): ErrorCode | undefined {
 
 export function installErrorHandlers(app: FastifyInstance): void {
   app.setErrorHandler((error: FastifyError, request, reply) => {
-    if (error instanceof AppError) return sendProblem(request, reply, error.code, error.errors);
+    if (error instanceof AppError) {
+      return sendProblem(request, reply, error.code, error.errors, error.extra);
+    }
     const code = frameworkCode(error);
     if (code) return sendProblem(request, reply, code);
     request.log.error({ err: error }, 'request.failed');

@@ -2,22 +2,38 @@
 //
 // The API asks two questions on every route that isn't public:
 //   * Authenticator: which user sent this request? P0-07 answers it from the
-//     session cookie. Until then nobody is signed in, so every non-public
-//     route returns 401.
+//     session cookie (identity/sessions.ts).
 //   * MembershipSource: is this user an active member of this lab, and what
 //     may they do there? P0-08 answers it from memberships, through
 //     withTenant(). Until then nobody is a member of any lab.
 // The route runner (routes.ts) applies the answers. Handlers never see a lab
 // the user isn't an active member of.
-import type { FastifyRequest } from 'fastify';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { Permission, TenantStatus } from '@labflow/contracts';
 
 export interface Session {
   readonly userId: string;
+  readonly sessionId: string;
+  readonly state: 'mfa_pending' | 'active' | 'locked';
+  /** When the last MFA code was accepted in this session. Step-up needs it within 15 minutes. */
+  readonly mfaVerifiedAt: Date | null;
+  readonly sharedComputer: boolean;
+  readonly expiresAt: Date;
+  /** The database clock when the session was read, so all comparisons use one clock. */
+  readonly now: Date;
 }
 
 export interface Authenticator {
-  authenticate(request: FastifyRequest): Promise<Session | null>;
+  /** The reply lets the session manager rotate or clear the cookie. */
+  authenticate(request: FastifyRequest, reply: FastifyReply): Promise<Session | null>;
+}
+
+/** Step-up needs an MFA code accepted within this many seconds (REQ-ACC-16, SEC-B-07). */
+export const STEP_UP_SECONDS = 15 * 60;
+
+export function isMfaFresh(session: Session): boolean {
+  if (!session.mfaVerifiedAt) return false;
+  return session.now.getTime() - session.mfaVerifiedAt.getTime() <= STEP_UP_SECONDS * 1000;
 }
 
 export interface Membership {
@@ -37,9 +53,6 @@ export interface MembershipSource {
   /** The user's active membership in the lab, or null. */
   find(query: MembershipQuery): Promise<Membership | null>;
 }
-
-/** Until P0-07: nobody is signed in. */
-export const noSessions: Authenticator = { authenticate: () => Promise.resolve(null) };
 
 /** Until P0-08: nobody is a member of any lab. */
 export const noMemberships: MembershipSource = { find: () => Promise.resolve(null) };
