@@ -1,0 +1,241 @@
+// The route tree and its guards (architecture/07 section 3, REQ-TEN-02).
+// Guards decide what to show. The API decides what is allowed.
+import type { QueryClient } from '@tanstack/react-query';
+import {
+  createRootRouteWithContext,
+  createRoute,
+  createRouter,
+  Link,
+  Outlet,
+  redirect,
+  useRouter,
+  type ErrorComponentProps,
+  type RouterHistory,
+} from '@tanstack/react-router';
+import { LabPickerPage } from '../features/lab-select/lab-picker-page.js';
+import { DashboardPage } from '../features/dashboard/dashboard-page.js';
+import { MfaSetupPage } from '../features/auth/mfa-setup-page.js';
+import { SignInPage } from '../features/auth/sign-in-page.js';
+import { labContextQuery, LabProvider, useLab } from '../features/workspace/lab.js';
+import { Shell } from '../features/workspace/shell.js';
+import { isApiError } from '../shared/lib/api.js';
+import { rememberLab } from '../shared/lib/last-lab.js';
+import { safeReturnTo } from '../shared/lib/return-to.js';
+import { locked, meQuery, myLabsQuery } from '../shared/lib/session.js';
+import { Button } from '../shared/ui/button.js';
+import { CardPage } from '../shared/ui/surface.js';
+import { Root } from './root.js';
+
+interface RouterContext {
+  readonly client: QueryClient;
+}
+
+interface ReturnSearch {
+  returnTo?: string;
+}
+
+const withReturnTo = (search: Record<string, unknown>): ReturnSearch => {
+  const returnTo = safeReturnTo(search['returnTo']);
+  return returnTo === undefined ? {} : { returnTo };
+};
+
+function NotFound() {
+  return (
+    <CardPage>
+      <h1 className="text-h2">We can't find that page</h1>
+      <p className="text-muted">
+        The address may be wrong, or you may not have access to that lab.
+      </p>
+      <Link to="/labs" className="font-medium text-primary hover:underline">
+        Go to my labs
+      </Link>
+    </CardPage>
+  );
+}
+
+function Failed({ error }: ErrorComponentProps) {
+  const router = useRouter();
+  // The lock screen or the sign in page is already taking over.
+  if (isApiError(error, 'SESSION_LOCKED', 'UNAUTHENTICATED', 'LAB_SESSION_ENDED')) return null;
+  return (
+    <CardPage>
+      <h1 className="text-h2">This page didn't load</h1>
+      <p className="text-muted">
+        {isApiError(error) ? error.message : 'Something went wrong. Try again.'}
+      </p>
+      <Button onClick={() => void router.invalidate()}>Try again</Button>
+    </CardPage>
+  );
+}
+
+const rootRoute = createRootRouteWithContext<RouterContext>()({
+  component: Root,
+  notFoundComponent: NotFound,
+});
+
+const homeRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/',
+  beforeLoad: () => {
+    redirect({ throw: true, to: '/labs', replace: true });
+  },
+});
+
+const loginRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/login',
+  validateSearch: withReturnTo,
+  beforeLoad: async ({ context, search }) => {
+    const me = await context.client.query(meQuery);
+    if (me && me.session.state !== 'mfa_pending') {
+      redirect({ throw: true, to: search.returnTo ?? '/labs', replace: true });
+    }
+    return { waitingForCode: me !== null };
+  },
+  component: function Login() {
+    const { waitingForCode } = loginRoute.useRouteContext();
+    const { returnTo } = loginRoute.useSearch();
+    return <SignInPage waitingForCode={waitingForCode} returnTo={returnTo} />;
+  },
+});
+
+/** Everything below needs a signed-in person. */
+const signedInRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  id: 'signed-in',
+  beforeLoad: async ({ context, location }) => {
+    const me = await context.client.query(meQuery);
+    if (!me || me.session.state === 'mfa_pending') {
+      const returnTo = safeReturnTo(location.pathname);
+      redirect({ throw: true, to: '/login', search: returnTo ? { returnTo } : {}, replace: true });
+      throw new Error('unreachable: redirect() throws');
+    }
+    // After a reload of a locked screen.
+    if (me.session.state === 'locked') locked.set(true);
+    return { me };
+  },
+  component: Outlet,
+});
+
+const labsRoute = createRoute({
+  getParentRoute: () => signedInRoute,
+  path: '/labs',
+  loader: async ({ context }) => {
+    const labs = await context.client.query(myLabsQuery);
+    const only = labs.length === 1 ? labs[0] : undefined;
+    if (only) {
+      redirect({
+        throw: true,
+        to: '/l/$labSlug/dashboard',
+        params: { labSlug: only.slug },
+        replace: true,
+      });
+    }
+    return { labs };
+  },
+  component: function Labs() {
+    const { labs } = labsRoute.useLoaderData();
+    const { me } = labsRoute.useRouteContext();
+    return <LabPickerPage labs={labs} email={me.user.email} />;
+  },
+});
+
+const mfaRoute = createRoute({
+  getParentRoute: () => signedInRoute,
+  path: '/account/security/mfa',
+  validateSearch: withReturnTo,
+  component: function Mfa() {
+    const { returnTo } = mfaRoute.useSearch();
+    return <MfaSetupPage returnTo={returnTo} />;
+  },
+});
+
+const labRoute = createRoute({
+  getParentRoute: () => signedInRoute,
+  path: '/l/$labSlug',
+  loader: async ({ context, params, location }) => {
+    const labs = await context.client.query(myLabsQuery);
+    const found = labs.find((l) => l.slug === params.labSlug);
+    if (!found) return { labs, active: null };
+    try {
+      const active = await context.client.query(labContextQuery(found.id));
+      rememberLab(found.id, context.me.session.sharedComputer);
+      // Nothing from another lab stays in memory (REQ-ACC-05).
+      context.client.removeQueries({
+        predicate: (q) => q.queryKey[0] === 'lab' && q.queryKey[1] !== found.id,
+      });
+      return { labs, active };
+    } catch (error) {
+      if (isApiError(error, 'MFA_ENROLMENT_REQUIRED')) {
+        const returnTo = safeReturnTo(location.pathname);
+        redirect({
+          throw: true,
+          to: '/account/security/mfa',
+          search: returnTo ? { returnTo } : {},
+          replace: true,
+        });
+      }
+      if (isApiError(error, 'LAB_NOT_FOUND')) return { labs, active: null };
+      throw error;
+    }
+  },
+  component: function Lab() {
+    const { labs, active } = labRoute.useLoaderData();
+    const { me } = labRoute.useRouteContext();
+    if (!active) return <NotFound />;
+    // The key throws away every open menu, dialog and form of the last lab.
+    return (
+      <LabProvider value={active} key={active.lab.id}>
+        <Shell labs={labs} user={me.user}>
+          <Outlet />
+        </Shell>
+      </LabProvider>
+    );
+  },
+});
+
+const labHomeRoute = createRoute({
+  getParentRoute: () => labRoute,
+  path: '/',
+  beforeLoad: ({ params }) => {
+    redirect({ throw: true, to: '/l/$labSlug/dashboard', params, replace: true });
+  },
+});
+
+const dashboardRoute = createRoute({
+  getParentRoute: () => labRoute,
+  path: '/dashboard',
+  component: function Dashboard() {
+    return <DashboardPage labName={useLab().lab.name} />;
+  },
+});
+
+const routeTree = rootRoute.addChildren([
+  homeRoute,
+  loginRoute,
+  signedInRoute.addChildren([
+    labsRoute,
+    mfaRoute,
+    labRoute.addChildren([labHomeRoute, dashboardRoute]),
+  ]),
+]);
+
+export function makeRouter(client: QueryClient, history?: RouterHistory) {
+  return createRouter({
+    routeTree,
+    context: { client },
+    defaultErrorComponent: Failed,
+    defaultNotFoundComponent: NotFound,
+    // TanStack Query is the cache. The router always asks it.
+    defaultPreload: false,
+    defaultStaleTime: 0,
+    defaultGcTime: 0,
+    ...(history ? { history } : {}),
+  });
+}
+
+declare module '@tanstack/react-router' {
+  interface Register {
+    router: ReturnType<typeof makeRouter>;
+  }
+}

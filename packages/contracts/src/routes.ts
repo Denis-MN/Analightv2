@@ -68,6 +68,12 @@ export type BodyOf<C extends RouteContract> = C['body'] extends z.ZodObject
   ? z.output<C['body']>
   : undefined;
 export type ResponseOf<C extends RouteContract> = z.input<C['response']>;
+/** What a client sends: fields with a default may be left out. */
+export type SentBodyOf<C extends RouteContract> = C['body'] extends z.ZodObject
+  ? z.input<C['body']>
+  : undefined;
+/** What a client holds after parsing the answer. */
+export type AnswerOf<C extends RouteContract> = z.output<C['response']>;
 
 export class ContractError extends Error {
   override readonly name = 'ContractError';

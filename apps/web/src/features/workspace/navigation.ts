@@ -1,0 +1,49 @@
+// The sidebar (S-01, design/02 section 3, REQ-ACC-04). An item shows when its
+// feature exists and the person holds its permission in the active lab.
+// Never by role name. Hiding is not security: the API checks every request.
+import type { Permission } from '@labflow/contracts';
+import { LayoutDashboard, Settings, Users, type LucideIcon } from 'lucide-react';
+
+export interface NavItem {
+  readonly key: string;
+  readonly label: string;
+  readonly group: 'Front desk' | 'Laboratory' | 'Finance' | 'Setup' | null;
+  readonly icon: LucideIcon;
+  readonly permission: Permission;
+  /** Turned on in the PR that ships the feature. */
+  readonly shipped: boolean;
+}
+
+export const NAV_ITEMS: readonly NavItem[] = [
+  {
+    key: 'dashboard',
+    label: 'Dashboard',
+    group: null,
+    icon: LayoutDashboard,
+    permission: 'profile.self',
+    shipped: true,
+  },
+  {
+    key: 'staff',
+    label: 'Staff',
+    group: 'Setup',
+    icon: Users,
+    permission: 'members.read',
+    shipped: false,
+  },
+  {
+    key: 'settings',
+    label: 'Lab settings',
+    group: 'Setup',
+    icon: Settings,
+    permission: 'settings.read',
+    shipped: false,
+  },
+];
+
+export function visibleItems(
+  permissions: readonly Permission[],
+  items: readonly NavItem[] = NAV_ITEMS,
+): NavItem[] {
+  return items.filter((item) => item.shipped && permissions.includes(item.permission));
+}

@@ -35,6 +35,7 @@ export {
 export {
   assertLocalMarker,
   assertSeedAllowed,
+  markerFromConfig,
   SeedRefusedError,
   type SeedTarget,
 } from './seed/guard.js';
