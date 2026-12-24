@@ -10,9 +10,14 @@ export interface PoolOptions {
 }
 
 export function createPool(options: PoolOptions): pg.Pool {
-  return new pg.Pool({
+  const pool = new pg.Pool({
     connectionString: options.connectionString,
     max: options.max ?? 10,
     application_name: options.applicationName ?? 'labflow',
   });
+  // An idle connection that drops (a database restart) emits this, and with no
+  // listener it would end the process. The pool has already removed the
+  // connection, and the next query opens a new one or fails by itself.
+  pool.on('error', () => undefined);
+  return pool;
 }

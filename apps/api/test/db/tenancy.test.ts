@@ -184,6 +184,8 @@ describe('who may open a lab (REQ-ACC-01, ACC-11, doc 05)', () => {
     });
     expect(noMfa.statusCode).toBe(403);
     expect(code(noMfa)).toBe('MFA_ENROLMENT_REQUIRED');
+    // SEC-C-39: other roles see this text too, so it names none.
+    expect(noMfa.json<{ detail: string }>().detail).not.toMatch(/admin|auditor/i);
     const pendingOk = await call('GET', `/labs/${pending}/context`, undefined, {
       as: admin,
       mfa: 'none',
@@ -917,6 +919,53 @@ describe('invitations (REQ-ACC-06, D-38, SEC-B-32, SEC-B-35)', () => {
     expect(second.headers[HEADERS.replayed]).toBe('true');
     expect(second.json()).toEqual(first.json());
     expect(identity.email.sent.filter((m) => m.to === 'retry@example.test')).toHaveLength(1);
+  });
+
+  it('leaves one sealed outbox row per invitation, readable by nobody (P0-10a)', async () => {
+    const { lab, admin } = await labWithAdmin();
+    const email = `sealed-${randomUUID().slice(0, 8)}@example.test`;
+    const { id, token } = await invite(lab, admin, email);
+    const rows = await asOwner(
+      lab,
+      sql`SELECT o.topic, o.sealed, o.expires_at = i.expires_at AS same_expiry
+            FROM app.outbox o JOIN app.invitations i ON i.id = o.ref_id WHERE i.id = ${id}`,
+    );
+    expect(rows).toEqual([
+      { topic: 'email.invitation', sealed: expect.any(String) as string, same_expiry: true },
+    ]);
+    const sealed = String(rows[0]?.['sealed']);
+    for (const text of [sealed, Buffer.from(sealed, 'base64url').toString('latin1')]) {
+      expect(text).not.toContain(email);
+      expect(text).not.toContain(token);
+    }
+  });
+
+  it('leaves no outbox row when the request fails after writing it (P0-10a)', async () => {
+    const { lab, admin } = await labWithAdmin();
+    // The first invitation is written, then the second fails the whole request.
+    const real = identity.email.invitation.bind(identity.email);
+    let calls = 0;
+    identity.email.invitation = async (...args) => {
+      await real(...args);
+      if (++calls === 2) throw new Error('synthetic failure');
+    };
+    const r = await call(
+      'POST',
+      `/labs/${lab}/invitations`,
+      {
+        invitations: [
+          { email: 'first@example.test', roles: ['auditor'] },
+          { email: 'second@example.test', roles: ['auditor'] },
+        ],
+      },
+      { as: admin, key: key() },
+    );
+    expect(r.statusCode).toBe(500);
+    expect(calls).toBe(2);
+    expect(await asOwner(lab, sql`SELECT 1 FROM app.outbox`)).toEqual([]);
+    expect(await asOwner(lab, sql`SELECT 1 FROM jobs.pending WHERE tenant_id = ${lab}`)).toEqual(
+      [],
+    );
   });
 
   it('refuses an unknown or malformed token', async () => {

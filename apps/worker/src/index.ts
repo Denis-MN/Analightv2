@@ -1,3 +1,2 @@
-// pg-boss background jobs. Same image as api, different entry. Built in P0-10
-// Placeholder from P0-01 (repo bootstrap). Real code arrives in its Phase 0 task.
-export {};
+// Background jobs (P0-10a). The process starts in main.ts.
+export { startWorker, type RunningWorker, type WorkerOptions } from './worker.js';

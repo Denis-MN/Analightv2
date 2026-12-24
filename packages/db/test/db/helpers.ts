@@ -2,7 +2,9 @@
 // only, because they create and drop tables. `pnpm test:db` resets it first.
 import pg from 'pg';
 
-function testUrl(key: 'DATABASE_TEST_OWNER_URL' | 'DATABASE_TEST_URL'): string {
+function testUrl(
+  key: 'DATABASE_TEST_OWNER_URL' | 'DATABASE_TEST_URL' | 'JOBS_DATABASE_TEST_URL',
+): string {
   const value = process.env[key];
   if (!value) throw new Error(`${key} is not set. Copy .env.example to .env`);
   const url = new URL(value);
@@ -14,6 +16,7 @@ function testUrl(key: 'DATABASE_TEST_OWNER_URL' | 'DATABASE_TEST_URL'): string {
 
 export const ownerUrl = (): string => testUrl('DATABASE_TEST_OWNER_URL');
 export const appUrl = (): string => testUrl('DATABASE_TEST_URL');
+export const jobsUrl = (): string => testUrl('JOBS_DATABASE_TEST_URL');
 
 export async function connect(url: string): Promise<pg.Client> {
   const client = new pg.Client({ connectionString: url, application_name: 'labflow-test' });

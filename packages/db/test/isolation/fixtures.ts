@@ -75,4 +75,11 @@ export const FIXTURES: Readonly<Record<string, FixtureEntry>> = {
     size_bytes: 1,
     sha256: '0'.repeat(64),
   }),
+  // P0-10a. Work a lab's change asks for. sealed is opaque to the database.
+  'app.outbox': () => ({
+    topic: 'email.invitation',
+    ref_id: randomUUID(),
+    sealed: 'synthetic',
+    expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+  }),
 };

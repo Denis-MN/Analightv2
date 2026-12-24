@@ -18,7 +18,7 @@ import { HEADERS, SESSION_COOKIE } from '@labflow/contracts';
 import type { Database, IdentityStore } from '@labflow/db';
 import type { Session } from '../http/guards.js';
 import { readCookie } from '../http/cookies.js';
-import type { EmailSender } from './email.js';
+import type { EmailQueue } from './email.js';
 import { newToken, tokenDigest, type IdentityKeys } from './secrets.js';
 
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
@@ -43,7 +43,7 @@ declare module 'fastify' {
 export interface SessionManagerOptions {
   readonly database: Database;
   readonly keys: IdentityKeys;
-  readonly email: EmailSender;
+  readonly email: EmailQueue;
   /** Until lab settings arrive (P0-08), every route uses this idle timeout. */
   readonly idleSeconds?: number;
   readonly userRequestsPerMinute?: number;
@@ -92,9 +92,7 @@ function userLimiter(perMinute: number): (userId: string) => boolean {
 }
 
 type Lookup =
-  | { kind: 'none' }
-  | { kind: 'reuse'; email: string | null }
-  | { kind: 'ok'; session: Session; newToken: string | null };
+  { kind: 'none' } | { kind: 'reuse' } | { kind: 'ok'; session: Session; newToken: string | null };
 
 export function sessionManager(options: SessionManagerOptions): SessionManager {
   const idleSeconds = options.idleSeconds ?? DEFAULT_IDLE_SECONDS;
@@ -193,7 +191,10 @@ export function sessionManager(options: SessionManagerOptions): SessionManager {
                 userAgent: userAgentOf(request),
               });
               const profile = await store.userProfile(s.userId);
-              return { kind: 'reuse', email: profile?.email ?? null };
+              if (profile) {
+                await options.email.identity(store, { kind: 'session_reuse', to: profile.email });
+              }
+              return { kind: 'reuse' };
             }
             return { kind: 'ok', session: { ...base, state: s.state }, newToken: null };
           }
@@ -226,7 +227,6 @@ export function sessionManager(options: SessionManagerOptions): SessionManager {
       }
       if (found.kind === 'reuse') {
         clearCookie(reply);
-        if (found.email) await options.email.send({ kind: 'session_reuse', to: found.email });
         return null;
       }
       if (!allow(found.session.userId))

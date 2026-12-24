@@ -48,6 +48,7 @@ const RULES: Readonly<Record<string, Rule>> = {
   userId: uuid,
   membershipId: uuid,
   jobId: uuid,
+  topic: matches(EVENT),
   route: matches(ROUTE),
   method: (v) => (METHODS.has(v as string) ? v : undefined),
   statusCode: integer,

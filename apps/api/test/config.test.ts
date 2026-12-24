@@ -69,3 +69,26 @@ describe('loadConfig', () => {
     );
   });
 });
+
+describe('the database login (P0-10a, security/21 Q3, SEC-C-22)', () => {
+  const as = (user: string) => ({
+    ...DB,
+    DATABASE_URL: `postgres://${user}:x@localhost:5432/labflow`,
+  });
+
+  it.each([
+    'labflow_jobs',
+    'labflow_owner',
+    'labflow_auth',
+    'labflow_jobs.staging',
+    'labflow%5Fjobs',
+  ])('refuses to start as %s, and does not repeat the value', (user) => {
+    expect(() => loadConfig(as(user))).toThrow(
+      new Error('API settings missing or invalid: DATABASE_URL'),
+    );
+  });
+
+  it('accepts labflow_app behind a pooler', () => {
+    expect(() => loadConfig(as('labflow_app.staging'))).not.toThrow();
+  });
+});

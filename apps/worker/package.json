@@ -2,7 +2,7 @@
   "name": "@labflow/worker",
   "version": "0.0.0",
   "private": true,
-  "description": "pg-boss background jobs. Same image as api, different entry. Built in P0-10",
+  "description": "Background jobs (P0-10a). Same image as the API, different entry",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -14,6 +14,17 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "dev": "node --conditions=source --env-file-if-exists=../../.env --import tsx src/main.ts",
+    "start": "node dist/main.js"
+  },
+  "dependencies": {
+    "@labflow/contracts": "workspace:*",
+    "@labflow/db": "workspace:*",
+    "pg-boss": "12.43.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "drizzle-orm": "0.45.4"
   }
 }

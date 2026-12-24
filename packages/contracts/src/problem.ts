@@ -98,7 +98,7 @@ export const ERRORS = {
   MFA_ENROLMENT_REQUIRED: {
     status: 403,
     title: 'Forbidden',
-    detail: 'Turn on two-step sign in to keep using this lab as a Lab Admin.',
+    detail: 'Turn on two-step sign in to keep using this lab. Your role needs it.',
   },
   ROLE_NOT_GRANTABLE: {
     status: 403,

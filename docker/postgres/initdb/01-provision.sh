@@ -11,6 +11,7 @@ psql --username postgres --dbname postgres --no-psqlrc \
   -v owner_pw="$LABFLOW_OWNER_PASSWORD" \
   -v app_pw="$LABFLOW_APP_PASSWORD" \
   -v auth_pw="$LABFLOW_AUTH_PASSWORD" \
+  -v jobs_pw="$LABFLOW_JOBS_PASSWORD" \
   -f "$dir/roles.psql"
 
 for db in labflow labflow_test; do

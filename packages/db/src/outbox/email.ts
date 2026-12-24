@@ -1,0 +1,91 @@
+// The emails LabFlow sends, and how their details are sealed in an outbox row
+// (P0-10a, architecture/23 section 4, security/21 Q4, REQ-CMP-04).
+//
+// No patient data in any email (D-34). Links hold one-time tokens after "#", so
+// a token never reaches a server log. The database must not keep them readable:
+// the API seals each email with AES-256-GCM before it writes the row. The row id
+// and topic are bound in, so a sealed value moved to another row won't open.
+import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto';
+
+export type IdentityEmail =
+  | { kind: 'verify_email'; to: string; link: string }
+  | { kind: 'account_exists'; to: string; signInLink: string; resetLink: string }
+  | { kind: 'reset_password'; to: string; link: string }
+  | { kind: 'password_changed'; to: string }
+  | { kind: 'failed_sign_ins'; to: string }
+  | { kind: 'session_reuse'; to: string };
+
+/** P0-08. Lab name and inviter name only. */
+export interface InvitationEmail {
+  kind: 'invitation';
+  to: string;
+  link: string;
+  labName: string;
+  inviterName: string;
+}
+
+export type Email = IdentityEmail | InvitationEmail;
+
+export const INVITATION_TOPIC = 'email.invitation';
+export const IDENTITY_TOPIC = 'email.identity';
+
+const MIN_SECRET = 32;
+const IV_BYTES = 12;
+const TAG_BYTES = 16;
+
+/** Its own key: nothing else derived from AUTH_SECRET uses this salt or purpose. */
+function outboxKey(authSecret: string): Buffer {
+  if (authSecret.length < MIN_SECRET) throw new Error('AUTH_SECRET is too short');
+  return Buffer.from(hkdfSync('sha256', authSecret, 'labflow-outbox-v1', 'email', 32));
+}
+
+const boundTo = (rowId: string, topic: string): Buffer =>
+  Buffer.from(`${rowId.toLowerCase()}|${topic}`, 'utf8');
+
+export interface EmailSealer {
+  seal(rowId: string, topic: string, email: Email): string;
+}
+
+/** API side. */
+export function createEmailSealer(authSecret: string): EmailSealer {
+  const key = outboxKey(authSecret);
+  return {
+    seal(rowId, topic, email) {
+      const iv = randomBytes(IV_BYTES);
+      const cipher = createCipheriv('aes-256-gcm', key, iv);
+      cipher.setAAD(boundTo(rowId, topic));
+      const body = Buffer.concat([cipher.update(JSON.stringify(email), 'utf8'), cipher.final()]);
+      return Buffer.concat([iv, cipher.getAuthTag(), body]).toString('base64url');
+    },
+  };
+}
+
+export interface EmailOpener {
+  /** null when the value was changed, moved to another row, or sealed with another key. */
+  open(rowId: string, topic: string, sealed: string): Email | null;
+}
+
+/** Worker side (@labflow/db/worker). */
+export function createEmailOpener(authSecret: string): EmailOpener {
+  const key = outboxKey(authSecret);
+  return {
+    open(rowId, topic, sealed) {
+      try {
+        const blob = Buffer.from(sealed, 'base64url');
+        const decipher = createDecipheriv('aes-256-gcm', key, blob.subarray(0, IV_BYTES), {
+          authTagLength: TAG_BYTES,
+        });
+        decipher.setAAD(boundTo(rowId, topic));
+        decipher.setAuthTag(blob.subarray(IV_BYTES, IV_BYTES + TAG_BYTES));
+        const text = Buffer.concat([
+          decipher.update(blob.subarray(IV_BYTES + TAG_BYTES)),
+          decipher.final(),
+        ]).toString('utf8');
+        // Only our own API can make a value that passes the tag check.
+        return JSON.parse(text) as Email;
+      } catch {
+        return null;
+      }
+    },
+  };
+}

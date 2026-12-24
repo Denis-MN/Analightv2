@@ -7,8 +7,10 @@
 // P0-05 adds the audit schema (SEC-C-13, REQ-CMP-01, CTL-70, ADR-013).
 // P0-07 adds the identity schema (architecture/21, security/15 answer 7).
 //
-// Adding a name to GLOBAL_TABLES, DELETE_ALLOWED, AUDIT_EXEMPT, APP_AUDIT_GRANTS or
-// IDENTITY_FUNCTIONS
+// P0-10a adds the jobs and pgboss schemas (architecture/23, security/21 Q3).
+//
+// Adding a name to GLOBAL_TABLES, DELETE_ALLOWED, AUDIT_EXEMPT, APP_AUDIT_GRANTS,
+// IDENTITY_FUNCTIONS, JOBS_FUNCTIONS or PGBOSS_GRANTS
 // weakens isolation or the audit trail. That change needs a Security handoff
 // (CODEOWNERS and the review gate flag it).
 
@@ -30,8 +32,16 @@ export const GLOBAL_TABLES: ReadonlySet<string> = new Set<string>();
 /** Tables where labflow_app may DELETE. Soft lifecycle is the default (doc 03 section 1). */
 export const DELETE_ALLOWED: ReadonlySet<string> = new Set<string>();
 
-/** Tenant tables in app whose changes are not recorded in the audit log. */
-export const AUDIT_EXEMPT: ReadonlySet<string> = new Set<string>();
+/**
+ * Tenant tables in app whose changes are not recorded in the audit log, because
+ * the log can't be erased and these hold copies that must be (SEC-C-40).
+ */
+export const AUDIT_EXEMPT: ReadonlySet<string> = new Set<string>([
+  // Stored responses, purged after 24 hours. Approved in security/14.
+  'idempotency_keys',
+  // Sealed email details, erased once sent. Approved in security/21 Q5.
+  'outbox',
+]);
 export const AUDIT_SCHEMA = 'audit';
 export const AUDIT_EVENTS = 'audit_events';
 export const AUDIT_HEADS = 'chain_heads';
@@ -42,7 +52,7 @@ export const APP_AUDIT_GRANTS: Readonly<Record<string, readonly string[]>> = {
 
 export const IDENTITY_SCHEMA = 'identity';
 /** Schemas labflow_owner builds. The guard checks rights and hygiene in all of them. */
-const OWNED_SCHEMAS = `('app', 'audit', 'platform', 'identity')`;
+const OWNED_SCHEMAS = `('app', 'audit', 'platform', 'identity', 'jobs')`;
 
 /**
  * The only identity functions labflow_app may execute, with exact signatures.
@@ -50,6 +60,8 @@ const OWNED_SCHEMAS = `('app', 'audit', 'platform', 'identity')`;
  */
 export const IDENTITY_FUNCTIONS: ReadonlySet<string> = new Set([
   'identity.captcha_spend(text,timestamp with time zone)',
+  // P0-10a: adds a sealed email to the outbox. There is no way to read one back.
+  'identity.email_enqueue(uuid,text,interval)',
   // P0-08: tenancy core. Lab-scoped ones act only on the lab withTenant() set.
   'identity.invitation_issue(text,text,uuid,jsonb,interval)',
   'identity.invitation_peek(text)',
@@ -88,6 +100,57 @@ export const IDENTITY_FUNCTIONS: ReadonlySet<string> = new Set([
 
 export const APP_ROLE = 'labflow_app';
 export const OWNER_ROLE = 'labflow_owner';
+/** The worker's queue login. Never the API's. */
+export const JOBS_ROLE = 'labflow_jobs';
+
+export const JOBS_SCHEMA = 'jobs';
+export const PGBOSS_SCHEMA = 'pgboss';
+/** Everything labflow_jobs may execute, in any of our schemas or pg-boss's. */
+export const JOBS_FUNCTIONS: ReadonlySet<string> = new Set([
+  'jobs.identity_email_finish(uuid,text)',
+  'jobs.identity_email_lock(uuid)',
+  'jobs.take_pending()',
+  'pgboss.job_now()',
+]);
+/**
+ * Every right labflow_jobs holds on a pg-boss table, and there are no others.
+ * "RIGHT(column)" is a column right. Nothing on bam: its commands run with the
+ * migrating role's rights. Nothing on queue settings or table_name.
+ */
+export const PGBOSS_GRANTS: Readonly<Record<string, readonly string[]>> = {
+  instance: ['DELETE', 'SELECT', 'UPDATE(heartbeat_on)'],
+  job: ['INSERT'],
+  job_common: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
+  job_dependency: ['DELETE', 'SELECT'],
+  queue: [
+    'SELECT',
+    ...[
+      'active_count',
+      'blocked_count',
+      'completed_delta',
+      'created_delta',
+      'deferred_count',
+      'delta_on',
+      'delta_seconds',
+      'failed_count',
+      'failed_delta',
+      'maintain_on',
+      'monitor_claim_on',
+      'monitor_on',
+      'queued_count',
+      'ready_count',
+      'ready_history',
+      'ready_oldest_seconds',
+      'retained_count',
+      'retained_on',
+      'run_bins',
+      'singletons_active',
+      'total_count',
+      'wait_bins',
+    ].map((column) => `UPDATE(${column})`),
+  ],
+  version: ['SELECT', 'UPDATE(flow_on)', 'UPDATE(monitor_backoff_on)'],
+};
 
 /** The exact policy expression Postgres stores for the RLS template. */
 export function canonicalTenantExpr(column: string): string {
@@ -325,8 +388,8 @@ async function runChecks(db: Queryable): Promise<Violation[]> {
       `SELECT m.rolname AS member, p.rolname AS parent
          FROM pg_auth_members am
          JOIN pg_roles m ON m.oid = am.member JOIN pg_roles p ON p.oid = am.roleid
-        WHERE m.rolname IN ($1, $2)`,
-      [APP_ROLE, OWNER_ROLE],
+        WHERE m.rolname IN ($1, $2, $3)`,
+      [APP_ROLE, OWNER_ROLE, JOBS_ROLE],
     )
   ).rows as { member: string; parent: string }[];
   for (const m of memberships) add('role-membership', m.member, `is a member of ${m.parent}`);
@@ -409,7 +472,153 @@ async function runChecks(db: Queryable): Promise<Violation[]> {
 
   await checkAudit(db, add, tables);
   await checkIdentity(db, add);
+  await checkJobs(db, add);
   return out;
+}
+
+/**
+ * The queue (security/21 Q3): the app role can't reach it, and the queue role
+ * can reach nothing else. Rights are read from the grants themselves, so a
+ * grant to PUBLIC or to any other role shows up too.
+ */
+async function checkJobs(db: Queryable, add: Add): Promise<void> {
+  const schemas = (
+    await db.query(
+      `SELECT n.nspname AS schema, r.rolname AS role, p.priv
+         FROM pg_namespace n
+        CROSS JOIN unnest(ARRAY['USAGE', 'CREATE']) p(priv)
+         JOIN pg_roles r ON r.rolname IN ($1, $2)
+        WHERE n.nspname IN ('app', 'audit', 'platform', 'identity', 'auth', 'public', $3, $4)
+          AND has_schema_privilege(r.oid, n.oid, p.priv)`,
+      [APP_ROLE, JOBS_ROLE, JOBS_SCHEMA, PGBOSS_SCHEMA],
+    )
+  ).rows as { schema: string; role: string; priv: string }[];
+  const isQueue = (schema: string): boolean => schema === JOBS_SCHEMA || schema === PGBOSS_SCHEMA;
+  for (const s of schemas) {
+    if (s.role === APP_ROLE && isQueue(s.schema)) {
+      add('jobs-rights', s.schema, `${APP_ROLE} must not have ${s.priv}`);
+    }
+    if (s.role === JOBS_ROLE && !(isQueue(s.schema) && s.priv === 'USAGE')) {
+      add('jobs-rights', s.schema, `${JOBS_ROLE} must not have ${s.priv}`);
+    }
+  }
+
+  const database = (
+    await db.query(
+      `SELECT p.priv FROM unnest(ARRAY['CREATE', 'TEMP']) p(priv)
+        WHERE has_database_privilege($1, current_database(), p.priv)`,
+      [JOBS_ROLE],
+    )
+  ).rows as { priv: string }[];
+  for (const d of database) add('jobs-rights', 'database', `${JOBS_ROLE} must not have ${d.priv}`);
+
+  const owned = (
+    await db.query(
+      `SELECT 'relation ' || relname AS object FROM pg_class WHERE relowner = to_regrole($1)
+       UNION ALL SELECT 'schema ' || nspname FROM pg_namespace WHERE nspowner = to_regrole($1)
+       UNION ALL SELECT 'function ' || proname FROM pg_proc WHERE proowner = to_regrole($1)`,
+      [JOBS_ROLE],
+    )
+  ).rows as { object: string }[];
+  for (const o of owned) add('jobs-owns-nothing', o.object, `${JOBS_ROLE} must own no objects`);
+
+  // Every table and column grant that isn't the owner's: all of them in jobs and
+  // pgboss, and any held by labflow_jobs in the other schemas.
+  const grants = (
+    await db.query(
+      `WITH acl AS (
+         SELECT c.relnamespace, c.relname, NULL::name AS col, x.*
+           FROM pg_class c, aclexplode(c.relacl) x
+         UNION ALL
+         SELECT c.relnamespace, c.relname, a.attname, x.*
+           FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid AND NOT a.attisdropped,
+                aclexplode(a.attacl) x)
+       SELECT n.nspname AS schema, acl.relname AS table,
+              CASE WHEN acl.grantee = 0 THEN 'PUBLIC'
+                   ELSE pg_get_userbyid(acl.grantee)::text END AS role,
+              acl.privilege_type || coalesce('(' || acl.col || ')', '') AS right,
+              acl.is_grantable AS grantable
+         FROM acl JOIN pg_namespace n ON n.oid = acl.relnamespace
+        WHERE acl.grantee <> to_regrole($1)
+          AND (n.nspname IN ($2, $3)
+               OR (n.nspname IN ('app', 'audit', 'platform', 'identity', 'auth', 'public')
+                   AND acl.grantee IN (0, to_regrole($4))))`,
+      [OWNER_ROLE, JOBS_SCHEMA, PGBOSS_SCHEMA, JOBS_ROLE],
+    )
+  ).rows as { schema: string; table: string; role: string; right: string; grantable: boolean }[];
+  const held = new Map<string, Set<string>>();
+  for (const g of grants) {
+    const object = `${g.schema}.${g.table}`;
+    const listed =
+      g.role === JOBS_ROLE &&
+      g.schema === PGBOSS_SCHEMA &&
+      Object.hasOwn(PGBOSS_GRANTS, g.table) &&
+      PGBOSS_GRANTS[g.table]?.includes(g.right) === true;
+    if (!listed) add('jobs-grants', object, `${g.role} has ${g.right}, which is not listed`);
+    if (g.grantable) add('jobs-grants', object, `${g.role} may pass ${g.right} on`);
+    if (listed) held.set(g.table, (held.get(g.table) ?? new Set()).add(g.right));
+  }
+  for (const [table, rights] of Object.entries(PGBOSS_GRANTS)) {
+    for (const right of rights) {
+      if (held.get(table)?.has(right) !== true) {
+        add('jobs-grants', `${PGBOSS_SCHEMA}.${table}`, `${JOBS_ROLE} needs ${right}`);
+      }
+    }
+  }
+
+  const functions = (
+    await db.query(
+      `SELECT n.nspname AS schema, p.oid::regprocedure::text AS signature, p.prosecdef AS definer,
+              has_function_privilege($1, p.oid, 'EXECUTE') AS jobs_exec,
+              has_function_privilege($2, p.oid, 'EXECUTE') AS app_exec
+         FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname IN ('app', 'audit', 'platform', 'identity', $3, $4)`,
+      [JOBS_ROLE, APP_ROLE, JOBS_SCHEMA, PGBOSS_SCHEMA],
+    )
+  ).rows as {
+    schema: string;
+    signature: string;
+    definer: boolean;
+    jobs_exec: boolean;
+    app_exec: boolean;
+  }[];
+  for (const f of functions) {
+    const listed = JOBS_FUNCTIONS.has(f.signature);
+    if (f.jobs_exec && !listed) {
+      add('jobs-functions', f.signature, `${JOBS_ROLE} may execute it but it is not listed`);
+    }
+    if (isQueue(f.schema) && f.app_exec) {
+      add('jobs-functions', f.signature, `${APP_ROLE} must not execute it`);
+    }
+    if (f.schema === JOBS_SCHEMA && !f.definer) {
+      add('jobs-functions', f.signature, 'jobs functions must be SECURITY DEFINER');
+    }
+    if (f.schema === PGBOSS_SCHEMA && f.definer) {
+      add('jobs-functions', f.signature, "pg-boss's functions must not be SECURITY DEFINER");
+    }
+  }
+  for (const signature of JOBS_FUNCTIONS) {
+    const f = functions.find((x) => x.signature === signature);
+    if (!f) add('jobs-functions', signature, 'missing (signature changed?)');
+    else if (!f.jobs_exec) add('jobs-functions', signature, `${JOBS_ROLE} needs EXECUTE`);
+  }
+
+  // The only way a pointer gets written: AFTER INSERT, per row (type 5).
+  const triggers = (
+    await db.query(
+      `SELECT t.tgrelid::regclass::text AS table, t.tgfoid::regproc::text AS fn
+         FROM pg_trigger t
+        WHERE NOT t.tgisinternal AND t.tgtype = 5 AND t.tgenabled IN ('O', 'A')`,
+    )
+  ).rows as { table: string; fn: string }[];
+  for (const [table, fn] of [
+    ['app.outbox', 'jobs.tg_point_lab'],
+    ['identity.email_outbox', 'jobs.tg_point_identity'],
+  ] as const) {
+    if (!triggers.some((t) => t.table === table && t.fn === fn)) {
+      add('jobs-triggers', table, `no ${fn} trigger (AFTER INSERT)`);
+    }
+  }
 }
 
 /** The identity schema: no table rights for the app, a pinned function list (security/15). */

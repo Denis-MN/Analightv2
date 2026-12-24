@@ -37,7 +37,15 @@ if [ "$marker" != "local" ]; then
 fi
 
 echo "Resetting $db"
-psql_admin -d "$db" -c 'DROP SCHEMA IF EXISTS app, audit, platform, identity CASCADE'
+psql_admin -d "$db" -c 'DROP SCHEMA IF EXISTS app, audit, platform, identity, jobs, pgboss CASCADE'
+# Roles first: a database volume made before a role existed doesn't have it
+# (labflow_jobs, P0-10a). The file is idempotent and never changes a password.
+psql_admin -d postgres \
+  -v owner_pw="${LABFLOW_OWNER_PASSWORD:?copy .env.example to .env}" \
+  -v app_pw="${LABFLOW_APP_PASSWORD:?copy .env.example to .env}" \
+  -v auth_pw="${LABFLOW_AUTH_PASSWORD:?copy .env.example to .env}" \
+  -v jobs_pw="${LABFLOW_JOBS_PASSWORD:?copy .env.example to .env}" \
+  -f - <docker/postgres/provision/roles.psql >/dev/null
 # Sent over stdin, not read from the container's mount: a git checkout can
 # replace the folder and leave the bind mount pointing at an empty one.
 psql_admin -d postgres -v db="$db" -v environment=local -f - \

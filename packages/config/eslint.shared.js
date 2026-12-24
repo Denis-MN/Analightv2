@@ -15,7 +15,8 @@
 //   4. Only withTenant() and the db package internals may name the tenant
 //      context settings, run transaction control in a sql template, or call
 //      sql.raw (SEC-C-09).
-//   5. Inline eslint comments are switched off (noInlineConfig), so nobody can
+//   5. Only apps/worker may import @labflow/db/worker or pg-boss (security/21 Q6).
+//   6. Inline eslint comments are switched off (noInlineConfig), so nobody can
 //      disable these rules from inside a source file. An exception has to be
 //      made here, in a reviewed config change.
 //
@@ -74,19 +75,48 @@ export const CONTEXT_ALLOWED_FILES = [
   'packages/config/**',
 ];
 
+/**
+ * Worker only (P0-10a, security/21 Q6): job contexts without a user, the queue
+ * login, and pg-boss itself. The API writes to the outbox and never touches the
+ * queue.
+ */
+export const WORKER_ONLY_MODULES = ['@labflow/db/worker', 'pg-boss'];
+export const WORKER_ONLY_FILES = ['apps/worker/**'];
+
 const RAW_DB_MESSAGE =
   'Raw database access is banned. Use withTenant(ctx, fn) from @labflow/db (doc 05 section 4).';
 
 // esquery regexes can't contain "/", so it is written as \x2F.
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\//g, '\\x2F');
-const RAW_DB_REGEX = `/^(${RAW_DB_MODULES.map(escapeRegex).join('|')})(\\x2F.*)?$/`;
+const moduleRegex = (names) => `/^(${names.map(escapeRegex).join('|')})(\\x2F.*)?$/`;
 
-const noRawPool = {
+const WORKER_ONLY_MESSAGE =
+  'Only apps/worker may use this. The API writes to the outbox instead (architecture/23).';
+
+/** Imports of the raw driver, and of the worker-only modules unless worker is true. */
+const importRules = ({ worker }) => ({
   'no-restricted-imports': [
     'error',
     {
-      paths: RAW_DB_MODULES.map((name) => ({ name, message: RAW_DB_MESSAGE })),
+      paths: [
+        ...RAW_DB_MODULES.map((name) => ({ name, message: RAW_DB_MESSAGE })),
+        ...(worker
+          ? []
+          : WORKER_ONLY_MODULES.map((name) => ({ name, message: WORKER_ONLY_MESSAGE }))),
+      ],
       patterns: [
+        ...(worker
+          ? []
+          : [
+              {
+                group: [
+                  ...WORKER_ONLY_MODULES.map((name) => `${name}/**`),
+                  '**/db/src/worker',
+                  '**/db/src/worker.*',
+                ],
+                message: WORKER_ONLY_MESSAGE,
+              },
+            ]),
         {
           group: [
             ...RAW_DB_MODULES.map((name) => `${name}/**`),
@@ -99,22 +129,27 @@ const noRawPool = {
       ],
     },
   ],
-};
+});
 
 const HTML_MESSAGE = 'Never render user text as HTML. Render it as escaped text (SEC-B-20).';
 const DYNAMIC_MESSAGE = 'Load modules by a fixed name only, so the lint rules can see them.';
 
+/** The same modules by dynamic import, require or import = require. */
+const noModules = (names, message) => {
+  const regex = moduleRegex(names);
+  return [
+    { selector: `ImportExpression[source.value=${regex}]`, message },
+    {
+      selector: `CallExpression[callee.name='require'][arguments.0.value=${regex}]`,
+      message,
+    },
+    { selector: `TSExternalModuleReference[expression.value=${regex}]`, message },
+  ];
+};
+const workerOnlySyntax = noModules(WORKER_ONLY_MODULES, WORKER_ONLY_MESSAGE);
+
 const restrictedSyntax = [
-  // Raw database drivers by dynamic import, require or import = require.
-  { selector: `ImportExpression[source.value=${RAW_DB_REGEX}]`, message: RAW_DB_MESSAGE },
-  {
-    selector: `CallExpression[callee.name='require'][arguments.0.value=${RAW_DB_REGEX}]`,
-    message: RAW_DB_MESSAGE,
-  },
-  {
-    selector: `TSExternalModuleReference[expression.value=${RAW_DB_REGEX}]`,
-    message: RAW_DB_MESSAGE,
-  },
+  ...noModules(RAW_DB_MODULES, RAW_DB_MESSAGE),
   { selector: "ImportExpression[source.type!='Literal']", message: DYNAMIC_MESSAGE },
   {
     selector: "CallExpression[callee.name='require'][arguments.0.type!='Literal']",
@@ -170,7 +205,7 @@ const contextSyntax = [
 ];
 
 const noRawHtml = {
-  'no-restricted-syntax': ['error', ...restrictedSyntax, ...contextSyntax],
+  'no-restricted-syntax': ['error', ...restrictedSyntax, ...workerOnlySyntax, ...contextSyntax],
 };
 
 export default tseslint.config(
@@ -202,7 +237,7 @@ export default tseslint.config(
     },
     linterOptions: { noInlineConfig: true, reportUnusedDisableDirectives: 'error' },
     rules: {
-      ...noRawPool,
+      ...importRules({ worker: false }),
       ...noRawHtml,
       'no-eval': 'error',
       'no-new-func': 'error',
@@ -216,7 +251,15 @@ export default tseslint.config(
   {
     // May name the tenant context. Every other syntax rule still applies.
     files: CONTEXT_ALLOWED_FILES,
-    rules: { 'no-restricted-syntax': ['error', ...restrictedSyntax] },
+    rules: { 'no-restricted-syntax': ['error', ...restrictedSyntax, ...workerOnlySyntax] },
+  },
+  {
+    // The worker: its own modules only. Raw drivers and the context stay banned.
+    files: WORKER_ONLY_FILES,
+    rules: {
+      ...importRules({ worker: true }),
+      'no-restricted-syntax': ['error', ...restrictedSyntax, ...contextSyntax],
+    },
   },
   {
     // Database internals: may import the driver.

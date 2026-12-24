@@ -1,11 +1,11 @@
 // Starts the API (P0-06, P0-07, P0-08). `pnpm --filter @labflow/api dev` locally.
-import { createDatabase } from '@labflow/db';
+import { createDatabase, createEmailSealer } from '@labflow/db';
 import { buildApp } from './app.js';
 import { loadConfig } from './config.js';
 import { s3Storage } from './files/storage.js';
 import { bundledList, pwnedRange } from './identity/breached.js';
 import { altcha } from './identity/captcha.js';
-import { notSending } from './identity/email.js';
+import { emailQueue } from './identity/email.js';
 import { goTrue } from './identity/idp.js';
 import { createIdentityKeys } from './identity/secrets.js';
 import { sessionManager } from './identity/sessions.js';
@@ -16,8 +16,8 @@ const database = createDatabase({
   applicationName: 'labflow-api',
 });
 const keys = createIdentityKeys(config.authSecret, config.mfaKeys);
-// Emails are dropped until the SMTP adapter lands (P0-11).
-const email = notSending;
+// Emails go to the outbox. The worker sends them (P0-10a).
+const email = emailQueue(createEmailSealer(config.authSecret));
 const app = buildApp({
   database,
   storage: s3Storage(config.storage),

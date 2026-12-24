@@ -37,7 +37,7 @@ import type { addRoute, RouteDeps } from '../http/routes.js';
 import { clearCsrfCookie } from '../http/security.js';
 import type { BreachedPasswords } from '../identity/breached.js';
 import type { Captcha } from '../identity/captcha.js';
-import type { EmailSender } from '../identity/email.js';
+import { EMAIL_TTL_SECONDS, type EmailQueue } from '../identity/email.js';
 import { IdentityProviderError, type IdentityProvider } from '../identity/idp.js';
 import { checkPasswordRule, type PasswordContext } from '../identity/password-policy.js';
 import {
@@ -72,7 +72,7 @@ export interface IdentityDeps {
   readonly keys: IdentityKeys;
   readonly captcha: Captcha;
   readonly breached: BreachedPasswords;
-  readonly email: EmailSender;
+  readonly email: EmailQueue;
   readonly sessions: SessionManager;
   /** The web app's origin, for links in emails. */
   readonly webUrl: string;
@@ -80,8 +80,8 @@ export interface IdentityDeps {
   readonly minResponseMs: number;
 }
 
-const VERIFY_TTL = 24 * 3600;
-const RESET_TTL = 30 * 60;
+const VERIFY_TTL = EMAIL_TTL_SECONDS.verify_email;
+const RESET_TTL = EMAIL_TTL_SECONDS.reset_password;
 
 const PASSWORD_MESSAGES: Record<string, string> = {
   too_short: 'Use at least 15 characters, or 10 once two-step sign in is on.',
@@ -213,27 +213,28 @@ export function registerAuthRoutes(
         fullName: body.fullName,
       });
 
-      const existing = await tx(request, (s) => s.loginLookup(address));
-      if (existing) {
-        await email.send({
+      const existing = await tx(request, async (s) => {
+        if (!(await s.loginLookup(address))) return false;
+        await email.identity(s, {
           kind: 'account_exists',
           to: address,
           signInLink: `${identity.webUrl}/sign-in`,
           resetLink: `${identity.webUrl}/forgot-password`,
         });
-        return { status: 'check_email' as const };
-      }
+        return true;
+      });
+      if (existing) return { status: 'check_email' as const };
 
       const userId = await idpCall(() => idp.createUser(address, body.password));
       const token = newToken();
-      const created = await tx(request, async (s) => {
+      await tx(request, async (s) => {
         const ok = await s.registerUser({
           id: userId,
           email: address,
           fullName: body.fullName,
           phone: body.phone ?? null,
         });
-        if (!ok) return false;
+        if (!ok) return;
         await s.issueToken({
           purpose: 'verify_email',
           tokenHash: tokenDigest(token),
@@ -241,12 +242,13 @@ export function registerAuthRoutes(
           email: null,
           ttlSeconds: VERIFY_TTL,
         });
+        await email.identity(s, {
+          kind: 'verify_email',
+          to: address,
+          link: link('/verify-email', token),
+        });
         await event(s, request, userId, 'auth.registered');
-        return true;
       });
-      if (created) {
-        await email.send({ kind: 'verify_email', to: address, link: link('/verify-email', token) });
-      }
       return { status: 'check_email' as const };
     }),
   );
@@ -297,8 +299,10 @@ export function registerAuthRoutes(
         if (!good) {
           const hit = await s.throttleHit(accountKey, ACCOUNT_LOGIN);
           await event(s, request, record?.userId ?? null, 'auth.login_failed');
-          const notify = hit.notify && record ? address : null;
-          return { kind: 'failed' as const, failures: hit.failures, notify };
+          if (hit.notify && record) {
+            await email.identity(s, { kind: 'failed_sign_ins', to: address });
+          }
+          return { kind: 'failed' as const, failures: hit.failures };
         }
         await s.throttleClear(accountKey);
         if (!record.emailVerified) {
@@ -310,7 +314,12 @@ export function registerAuthRoutes(
             email: null,
             ttlSeconds: VERIFY_TTL,
           });
-          return { kind: 'unverified' as const, token };
+          await email.identity(s, {
+            kind: 'verify_email',
+            to: address,
+            link: link('/verify-email', token),
+          });
+          return { kind: 'unverified' as const };
         }
         if (replaced) await s.revokeSession(replaced.sessionId, 'replaced');
         const started = await sessions.start(s, request, {
@@ -318,7 +327,7 @@ export function registerAuthRoutes(
           mfaPending: record.mfaEnabled,
           sharedComputer: body.sharedComputer,
         });
-        if (!started) return { kind: 'failed' as const, failures: 0, notify: null };
+        if (!started) return { kind: 'failed' as const, failures: 0 };
         await event(
           s,
           request,
@@ -330,19 +339,11 @@ export function registerAuthRoutes(
       });
 
       if (outcome.kind === 'failed') {
-        if (outcome.notify) await email.send({ kind: 'failed_sign_ins', to: outcome.notify });
         throw new AppError('LOGIN_FAILED', undefined, {
           captchaRequired: outcome.failures >= CAPTCHA_AFTER,
         });
       }
-      if (outcome.kind === 'unverified') {
-        await email.send({
-          kind: 'verify_email',
-          to: address,
-          link: link('/verify-email', outcome.token),
-        });
-        throw new AppError('EMAIL_NOT_VERIFIED');
-      }
+      if (outcome.kind === 'unverified') throw new AppError('EMAIL_NOT_VERIFIED');
       return signedIn(reply, outcome.started, outcome.mfaPending, body.sharedComputer);
     }),
   );
@@ -556,10 +557,10 @@ export function registerAuthRoutes(
       if (pre.account.notBefore) return { status: 'check_email' as const };
 
       const token = newToken();
-      const send = await tx(request, async (s) => {
+      await tx(request, async (s) => {
         await s.throttleHit(key, ACCOUNT_FORGOT);
         const record = await s.loginLookup(address);
-        if (record?.status !== 'active') return false;
+        if (record?.status !== 'active') return;
         await s.issueToken({
           purpose: 'reset_password',
           tokenHash: tokenDigest(token),
@@ -567,16 +568,13 @@ export function registerAuthRoutes(
           email: null,
           ttlSeconds: RESET_TTL,
         });
-        await event(s, request, record.userId, 'auth.reset_requested');
-        return true;
-      });
-      if (send) {
-        await email.send({
+        await email.identity(s, {
           kind: 'reset_password',
           to: address,
           link: link('/reset-password', token),
         });
-      }
+        await event(s, request, record.userId, 'auth.reset_requested');
+      });
       return { status: 'check_email' as const };
     }),
   );
@@ -602,8 +600,8 @@ export function registerAuthRoutes(
         await s.revokeUserSessions(owner.userId, null, 'password_reset');
         await s.throttleClear(tk.accountLogin(profile.email));
         await event(s, request, owner.userId, 'auth.password_reset');
+        await email.identity(s, { kind: 'password_changed', to: profile.email });
       });
-      await email.send({ kind: 'password_changed', to: profile.email });
       return null;
     }),
   );
@@ -633,6 +631,7 @@ export function registerAuthRoutes(
     const token = await tx(request, async (s) => {
       await s.revokeUserSessions(session.userId, session.sessionId, 'password_changed');
       await event(s, request, session.userId, 'auth.password_changed', session.sessionId);
+      await email.identity(s, { kind: 'password_changed', to: profile.email });
       return sessions.rotate(s, request);
     });
     if (token) {
@@ -644,7 +643,6 @@ export function registerAuthRoutes(
           : (session.expiresAt.getTime() - session.now.getTime()) / 1000,
       );
     }
-    await email.send({ kind: 'password_changed', to: profile.email });
     return null;
   });
 

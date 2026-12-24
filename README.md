@@ -27,12 +27,12 @@ pnpm build
 | `pnpm build`                                                 | Build every package                                                                                                                                             | P0-01        |
 | `pnpm stack:up`                                              | Postgres only                                                                                                                                                   | P0-02        |
 | `pnpm stack:up:all`, `stack:down`, `stack:mem`, `stack:wipe` | All local services, stop, memory, delete local data                                                                                                             | P0-02        |
-| `pnpm dev`                                                   | Docker services, API on :3000 and web on http://localhost:5173. The worker joins in P0-10                                                                       | P0-02, P0-12 |
+| `pnpm dev`                                                   | Docker services, API on :3000, worker, and web on http://localhost:5173                                                                                         | P0-02, P0-12 |
 | `pnpm dev:built`                                             | API and the built web app with its real security headers. Start `pnpm stack:up:all` first                                                                       | P0-12        |
 | `pnpm seed:people`                                           | Test people for the synthetic labs (`admin@`, `technician@`, `nolab@example.test`). Run after `pnpm db:seed`. The password is `SEED_PASSWORD` in `.env.example` | P0-12        |
 | `pnpm tokens:sync`                                           | Copies the Designer's tokens from `docs/design/tokens`                                                                                                          | P0-12        |
 | `pnpm db:seed`                                               | Two synthetic labs. Refuses any database without the `local` marker                                                                                             | P0-03        |
-| `pnpm db:migrate`, `db:reset`                                | Apply migrations. Reset empties `app`, `audit`, `platform` and migrates again (`--test` for labflow_test)                                                       | P0-03        |
+| `pnpm db:migrate`, `db:reset`                                | Apply migrations. Reset empties every schema but `auth`, adds missing roles and migrates again (`--test` for labflow_test)                                      | P0-03        |
 | `pnpm test:db`                                               | Resets labflow_test, then migration, schema guard, RLS, `withTenant()` and API database tests. Needs `pnpm stack:up`                                            | P0-03        |
 | `pnpm test:isolation`                                        | Tenant isolation suite: every `app` and `audit` table, two labs, blocks merge. Needs `pnpm stack:up`                                                            | P0-04        |
 | `pnpm --filter @labflow/api dev`                             | API on http://127.0.0.1:3000. Every non-public route answers 401 until sign in lands (P0-07)                                                                    | P0-06        |
@@ -43,7 +43,7 @@ pnpm build
 ```
 apps/web        React SPA
 apps/api        Fastify API
-apps/worker     pg-boss jobs
+apps/worker     pg-boss jobs. `pnpm --filter @labflow/worker dev` (P0-10a)
 packages/       contracts, db, domain, pdf, tokens, config
 tests/          isolation suite, e2e
 tools/migration legacy ETL (rehearsal environment only)

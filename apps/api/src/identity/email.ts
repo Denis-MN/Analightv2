@@ -1,32 +1,57 @@
-// Identity emails (architecture/21 section 7). P0-07 defines the messages and
-// the sender interface. P0-11 adds the SMTP adapter and the reviewed wording.
-// No patient data in any email (D-34, REQ-CMP-04). Links carry their token
-// after "#", so it never reaches a server log.
-export type AuthEmail =
-  | { kind: 'verify_email'; to: string; link: string }
-  | { kind: 'account_exists'; to: string; signInLink: string; resetLink: string }
-  | { kind: 'reset_password'; to: string; link: string }
-  | { kind: 'password_changed'; to: string }
-  | { kind: 'failed_sign_ins'; to: string }
-  | { kind: 'session_reuse'; to: string }
-  // P0-08. Lab name and inviter name only, never patient data.
-  | { kind: 'invitation'; to: string; link: string; labName: string; inviterName: string };
+// How the API asks for an email (architecture/21 section 7, architecture/23
+// section 4). It never sends one. It writes a sealed row inside the transaction
+// that causes the email, so a change that rolls back sends nothing, and the
+// worker sends the rest. P0-11 adds the mail server and the reviewed wording.
+import { randomUUID } from 'node:crypto';
+import {
+  IDENTITY_TOPIC,
+  queueInvitationEmail,
+  type Email,
+  type EmailSealer,
+  type IdentityEmail,
+  type IdentityStore,
+  type InvitationEmail,
+  type TenantDb,
+} from '@labflow/db';
 
-export interface EmailSender {
-  send(message: AuthEmail): Promise<void>;
+const DAY = 24 * 3600;
+
+/**
+ * How long each email is worth sending. Where it holds a link, this is also how
+ * long the link lives, so an email never goes out with a dead link in it.
+ */
+export const EMAIL_TTL_SECONDS: Readonly<Record<Email['kind'], number>> = {
+  verify_email: DAY,
+  account_exists: DAY,
+  reset_password: 30 * 60,
+  password_changed: DAY,
+  failed_sign_ins: DAY,
+  session_reuse: DAY,
+  invitation: 3 * DAY,
+};
+
+export interface EmailQueue {
+  /** Call it inside withIdentity(), with that transaction's store. */
+  identity(store: IdentityStore, email: IdentityEmail): Promise<void>;
+  /** Call it inside withTenant(), in the transaction that made the invitation. */
+  invitation(db: TenantDb, invitationId: string, email: InvitationEmail): Promise<void>;
 }
 
-/** Tests read what would have been sent. */
-export class MemoryOutbox implements EmailSender {
-  readonly sent: AuthEmail[] = [];
-  send(message: AuthEmail): Promise<void> {
-    this.sent.push(message);
-    return Promise.resolve();
-  }
-  last(kind: AuthEmail['kind'], to?: string): AuthEmail | undefined {
-    return this.sent.filter((m) => m.kind === kind && (to === undefined || m.to === to)).at(-1);
-  }
+export function emailQueue(sealer: EmailSealer): EmailQueue {
+  return {
+    async identity(store, email) {
+      const id = randomUUID();
+      await store.queueEmail({
+        id,
+        sealed: sealer.seal(id, IDENTITY_TOPIC, email),
+        ttlSeconds: EMAIL_TTL_SECONDS[email.kind],
+      });
+    },
+    invitation: (db, invitationId, email) =>
+      queueInvitationEmail(db, sealer, {
+        invitationId,
+        ttlSeconds: EMAIL_TTL_SECONDS.invitation,
+        email,
+      }),
+  };
 }
-
-/** Until P0-11: accepts and drops every message. */
-export const notSending: EmailSender = { send: () => Promise.resolve() };
