@@ -7,7 +7,8 @@
 import { randomUUID } from 'node:crypto';
 import { FILE_LINK_SECONDS, type FileKind } from '@labflow/contracts';
 import { files, type FileRecord, type TenantDb } from '@labflow/db';
-import { sha256Hex, type FileStorage } from './storage.js';
+import { sha256Hex } from '@labflow/storage';
+import type { FileStorage } from './storage.js';
 
 const PDF = 'application/pdf';
 const PNG = 'image/png';

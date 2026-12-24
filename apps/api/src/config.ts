@@ -1,5 +1,6 @@
 // API settings from the environment (P0-06). Parsed once at start-up. A bad
 // value stops the API before it listens.
+import { isStorageEndpoint } from '@labflow/storage';
 import { z } from 'zod';
 
 const LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
@@ -41,14 +42,6 @@ function origin(value: string): string {
     throw new Error(`WEB_ORIGINS entry ${value} must use https`);
   }
   return value;
-}
-
-/** A bare https origin, or plain http on this machine only. */
-function isStorageEndpoint(value: string): boolean {
-  if (!URL.canParse(value)) return false;
-  const url = new URL(value);
-  const local = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
-  return url.origin === value && (url.protocol === 'https:' || (local && url.protocol === 'http:'));
 }
 
 /**

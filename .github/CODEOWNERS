@@ -7,6 +7,7 @@
 /packages/db/              @Denis-MN
 /packages/config/          @Denis-MN
 /packages/contracts/       @Denis-MN
+/packages/storage/         @Denis-MN
 /eslint.config.js          @Denis-MN
 
 # All API and worker code (auth, tenancy, permissions, files, billing, audit)

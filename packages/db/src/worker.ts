@@ -9,6 +9,8 @@ export {
   type QueueConnection,
   type SqlRunner,
 } from './client/queue.js';
+export { createUpkeep, type ChainState, type Upkeep, type UpkeepHealth } from './client/upkeep.js';
+export { recordedKeys, sweepAllowed } from './files/sweep.js';
 export {
   createEmailOpener,
   IDENTITY_TOPIC,
