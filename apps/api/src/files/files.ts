@@ -1,0 +1,94 @@
+// Storing files and handing out download links (P0-09, REQ-TEN-05, ADR-016).
+//
+// storeFile() is the only way a file gets in. It picks the key itself, checks
+// the bytes against what the kind allows and records the file in the caller's
+// withTenant() transaction. Upload routes arrive with the features that need
+// them (logo and signature re-encoding, certificates), each on top of this.
+import { randomUUID } from 'node:crypto';
+import { FILE_LINK_SECONDS, type FileKind } from '@labflow/contracts';
+import { files, type FileRecord, type TenantDb } from '@labflow/db';
+import { sha256Hex, type FileStorage } from './storage.js';
+
+const PDF = 'application/pdf';
+const PNG = 'image/png';
+const JPEG = 'image/jpeg';
+type Mime = typeof PDF | typeof PNG | typeof JPEG;
+
+const EXTENSION: Readonly<Record<Mime, string>> = { [PDF]: 'pdf', [PNG]: 'png', [JPEG]: 'jpg' };
+const MB = 1024 * 1024;
+
+/** What each kind may be. Null: nothing can store it yet. */
+export const FILE_RULES: Readonly<
+  Record<FileKind, { readonly types: readonly Mime[]; readonly maxBytes: number } | null>
+> = {
+  report_pdf: { types: [PDF], maxBytes: 5 * MB },
+  invoice_pdf: { types: [PDF], maxBytes: 5 * MB },
+  signature: { types: [PNG, JPEG], maxBytes: MB },
+  logo: { types: [PNG, JPEG], maxBytes: MB },
+  licence_certificate: { types: [PDF, PNG, JPEG], maxBytes: 5 * MB },
+  export: null,
+};
+
+export class FileRefusedError extends Error {
+  override readonly name = 'FileRefusedError';
+}
+
+/** The type the bytes really are, whatever a caller or a file name claims. */
+export function sniff(bytes: Uint8Array): Mime | null {
+  const starts = (...sig: number[]) => sig.every((b, i) => bytes[i] === b);
+  if (starts(0x25, 0x50, 0x44, 0x46, 0x2d)) return PDF;
+  if (starts(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return PNG;
+  if (starts(0xff, 0xd8, 0xff)) return JPEG;
+  return null;
+}
+
+/**
+ * Uploads first, then records. If the transaction rolls back, a private object
+ * with no record is left behind, which nobody can reach. The other order could
+ * leave a record pointing at nothing.
+ */
+export async function storeFile(
+  db: TenantDb,
+  storage: FileStorage,
+  input: { readonly tenantId: string; readonly kind: FileKind; readonly bytes: Uint8Array },
+): Promise<FileRecord> {
+  const rule = FILE_RULES[input.kind];
+  if (!rule) throw new FileRefusedError('this kind of file can not be stored yet');
+  if (input.bytes.length === 0 || input.bytes.length > rule.maxBytes) {
+    throw new FileRefusedError('file size not allowed');
+  }
+  const mimeType = sniff(input.bytes);
+  if (!mimeType || !rule.types.includes(mimeType)) {
+    throw new FileRefusedError('file type not allowed');
+  }
+  const id = randomUUID();
+  const month = new Date().toISOString().slice(0, 7).replace('-', '/');
+  const record: FileRecord = {
+    id,
+    kind: input.kind,
+    storageKey: `tenants/${input.tenantId}/${input.kind}/${month}/${id}.${EXTENSION[mimeType]}`,
+    mimeType,
+    sizeBytes: input.bytes.length,
+    sha256: sha256Hex(input.bytes),
+  };
+  await storage.put({
+    tenantId: input.tenantId,
+    key: record.storageKey,
+    body: input.bytes,
+    mimeType,
+  });
+  await files.insertFile(db, record);
+  return record;
+}
+
+/** A 60 second link. The name says the kind and a short id, never who it is about. */
+export function downloadLink(storage: FileStorage, tenantId: string, file: FileRecord) {
+  const extension = file.storageKey.slice(file.storageKey.lastIndexOf('.') + 1);
+  return storage.signedDownload({
+    tenantId,
+    key: file.storageKey,
+    mimeType: file.mimeType,
+    filename: `${file.kind.replaceAll('_', '-')}-${file.id.slice(0, 8)}.${extension}`,
+    expiresInSeconds: FILE_LINK_SECONDS,
+  });
+}

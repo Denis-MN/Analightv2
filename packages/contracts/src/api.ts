@@ -2,6 +2,7 @@
 // their task lands. The API refuses to start with a route that is not listed.
 import { z } from 'zod';
 import { AUTH_ROUTES } from './auth.js';
+import { FILE_ROUTES } from './files.js';
 import { TENANCY_ROUTES } from './tenancy.js';
 import { defineRoute, type RouteContract } from './routes.js';
 
@@ -29,4 +30,5 @@ export const API_ROUTES: readonly RouteContract[] = [
   csrfToken,
   ...AUTH_ROUTES,
   ...TENANCY_ROUTES,
+  ...FILE_ROUTES,
 ];

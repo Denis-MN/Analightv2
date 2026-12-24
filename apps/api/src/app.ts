@@ -4,6 +4,7 @@
 import rateLimit from '@fastify/rate-limit';
 import Fastify, { LogController, type FastifyInstance } from 'fastify';
 import type { Database } from '@labflow/db';
+import type { FileStorage } from './files/storage.js';
 import { AppError, installErrorHandlers } from './http/errors.js';
 import type { Authenticator, MembershipSource } from './http/guards.js';
 import { loggerOptions } from './http/logging.js';
@@ -17,6 +18,8 @@ export interface AppOptions {
   readonly database: Database;
   /** Login service, keys, captcha, email and the session manager (P0-07). */
   readonly identity: IdentityDeps;
+  /** Private object storage (P0-09). */
+  readonly storage: FileStorage;
   /** Who is calling. Default: the session cookie. Unit tests pass a fake. */
   readonly authenticator?: Authenticator;
   /** Who may use which lab. Default: memberships in the database (P0-08). Unit tests pass a fake. */
@@ -111,6 +114,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
         memberships: options.memberships ?? createMembershipSource(options.database),
       },
       options.identity,
+      options.storage,
     );
     done();
   });

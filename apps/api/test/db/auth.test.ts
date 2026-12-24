@@ -14,7 +14,7 @@ import { createDatabase, type Database } from '@labflow/db';
 import { buildApp } from '../../src/app.js';
 import { noMemberships } from '../../src/http/guards.js';
 import { totpCodeAt } from '../../src/identity/totp.js';
-import { testIdentity, WEB_ORIGIN } from '../helpers.js';
+import { MemoryStorage, testIdentity, WEB_ORIGIN } from '../helpers.js';
 
 let db: Database;
 let ownerDb: Database;
@@ -177,6 +177,7 @@ beforeAll(async () => {
   app = buildApp({
     database: db,
     identity,
+    storage: new MemoryStorage(),
     memberships: noMemberships,
     webOrigins: [WEB_ORIGIN],
     logLevel: 'info',
@@ -390,6 +391,7 @@ describe('sign in and login protection (REQ-ACC-14, SEC-B-08, C2)', () => {
     const timed = buildApp({
       database: db,
       identity: slow,
+      storage: new MemoryStorage(),
       memberships: noMemberships,
       webOrigins: [WEB_ORIGIN],
       logLevel: 'silent',

@@ -186,9 +186,10 @@ export function addRoute<const C extends RouteContract>(
     if (membership.labSignoutAt && session.createdAt <= membership.labSignoutAt) {
       throw new AppError('LAB_SESSION_ENDED');
     }
-    // A Lab Admin of an active lab needs MFA on (D-37, REQ-ACC-15, architecture/21 §5).
+    // A Lab Admin or Auditor of an active lab needs MFA on (D-37, REQ-ACC-15,
+    // architecture/21 §5 and 04 §4.6, SEC-C-35).
     if (
-      membership.roles.has('lab_admin') &&
+      (membership.roles.has('lab_admin') || membership.roles.has('auditor')) &&
       membership.tenantStatus === 'active' &&
       session.aal < 2
     ) {

@@ -7,6 +7,11 @@ const DB = {
   AUTH_SECRET: 'config-test-auth-secret-not-for-real',
   MFA_KEYS: 'test:config-test-mfa-key-not-for-real-use',
   GOTRUE_ADMIN_TOKEN: 'config-test-admin-token-value',
+  S3_ENDPOINT: 'http://localhost:9000',
+  S3_REGION: 'ke-local-1',
+  S3_BUCKET: 'labflow-test',
+  S3_ACCESS_KEY: 'config-test',
+  S3_SECRET_KEY: 'config-test-storage-value',
 };
 
 describe('loadConfig', () => {
@@ -24,6 +29,13 @@ describe('loadConfig', () => {
       captchaCost: 1000,
       captchaMaxCounter: 5000,
       authMinResponseMs: 400,
+      storage: {
+        endpoint: DB.S3_ENDPOINT,
+        region: DB.S3_REGION,
+        bucket: DB.S3_BUCKET,
+        accessKey: DB.S3_ACCESS_KEY,
+        secretKey: DB.S3_SECRET_KEY,
+      },
     });
   });
 
@@ -40,13 +52,20 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ ...DB, WEB_ORIGINS: value })).toThrow();
   });
 
+  it.each(['http://storage.example.test', 'https://storage.example.test/bucket', 'nope'])(
+    'refuses %s as the storage address',
+    (value) => {
+      expect(() => loadConfig({ ...DB, S3_ENDPOINT: value })).toThrow(/S3_ENDPOINT/);
+    },
+  );
+
   it('refuses a short auth secret', () => {
     expect(() => loadConfig({ ...DB, AUTH_SECRET: 'too-short' })).toThrow(/AUTH_SECRET/);
   });
 
   it('names missing settings without printing values', () => {
     expect(() => loadConfig({ API_PORT: 'x' })).toThrow(
-      'API settings missing or invalid: API_PORT, DATABASE_URL, AUTH_SECRET, MFA_KEYS, GOTRUE_ADMIN_TOKEN',
+      'API settings missing or invalid: API_PORT, DATABASE_URL, AUTH_SECRET, MFA_KEYS, GOTRUE_ADMIN_TOKEN, S3_ENDPOINT, S3_REGION, S3_BUCKET, S3_ACCESS_KEY, S3_SECRET_KEY',
     );
   });
 });

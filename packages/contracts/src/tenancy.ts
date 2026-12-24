@@ -118,7 +118,7 @@ export const updateLabSettings = defineRoute({
   method: 'PATCH',
   path: '/labs/:labId/settings',
   summary:
-    'Changes the lab profile and region. Changing the licence number of a verified lab sends it back for review (REQ-SET-01).',
+    'Changes the lab profile and region. Changing the licence number or name of a verified lab sends it back for review (REQ-SET-01, SEC-C-32).',
   access: { kind: 'lab', permission: 'settings.manage' },
   body: z.strictObject({
     version,
@@ -265,7 +265,7 @@ export const createInvitations = defineRoute({
   method: 'POST',
   path: '/labs/:labId/invitations',
   summary:
-    'Invites people by email. Each link works once, for 72 hours, for that address only. An address that already has an account looks the same (SEC-B-32). Granting Lab Admin needs fresh MFA.',
+    'Invites people by email. Each link works once, for 72 hours, for that address only. An address that already has an account looks the same (SEC-B-32). Needs fresh MFA in an active lab (SEC-C-31).',
   access: { kind: 'lab', permission: 'members.invite' },
   idempotent: true,
   status: 201,

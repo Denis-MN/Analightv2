@@ -160,6 +160,16 @@ async function checkLoss(
   }
 }
 
+/**
+ * An invitation grants roles, so in an active lab every one needs fresh MFA,
+ * and so does a resend (REQ-ACC-16, SEC-C-31). The admin of a pending lab may
+ * not have MFA yet, so there only a Lab Admin invitation needs it.
+ */
+function stepUpForInvite(session: Session, labStatus: TenantStatus, granted: readonly RoleKey[]) {
+  if (labStatus !== 'pending_review' && !isMfaFresh(session)) throw new AppError('MFA_REQUIRED');
+  stepUpForAdmin(session, granted);
+}
+
 /** Fresh MFA before anyone is given Lab Admin (S-07, REQ-ACC-16). */
 function stepUpForAdmin(session: Session, granted: readonly RoleKey[]): void {
   if (granted.includes('lab_admin') && !isMfaFresh(session)) throw new AppError('MFA_REQUIRED');
@@ -356,8 +366,8 @@ export function registerTenancyRoutes(
     const wanted = body.invitations.map((i) => ({ email: i.email, roles: [...new Set(i.roles)] }));
     const all = wanted.flatMap((i) => i.roles);
     checkGrantable(me, all);
-    stepUpForAdmin(session, all);
     const current = await lab(db);
+    stepUpForInvite(session, status(current.status), all);
     await checkInviteLimits(db, status(current.status), wanted.length);
     const data = [];
     for (const to of wanted) data.push(invitationView(await invite(db, me, current, to)));
@@ -378,8 +388,8 @@ export function registerTenancyRoutes(
     if (!found) throw new AppError('NOT_FOUND');
     const again = roles(found.roles);
     checkGrantable(me, again);
-    stepUpForAdmin(session, again);
     const current = await lab(db);
+    stepUpForInvite(session, status(current.status), again);
     await checkInviteLimits(db, status(current.status), 1);
     if (!(await tenancy.revokeInvitation(db, found.id))) throw new AppError('INVITATION_INACTIVE');
     return invitationView(await invite(db, me, current, { email: found.email, roles: again }));

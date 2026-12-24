@@ -14,13 +14,15 @@ export default defineConfig({
       'tests/stack/**/*.test.ts',
     ],
     // Database tests run separately: pnpm test:db (vitest.db.config.ts).
-    // Login service tests too: pnpm test:gotrue (vitest.gotrue.config.ts).
+    // Login service tests too: pnpm test:gotrue (vitest.gotrue.config.ts),
+    // and storage tests: pnpm test:storage (vitest.storage.config.ts).
     exclude: [
       '**/node_modules/**',
       'packages/*/test/db/**',
       'packages/*/test/isolation/**',
       'apps/*/test/db/**',
       'apps/*/test/gotrue/**',
+      'apps/*/test/storage/**',
     ],
     passWithNoTests: false,
   },

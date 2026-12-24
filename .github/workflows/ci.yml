@@ -46,6 +46,9 @@ jobs:
       # SEC-C-29: the GoTrue adapter against the real login service, same image as a laptop.
       - name: Login service tests
         run: pnpm test:gotrue
+      # REQ-TEN-05: signed links against a real S3 server. Expiry and tampering are refused.
+      - name: Object storage tests
+        run: pnpm test:storage
       - name: Validate local stack file
         run: docker compose --profile all config --quiet
 

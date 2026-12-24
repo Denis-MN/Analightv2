@@ -5,6 +5,7 @@ import type { FastifyInstance, InjectOptions, LightMyRequestResponse } from 'fas
 import { PERMISSIONS, type Permission, type RoleKey, type TenantStatus } from '@labflow/contracts';
 import type { Database, TenantContext, TenantDb } from '@labflow/db';
 import { buildApp, type AppOptions } from '../src/app.js';
+import type { FileStorage } from '../src/files/storage.js';
 import type { Authenticator, Membership, MembershipSource, Session } from '../src/http/guards.js';
 import { bundledList } from '../src/identity/breached.js';
 import { altcha } from '../src/identity/captcha.js';
@@ -97,6 +98,21 @@ export function testIdentity(
   } as IdentityDeps & { idp: FakeIdp; email: MemoryOutbox };
 }
 
+/** Object storage in memory. Links are made up and go nowhere. */
+export class MemoryStorage implements FileStorage {
+  readonly objects = new Map<string, Uint8Array>();
+  put(o: { key: string; body: Uint8Array }): Promise<void> {
+    this.objects.set(o.key, o.body);
+    return Promise.resolve();
+  }
+  signedDownload(o: { key: string; expiresInSeconds: number }) {
+    return {
+      url: `https://storage.example.test/${o.key}`,
+      expiresAt: new Date(Date.now() + o.expiresInSeconds * 1000),
+    };
+  }
+}
+
 export class FakeMemberships implements MembershipSource {
   private readonly rows = new Map<string, Membership>();
   add(
@@ -158,6 +174,7 @@ export function testApp(overrides: Partial<AppOptions> = {}): TestApp {
   const app = buildApp({
     database: db,
     identity: testIdentity(db),
+    storage: new MemoryStorage(),
     authenticator: headerSessions,
     memberships,
     webOrigins: [WEB_ORIGIN],

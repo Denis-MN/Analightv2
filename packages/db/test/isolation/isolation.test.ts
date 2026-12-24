@@ -42,6 +42,7 @@ describe('tenant isolation, every table in app and audit', () => {
         'app.memberships',
         'app.membership_roles',
         'app.invitations',
+        'app.files',
         'audit.audit_events',
         'audit.chain_heads',
       ]),

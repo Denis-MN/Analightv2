@@ -23,6 +23,14 @@ export interface ApiConfig {
   readonly captchaMaxCounter: number;
   /** Sign-in style answers take at least this long (security/15 C3). */
   readonly authMinResponseMs: number;
+  /** Private object storage, S3 compatible (P0-09, ADR-016). */
+  readonly storage: {
+    readonly endpoint: string;
+    readonly region: string;
+    readonly bucket: string;
+    readonly accessKey: string;
+    readonly secretKey: string;
+  };
 }
 
 function origin(value: string): string {
@@ -33,6 +41,14 @@ function origin(value: string): string {
     throw new Error(`WEB_ORIGINS entry ${value} must use https`);
   }
   return value;
+}
+
+/** A bare https origin, or plain http on this machine only. */
+function isStorageEndpoint(value: string): boolean {
+  if (!URL.canParse(value)) return false;
+  const url = new URL(value);
+  const local = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
+  return url.origin === value && (url.protocol === 'https:' || (local && url.protocol === 'http:'));
 }
 
 const Env = z.object({
@@ -48,6 +64,11 @@ const Env = z.object({
   CAPTCHA_COST: z.coerce.number().int().min(100).max(1_000_000).default(1000),
   CAPTCHA_MAX_COUNTER: z.coerce.number().int().min(10).max(1_000_000).default(5000),
   AUTH_MIN_RESPONSE_MS: z.coerce.number().int().min(0).max(5000).default(400),
+  S3_ENDPOINT: z.string().refine(isStorageEndpoint),
+  S3_REGION: z.string().regex(/^[a-z0-9-]{1,40}$/),
+  S3_BUCKET: z.string().regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/),
+  S3_ACCESS_KEY: z.string().min(1),
+  S3_SECRET_KEY: z.string().min(16),
 });
 
 export function loadConfig(env: Readonly<Record<string, string | undefined>>): ApiConfig {
@@ -70,5 +91,12 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): A
     captchaCost: e.CAPTCHA_COST,
     captchaMaxCounter: e.CAPTCHA_MAX_COUNTER,
     authMinResponseMs: e.AUTH_MIN_RESPONSE_MS,
+    storage: {
+      endpoint: e.S3_ENDPOINT,
+      region: e.S3_REGION,
+      bucket: e.S3_BUCKET,
+      accessKey: e.S3_ACCESS_KEY,
+      secretKey: e.S3_SECRET_KEY,
+    },
   };
 }
