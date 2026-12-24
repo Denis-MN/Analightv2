@@ -5,6 +5,7 @@ import { solveChallenge } from 'altcha-lib';
 import { deriveKey } from 'altcha-lib/algorithms/pbkdf2';
 import { describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { bundledList, pwnedRange } from '../src/identity/breached.js';
 import { altcha } from '../src/identity/captcha.js';
 import { goTrue, IdentityProviderError } from '../src/identity/idp.js';
@@ -107,6 +108,20 @@ describe('password rule (D-27, security/15 C4)', () => {
     expect(
       checkPasswordRule('ab-correct-horse-staple', { mfaEnabled: false, email: 'ab@example.test' }),
     ).toEqual([]);
+  });
+
+  it('the bundled list is a real one: common entries in, first and last found (SEC-C-33)', async () => {
+    const list = bundledList();
+    for (const p of ['1234567890', 'qwertyuiop', 'password123', 'iloveyou123', '1qaz2wsx3edc']) {
+      expect(await list.isBreached(p), p).toBe(true);
+    }
+    const file = readFileSync(new URL('../assets/breached-passwords.bin', import.meta.url));
+    expect(file.length).toBe(100_000 * 8);
+    // Sorted with no repeats, or the search would miss entries.
+    for (let i = 8; i < file.length; i += 8) {
+      if (file.compare(file, i - 8, i, i, i + 8) !== 1)
+        throw new Error(`out of order at ${String(i)}`);
+    }
   });
 
   it('the bundled breached list matches case-insensitively', async () => {

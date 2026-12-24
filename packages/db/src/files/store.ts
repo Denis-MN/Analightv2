@@ -1,0 +1,60 @@
+// File records (P0-09, REQ-TEN-05, ADR-016).
+//
+// Every function takes the TenantDb of a withTenant() transaction, so a file
+// of another lab is simply not found. Rows are never changed or deleted.
+import { sql } from 'drizzle-orm';
+import type { TenantDb } from '../tenant/with-tenant.js';
+
+export interface FileRecord {
+  readonly id: string;
+  readonly kind: string;
+  readonly storageKey: string;
+  readonly mimeType: string;
+  readonly sizeBytes: number;
+  readonly sha256: string;
+}
+
+/** Records a stored object. The lab and the person come from the context. */
+export async function insertFile(tx: TenantDb, file: FileRecord): Promise<void> {
+  await tx.execute(
+    sql`INSERT INTO app.files
+          (id, tenant_id, kind, storage_key, mime_type, size_bytes, sha256, uploaded_by)
+        VALUES (${file.id}, app.current_tenant_id(), ${file.kind}::app.file_kind,
+                ${file.storageKey}, ${file.mimeType}, ${file.sizeBytes}, ${file.sha256},
+                app.current_user_id())`,
+  );
+}
+
+/** A file of the current lab, or null. */
+export async function getFile(tx: TenantDb, id: string): Promise<FileRecord | null> {
+  const result = await tx.execute<{
+    id: string;
+    kind: string;
+    storage_key: string;
+    mime_type: string;
+    size_bytes: string | number;
+    sha256: string;
+  }>(
+    sql`SELECT id, kind::text AS kind, storage_key, mime_type, size_bytes, sha256
+          FROM app.files WHERE id = ${id}`,
+  );
+  const r = result.rows[0];
+  if (!r) return null;
+  return {
+    id: r.id,
+    kind: r.kind,
+    storageKey: r.storage_key,
+    mimeType: r.mime_type,
+    sizeBytes: Number(r.size_bytes),
+    sha256: r.sha256,
+  };
+}
+
+/** Writes the audit event for a download link. Who and when are stamped by the database. */
+export async function recordDownload(tx: TenantDb, fileId: string, kind: string): Promise<void> {
+  await tx.execute(
+    sql`INSERT INTO audit.audit_events (tenant_id, action, entity_type, entity_id, changes)
+        VALUES (app.current_tenant_id(), 'read.file_link', 'files', ${fileId},
+                ${JSON.stringify({ kind })}::jsonb)`,
+  );
+}

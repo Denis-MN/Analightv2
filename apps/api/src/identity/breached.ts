@@ -5,58 +5,51 @@
 // and a bundled list when it is down. Subprocessor register entry SP-01
 // (D-78, approved 11 Dec). The bundled list is always consulted too.
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 
 export interface BreachedPasswords {
   isBreached(password: string): Promise<boolean>;
 }
 
-/** Passwords long enough to pass the length rule but known from breach lists. */
-const KNOWN_BREACHED = [
-  '1234567890',
-  '12345678910',
-  '123456789012',
-  '1234567890123456',
-  '0987654321',
-  '1q2w3e4r5t',
-  '1q2w3e4r5t6y',
-  'qwertyuiop',
-  'qwertyuiop123',
-  'qwertyuiopasdfgh',
-  'asdfghjkl;',
-  'zxcvbnm123',
-  'password12',
-  'password123',
-  'password1234',
-  'password12345',
-  'passwordpassword',
-  'iloveyou123',
-  'abcdefghij',
-  'abcdefghijklmnop',
-  'abc123abc123',
-  'qazwsxedcrfv',
-  'qazwsxedcrfvtgb',
-  '1qaz2wsx3edc',
-  '1qaz2wsx3edc4rfv',
-  'letmein123',
-  'welcome123',
-  'admin12345',
-  'administrator',
-  'changeme123',
-  '1111111111',
-  '0000000000',
-  '123123123123',
-  'aaaaaaaaaa',
-  'football123',
-  'princess123',
-  'monkey12345',
-  'sunshine123',
-  'trustno1trustno1',
-  'correcthorsebatterystaple',
-] as const;
+const LIST_FILE = new URL('../../assets/breached-passwords.bin', import.meta.url);
+const ENTRY_BYTES = 8;
+const LIST_ENTRIES = 100_000;
 
+/** Known from breach lists, but not in the bundled file. */
+const ALSO_KNOWN = ['trustno1trustno1', 'correcthorsebatterystaple'] as const;
+
+/** The start of the SHA-1, as scripts/build-breached-list.mjs stores it. */
+const entryFor = (password: string): Buffer =>
+  createHash('sha1').update(password.toLowerCase(), 'utf8').digest().subarray(0, ENTRY_BYTES);
+
+function contains(list: Buffer, entry: Buffer): boolean {
+  let low = 0;
+  let high = list.length / ENTRY_BYTES - 1;
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    const order = list.compare(entry, 0, ENTRY_BYTES, mid * ENTRY_BYTES, (mid + 1) * ENTRY_BYTES);
+    if (order === 0) return true;
+    if (order < 0) low = mid + 1;
+    else high = mid - 1;
+  }
+  return false;
+}
+
+/**
+ * The 100,000 most common breached passwords of 10 characters or more, as
+ * sorted hash prefixes (SEC-C-33, assets/README.md). A missing or cut file
+ * stops the API at start-up, so the check can't quietly become weaker.
+ */
 export function bundledList(extra: readonly string[] = []): BreachedPasswords {
-  const known = new Set([...KNOWN_BREACHED, ...extra].map((p) => p.toLowerCase()));
-  return { isBreached: (password) => Promise.resolve(known.has(password.toLowerCase())) };
+  const list = readFileSync(LIST_FILE);
+  if (list.length !== LIST_ENTRIES * ENTRY_BYTES) {
+    throw new Error('The bundled breached password list is damaged');
+  }
+  const also = new Set([...ALSO_KNOWN, ...extra].map((p) => p.toLowerCase()));
+  return {
+    isBreached: (password) =>
+      Promise.resolve(also.has(password.toLowerCase()) || contains(list, entryFor(password))),
+  };
 }
 
 export const PWNED_RANGE_URL = 'https://api.pwnedpasswords.com/range/';

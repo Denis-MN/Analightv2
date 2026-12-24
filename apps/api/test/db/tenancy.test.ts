@@ -18,6 +18,7 @@ import {
 } from '../../src/routes/tenancy.js';
 import {
   headerSessions,
+  MemoryStorage,
   MFA_AGE_HEADER,
   send,
   SESSION_AGE_HEADER,
@@ -142,6 +143,7 @@ beforeEach(async () => {
   app = buildApp({
     database: db,
     identity,
+    storage: new MemoryStorage(),
     authenticator: headerSessions,
     webOrigins: [WEB_ORIGIN],
     logLevel: 'silent',
@@ -367,6 +369,23 @@ describe('lab profile and region (REQ-SET-01, SET-06)', () => {
       { as: admin },
     );
     expect(changed.json<{ licenceReviewRequired: boolean }>().licenceReviewRequired).toBe(true);
+  });
+
+  it('flags a verified lab for review when it is renamed (SEC-C-32)', async () => {
+    const admin = await newPerson();
+    const rename = async (verified: boolean, body: object) => {
+      const lab = await newLab();
+      await addMember(lab, admin, ['lab_admin']);
+      if (verified) await asOwner(lab, sql`UPDATE app.tenants SET licence_verified_at = now()`);
+      const { version } = (
+        await call('GET', `/labs/${lab}/settings`, undefined, { as: admin })
+      ).json<{ version: number }>();
+      const r = await call('PATCH', `/labs/${lab}/settings`, { version, ...body }, { as: admin });
+      return r.json<{ licenceReviewRequired: boolean }>().licenceReviewRequired;
+    };
+    expect(await rename(true, { name: 'Renamed Synthetic Lab' })).toBe(true);
+    expect(await rename(true, { name: 'Synthetic Lab', city: 'Testville' })).toBe(false);
+    expect(await rename(false, { name: 'Renamed Synthetic Lab' })).toBe(false);
   });
 
   it('refuses status, slug or review fields, and bad values', async () => {
@@ -782,6 +801,40 @@ describe('invitations (REQ-ACC-06, D-38, SEC-B-32, SEC-B-35)', () => {
       Object.keys(r.json<{ data: Record<string, unknown>[] }>().data[0] ?? {}).sort();
     expect(a.statusCode).toBe(b.statusCode);
     expect(shape(a)).toEqual(shape(b));
+  });
+
+  it('needs fresh MFA for any invitation or resend in an active lab (SEC-C-31)', async () => {
+    const { lab, admin } = await labWithAdmin();
+    const invitee = await newPerson();
+    const body = { invitations: [{ email: invitee.email, roles: ['receptionist'] }] };
+    const stale = await call('POST', `/labs/${lab}/invitations`, body, {
+      as: admin,
+      key: key(),
+      mfa: '3600',
+    });
+    expect(code(stale)).toBe('MFA_REQUIRED');
+    const { id } = await invite(lab, admin, invitee.email, ['receptionist']);
+    const resend = await call('POST', `/labs/${lab}/invitations/${id}/resend`, undefined, {
+      as: admin,
+      mfa: '3600',
+    });
+    expect(code(resend)).toBe('MFA_REQUIRED');
+
+    // A pending lab's admin may have no MFA yet, except to invite another admin.
+    const pending = await labWithAdmin('pending_review');
+    const early = await call('POST', `/labs/${pending.lab}/invitations`, body, {
+      as: pending.admin,
+      key: key(),
+      mfa: 'none',
+    });
+    expect(early.statusCode).toBe(201);
+    const adminInvite = await call(
+      'POST',
+      `/labs/${pending.lab}/invitations`,
+      { invitations: [{ email: invitee.email, roles: ['lab_admin'] }] },
+      { as: pending.admin, key: key(), mfa: 'none' },
+    );
+    expect(code(adminInvite)).toBe('MFA_REQUIRED');
   });
 
   it('needs fresh MFA to invite a Lab Admin, and only grantable roles', async () => {

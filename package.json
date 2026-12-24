@@ -24,6 +24,8 @@
     "db:seed": "pnpm --filter @labflow/db seed",
     "test:db": "pnpm db:reset --test && vitest run --config vitest.db.config.ts packages/db/test/db apps/api/test/db",
     "test:gotrue": "docker compose --profile auth up -d --wait gotrue && vitest run --config vitest.gotrue.config.ts",
+    "test:storage": "docker compose --profile storage up -d --wait objectstore && vitest run --config vitest.storage.config.ts",
+    "storage:setup": "pnpm --filter @labflow/api storage:setup",
     "db:migrate": "pnpm --filter @labflow/db migrate",
     "db:reset": "sh scripts/db-reset.sh",
     "test:isolation": "pnpm db:reset --test && vitest run --config vitest.db.config.ts packages/db/test/isolation",

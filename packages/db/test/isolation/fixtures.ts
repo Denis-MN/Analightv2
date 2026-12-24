@@ -15,7 +15,7 @@
 // Values must be synthetic (D-45, D-73): nothing that looks like a real person,
 // lab or patient. app.tenants is the root and is built by the suite.
 
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 
 export type Fixture = (tenantId: string) => Record<string, unknown>;
 
@@ -66,5 +66,13 @@ export const FIXTURES: Readonly<Record<string, FixtureEntry>> = {
     token_hash: randomBytes(32).toString('hex'),
     invited_by: '00000000-0000-4000-8000-000000000001',
     expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+  }),
+  // P0-09. A stored file. The key must sit under the row's own lab.
+  'app.files': (tenantId) => ({
+    kind: 'logo',
+    storage_key: `tenants/${tenantId}/logo/2026/12/${randomUUID()}.png`,
+    mime_type: 'image/png',
+    size_bytes: 1,
+    sha256: '0'.repeat(64),
   }),
 };
