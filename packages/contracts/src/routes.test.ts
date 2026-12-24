@@ -85,6 +85,24 @@ describe('defineRoute', () => {
     ).toThrow(/only for lab routes/);
   });
 
+  it.each([
+    ['password', z.strictObject({ password: z.string() })],
+    ['a nested code', z.strictObject({ items: z.array(z.strictObject({ mfaCode: z.string() })) })],
+    ['a pin', z.strictObject({ PIN: z.string() })],
+    ['a token', z.strictObject({ resetToken: z.string() })],
+    ['an otp', z.strictObject({ otp: z.string() })],
+    ['a secret', z.strictObject({ deep: z.strictObject({ clientSecret: z.string() }) })],
+  ])('refuses an idempotent body carrying %s (SEC-C-28)', (_name, body) => {
+    expect(() => defineRoute({ ...base, method: 'POST', idempotent: true, body })).toThrow(
+      /idempotent body carries a credential/,
+    );
+  });
+
+  it('accepts the same keys on a route that is not idempotent', () => {
+    const body = z.strictObject({ password: z.string() });
+    expect(defineRoute({ ...base, method: 'POST', body }).method).toBe('POST');
+  });
+
   it('refuses an idempotent route that is not a lab route', () => {
     expect(() =>
       defineRoute({

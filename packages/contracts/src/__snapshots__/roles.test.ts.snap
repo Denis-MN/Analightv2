@@ -1,0 +1,13 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`permission matrix > lists every role against every permission exactly as reviewed 1`] = `
+{
+  "auditor": "patients.read patients.export bookings.read orders.read results.read reports.read reports.download catalog.read billing.read providers.read analytics.clinical analytics.financial members.read settings.read audit.read profile.self",
+  "finance_officer": "patients.read bookings.read orders.read catalog.read billing.read billing.adjust billing.payments.record billing.payments.void billing.cancel providers.read providers.manage billing.provider_invoices.manage analytics.financial profile.self",
+  "lab_admin": "patients.read patients.create patients.update patients.merge patients.export bookings.read bookings.manage orders.read orders.create orders.cancel results.read results.enter results.amend reports.read reports.issue reports.download catalog.read catalog.manage billing.read billing.adjust billing.payments.record billing.payments.void billing.cancel providers.read providers.manage billing.provider_invoices.manage analytics.clinical analytics.financial members.read members.invite members.manage roles.manage members.addons.grant settings.read settings.manage settings.approval_policy audit.read profile.self",
+  "lab_manager": "patients.read patients.create patients.update bookings.read bookings.manage orders.read orders.create orders.cancel results.read results.enter results.check results.return results.amend reports.read reports.issue reports.download catalog.read billing.read providers.read analytics.clinical members.read profile.self",
+  "lab_technician": "patients.read patients.create patients.update bookings.read bookings.manage orders.read orders.create orders.cancel results.read results.enter results.amend reports.read reports.issue reports.download catalog.read billing.read analytics.clinical profile.self",
+  "pathologist": "patients.read patients.create bookings.read bookings.manage orders.read orders.create orders.cancel results.read results.enter results.approve results.return results.amend reports.read reports.issue reports.download catalog.read billing.read analytics.clinical profile.self",
+  "receptionist": "patients.read patients.create patients.update bookings.read bookings.manage orders.read orders.create catalog.read billing.read billing.payments.record providers.read profile.self",
+}
+`;

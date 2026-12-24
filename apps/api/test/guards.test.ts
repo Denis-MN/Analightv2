@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { API_ROUTES, defineRoute, type RouteContract } from '@labflow/contracts';
 import { labAccess } from '../src/http/guards.js';
 import { addRoute, canonicalJson, hasTenantKey } from '../src/http/routes.js';
-import { headerSessions, send, testApp, type TestApp } from './helpers.js';
+import { headerSessions, MFA_AGE_HEADER, send, testApp, type TestApp } from './helpers.js';
 
 let t: TestApp;
 afterEach(async () => {
@@ -277,6 +277,7 @@ describe('lab routes', () => {
 describe('cross-lab probe over the route table (doc 10 check 4)', () => {
   // For every lab route: a member of lab A gets 404 under lab B's id, and a
   // body naming a tenant gets 400. Runs on the real table and on test routes.
+  // The session has a fresh MFA code, so step-up routes reach the body check too.
   async function probe(routes: readonly RouteContract[]): Promise<string[]> {
     const failures: string[] = [];
     for (const route of routes.filter((r) => r.access.kind === 'lab')) {
@@ -287,6 +288,7 @@ describe('cross-lab probe over the route table (doc 10 check 4)', () => {
         url: path(labB),
         user,
         ...(route.body ? { payload: {} } : {}),
+        headers: { [MFA_AGE_HEADER]: '0' },
       });
       if (cross.statusCode !== 404)
         failures.push(`${route.id}: lab B gave ${String(cross.statusCode)}`);
@@ -296,6 +298,7 @@ describe('cross-lab probe over the route table (doc 10 check 4)', () => {
           url: path(labA),
           user,
           payload: { tenant_id: labB },
+          headers: { [MFA_AGE_HEADER]: '0' },
         });
         if (tenant.statusCode !== 400)
           failures.push(`${route.id}: tenant_id gave ${String(tenant.statusCode)}`);

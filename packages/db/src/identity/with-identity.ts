@@ -158,12 +158,25 @@ export interface IdentityStore {
     tokenHash: string,
   ): Promise<{ userId: string | null; email: string | null } | null>;
 
+  /** The labs this person has a membership in. Pointers only: check each with withTenant(). */
+  labsOfUser(userId: string): Promise<string[]>;
+  /** What an invitation link shows before sign in (P0-08). */
+  peekInvitation(tokenHash: string): Promise<InvitationPreview | null>;
+
   throttleHit(key: string, policy: ThrottlePolicy): Promise<ThrottleResult>;
   throttleStatus(key: string, windowSeconds: number): Promise<ThrottleStatus>;
   throttleClear(key: string): Promise<void>;
 
   spendCaptcha(solutionHash: string, expiresAt: Date): Promise<boolean>;
   recordEvent(event: AuthEvent): Promise<void>;
+}
+
+export interface InvitationPreview {
+  readonly tenantId: string;
+  readonly email: string;
+  readonly details: unknown;
+  readonly expiresAt: Date;
+  readonly state: 'live' | 'expired' | 'used';
 }
 
 export class IdentityArgumentError extends Error {
@@ -192,6 +205,7 @@ type Column =
   | 'aal'
   | 'codes_left'
   | 'created_at'
+  | 'details'
   | 'email'
   | 'email_verified'
   | 'enabled'
@@ -217,6 +231,7 @@ type Column =
   | 'shared_computer'
   | 'state'
   | 'status'
+  | 'tenant_id'
   | 'user_agent'
   | 'user_id';
 type Row = Partial<Readonly<Record<Column, unknown>>>;
@@ -419,6 +434,23 @@ function storeFor(client: PoolClient): IdentityStore {
       ]);
       if (!r) return null;
       return { userId: textOrNull(r.user_id), email: textOrNull(r.email) };
+    },
+
+    async labsOfUser(userId) {
+      const found = await rows('SELECT * FROM identity.labs_of_user($1)', [uuid(userId)]);
+      return found.map((r) => text(r.tenant_id));
+    },
+
+    async peekInvitation(tokenHash) {
+      const r = await one('SELECT * FROM identity.invitation_peek($1)', [digest(tokenHash)]);
+      if (!r) return null;
+      return {
+        tenantId: text(r.tenant_id),
+        email: text(r.email),
+        details: r.details,
+        expiresAt: date(r.expires_at),
+        state: r.state as InvitationPreview['state'],
+      };
     },
 
     async throttleHit(key, p) {

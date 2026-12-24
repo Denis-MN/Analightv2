@@ -43,6 +43,9 @@ jobs:
       # REQ-TEN-04: blocks merge. Never skip, weaken or mark flaky.
       - name: Tenant isolation suite
         run: pnpm test:isolation
+      # SEC-C-29: the GoTrue adapter against the real login service, same image as a laptop.
+      - name: Login service tests
+        run: pnpm test:gotrue
       - name: Validate local stack file
         run: docker compose --profile all config --quiet
 

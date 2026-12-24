@@ -174,6 +174,8 @@ export function sessionManager(options: SessionManagerOptions): SessionManager {
           const base = {
             userId: s.userId,
             sessionId: s.sessionId,
+            aal: s.aal,
+            createdAt: s.createdAt,
             mfaVerifiedAt: s.mfaVerifiedAt,
             sharedComputer: s.sharedComputer,
             expiresAt: s.expiresAt,

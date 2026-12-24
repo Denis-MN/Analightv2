@@ -5,16 +5,19 @@
 //     session cookie (identity/sessions.ts).
 //   * MembershipSource: is this user an active member of this lab, and what
 //     may they do there? P0-08 answers it from memberships, through
-//     withTenant(). Until then nobody is a member of any lab.
+//     withTenant() (tenancy/memberships.ts).
 // The route runner (routes.ts) applies the answers. Handlers never see a lab
 // the user isn't an active member of.
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import type { Permission, TenantStatus } from '@labflow/contracts';
+import type { Permission, RoleKey, TenantStatus } from '@labflow/contracts';
 
 export interface Session {
   readonly userId: string;
   readonly sessionId: string;
   readonly state: 'mfa_pending' | 'active' | 'locked';
+  /** 2 once an MFA code was accepted in this session. */
+  readonly aal: 1 | 2;
+  readonly createdAt: Date;
   /** When the last MFA code was accepted in this session. Step-up needs it within 15 minutes. */
   readonly mfaVerifiedAt: Date | null;
   readonly sharedComputer: boolean;
@@ -39,7 +42,10 @@ export function isMfaFresh(session: Session): boolean {
 export interface Membership {
   readonly membershipId: string;
   readonly tenantStatus: TenantStatus;
+  readonly roles: ReadonlySet<RoleKey>;
   readonly permissions: ReadonlySet<Permission>;
+  /** "Sign out of this lab" (SEC-B-12): sessions created before this can't use the lab. */
+  readonly labSignoutAt: Date | null;
 }
 
 export interface MembershipQuery {
@@ -54,7 +60,7 @@ export interface MembershipSource {
   find(query: MembershipQuery): Promise<Membership | null>;
 }
 
-/** Until P0-08: nobody is a member of any lab. */
+/** Nobody is a member of any lab. For unit tests of routes outside labs. */
 export const noMemberships: MembershipSource = { find: () => Promise.resolve(null) };
 
 export type LabAccess = 'open' | 'read_only' | 'hidden';

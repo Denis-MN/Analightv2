@@ -8,4 +8,6 @@ export * from './openapi.js';
 export * from './permissions.js';
 export * from './problem.js';
 export * from './redact.js';
+export * from './roles.js';
 export * from './routes.js';
+export * from './tenancy.js';

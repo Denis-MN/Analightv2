@@ -1,10 +1,8 @@
-// Starts the API (P0-06, P0-07). `pnpm --filter @labflow/api dev` locally.
-// Memberships arrive in P0-08: until then every lab route answers 404.
+// Starts the API (P0-06, P0-07, P0-08). `pnpm --filter @labflow/api dev` locally.
 import { createDatabase } from '@labflow/db';
 import { buildApp } from './app.js';
 import { loadConfig } from './config.js';
-import { noMemberships } from './http/guards.js';
-import { bundledList } from './identity/breached.js';
+import { bundledList, pwnedRange } from './identity/breached.js';
 import { altcha } from './identity/captcha.js';
 import { notSending } from './identity/email.js';
 import { goTrue } from './identity/idp.js';
@@ -21,7 +19,6 @@ const keys = createIdentityKeys(config.authSecret, config.mfaKeys);
 const email = notSending;
 const app = buildApp({
   database,
-  memberships: noMemberships,
   webOrigins: config.webOrigins,
   logLevel: config.logLevel,
   identity: {
@@ -32,7 +29,7 @@ const app = buildApp({
       cost: config.captchaCost,
       maxCounter: config.captchaMaxCounter,
     }),
-    breached: bundledList(),
+    breached: pwnedRange({ fallback: bundledList() }),
     email,
     sessions: sessionManager({ database, keys, email }),
     webUrl: config.webOrigins[0] ?? 'http://localhost:5173',

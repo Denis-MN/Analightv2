@@ -1,0 +1,904 @@
+// Tenancy core against Postgres (P0-08). REQ-ACC-01, 02, 05, 06, 08 to 11,
+// SET-01, SET-06, D-37, D-38, SEC-B-01, SEC-B-03, SEC-B-12, SEC-B-32, SEC-B-35.
+//
+// Real memberships, roles, invitations and identity functions. Sessions come
+// from the x-test-* headers (helpers.ts), so each test picks who is calling
+// and how fresh their MFA is. All labs and people are synthetic (D-45, D-73).
+import { randomUUID } from 'node:crypto';
+import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { sql, type SQL } from 'drizzle-orm';
+import { HEADERS, type RoleKey } from '@labflow/contracts';
+import { createDatabase, type Database } from '@labflow/db';
+import { buildApp } from '../../src/app.js';
+import {
+  INVITES_PER_ADMIN_PER_DAY,
+  INVITES_WHILE_PENDING,
+  UNVERIFIED_LAB_NAME,
+} from '../../src/routes/tenancy.js';
+import {
+  headerSessions,
+  MFA_AGE_HEADER,
+  send,
+  SESSION_AGE_HEADER,
+  STATE_HEADER,
+  testIdentity,
+  WEB_ORIGIN,
+} from '../helpers.js';
+
+let db: Database;
+let ownerDb: Database;
+let app: FastifyInstance;
+let identity: ReturnType<typeof testIdentity>;
+
+function testUrl(key: 'DATABASE_TEST_OWNER_URL' | 'DATABASE_TEST_URL'): string {
+  const value = process.env[key];
+  if (!value) throw new Error(`${key} is not set. Copy .env.example to .env`);
+  if (new URL(value).pathname !== '/labflow_test') throw new Error(`${key} must use labflow_test`);
+  return value;
+}
+
+type Row = Record<string, unknown>;
+
+/** Setup and checks as the schema owner, inside one lab (FORCE RLS applies to the owner too). */
+async function asOwner(lab: string, query: SQL): Promise<Row[]> {
+  const ctx = { tenantId: lab, userId: randomUUID(), requestId: 'test-setup' };
+  const result = (await ownerDb.withTenant(ctx, (tx) => tx.execute(query))) as { rows: Row[] };
+  return result.rows;
+}
+
+type LabStatus = 'pending_review' | 'active' | 'suspended' | 'deactivated';
+
+async function newLab(status: LabStatus = 'active', name = 'Synthetic Lab'): Promise<string> {
+  const id = randomUUID();
+  await asOwner(
+    id,
+    sql`INSERT INTO app.tenants (id, slug, name, status)
+        VALUES (${id}, ${`lab-${id.slice(0, 8)}`}, ${name}, ${status}::app.tenant_status)`,
+  );
+  return id;
+}
+
+interface Person {
+  readonly id: string;
+  readonly email: string;
+}
+
+async function newPerson(verified = true, name = 'Synthetic Person'): Promise<Person> {
+  const id = randomUUID();
+  const email = `person-${id.slice(0, 8)}@example.test`;
+  await asOwner(
+    randomUUID(),
+    sql`INSERT INTO identity.users (id, email, full_name, email_verified_at)
+        VALUES (${id}, ${email}, ${name}, ${verified ? sql`now()` : sql`NULL`})`,
+  );
+  return { id, email };
+}
+
+/** A member with these roles, granted by nobody (setup). Returns the membership id. */
+async function addMember(lab: string, person: Person, roles: readonly RoleKey[]): Promise<string> {
+  const [m] = await asOwner(
+    lab,
+    sql`INSERT INTO app.memberships (tenant_id, user_id) VALUES (${lab}, ${person.id}) RETURNING id`,
+  );
+  const id = String(m?.['id']);
+  for (const role of roles) {
+    await asOwner(
+      lab,
+      sql`INSERT INTO app.membership_roles (tenant_id, membership_id, role)
+          VALUES (${lab}, ${id}, ${role}::app.role_key)`,
+    );
+  }
+  return id;
+}
+
+interface Call {
+  readonly as?: Person;
+  /** Seconds since the last MFA code. Default '0': fresh, so aal 2. 'none': no MFA. */
+  readonly mfa?: string;
+  readonly sessionAge?: string;
+  readonly key?: string;
+}
+
+function call(
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH',
+  url: string,
+  payload?: object,
+  opts: Call = {},
+): Promise<LightMyRequestResponse> {
+  const headers: Record<string, string> = {};
+  if (opts.mfa !== 'none') headers[MFA_AGE_HEADER] = opts.mfa ?? '0';
+  if (opts.sessionAge) headers[SESSION_AGE_HEADER] = opts.sessionAge;
+  if (opts.key) headers[HEADERS.idempotencyKey] = opts.key;
+  return send(app, {
+    method,
+    url: `/api/v1${url}`,
+    ...(opts.as ? { user: opts.as.id } : {}),
+    ...(payload ? { payload } : {}),
+    headers,
+  });
+}
+
+const code = (r: LightMyRequestResponse): string => r.json<{ code: string }>().code;
+const key = (): string => `test-key-${randomUUID()}`;
+
+beforeAll(() => {
+  db = createDatabase({ connectionString: testUrl('DATABASE_TEST_URL'), max: 4 });
+  ownerDb = createDatabase({ connectionString: testUrl('DATABASE_TEST_OWNER_URL'), max: 2 });
+});
+
+afterAll(async () => {
+  await app.close();
+  await db.close();
+  await ownerDb.close();
+});
+
+let started = false;
+
+beforeEach(async () => {
+  if (started) await app.close();
+  started = true;
+  identity = testIdentity(db);
+  app = buildApp({
+    database: db,
+    identity,
+    authenticator: headerSessions,
+    webOrigins: [WEB_ORIGIN],
+    logLevel: 'silent',
+  });
+  await app.ready();
+});
+
+describe('who may open a lab (REQ-ACC-01, ACC-11, doc 05)', () => {
+  it('gives a member their context and anyone else 404', async () => {
+    const lab = await newLab();
+    const admin = await newPerson();
+    const stranger = await newPerson();
+    await addMember(lab, admin, ['lab_admin']);
+
+    const mine = await call('GET', `/labs/${lab}/context`, undefined, { as: admin });
+    expect(mine.statusCode).toBe(200);
+    const body = mine.json<{ roles: string[]; permissions: string[]; grantableRoles: string[] }>();
+    expect(body.roles).toEqual(['lab_admin']);
+    expect(body.permissions).toContain('members.invite');
+    expect(body.permissions).not.toContain('results.approve');
+    expect(body.grantableRoles).toHaveLength(7);
+
+    const other = await call('GET', `/labs/${lab}/context`, undefined, { as: stranger });
+    expect(other.statusCode).toBe(404);
+    expect(code(other)).toBe('LAB_NOT_FOUND');
+  });
+
+  it('requires MFA for a Lab Admin of an active lab, not of a pending one (D-37)', async () => {
+    const active = await newLab('active');
+    const pending = await newLab('pending_review');
+    const admin = await newPerson();
+    await addMember(active, admin, ['lab_admin']);
+    await addMember(pending, admin, ['lab_admin']);
+
+    const noMfa = await call('GET', `/labs/${active}/context`, undefined, {
+      as: admin,
+      mfa: 'none',
+    });
+    expect(noMfa.statusCode).toBe(403);
+    expect(code(noMfa)).toBe('MFA_ENROLMENT_REQUIRED');
+    const pendingOk = await call('GET', `/labs/${pending}/context`, undefined, {
+      as: admin,
+      mfa: 'none',
+    });
+    expect(pendingOk.statusCode).toBe(200);
+  });
+
+  it('lets a technician in without MFA', async () => {
+    const lab = await newLab();
+    const tech = await newPerson();
+    await addMember(lab, tech, ['lab_technician']);
+    const r = await call('GET', `/labs/${lab}/context`, undefined, { as: tech, mfa: 'none' });
+    expect(r.statusCode).toBe(200);
+  });
+
+  it('shuts a suspended member out of that lab only, on the next request (REQ-ACC-11)', async () => {
+    const labA = await newLab();
+    const labB = await newLab();
+    const admin = await newPerson();
+    const tech = await newPerson();
+    await addMember(labA, admin, ['lab_admin']);
+    const techInA = await addMember(labA, tech, ['lab_technician']);
+    await addMember(labB, tech, ['lab_technician']);
+
+    const s = await call('POST', `/labs/${labA}/members/${techInA}/suspend`, {}, { as: admin });
+    expect(s.statusCode).toBe(200);
+    expect(s.json<{ status: string }>().status).toBe('suspended');
+
+    expect((await call('GET', `/labs/${labA}/context`, undefined, { as: tech })).statusCode).toBe(
+      404,
+    );
+    expect((await call('GET', `/labs/${labB}/context`, undefined, { as: tech })).statusCode).toBe(
+      200,
+    );
+
+    const back = await call('POST', `/labs/${labA}/members/${techInA}/reactivate`, undefined, {
+      as: admin,
+    });
+    expect(back.statusCode).toBe(200);
+    expect((await call('GET', `/labs/${labA}/context`, undefined, { as: tech })).statusCode).toBe(
+      200,
+    );
+  });
+
+  it('lets only Lab Admins into a suspended lab, read only (doc 05 §1)', async () => {
+    const lab = await newLab('suspended');
+    const admin = await newPerson();
+    const tech = await newPerson();
+    await addMember(lab, admin, ['lab_admin']);
+    await addMember(lab, tech, ['lab_technician']);
+    expect((await call('GET', `/labs/${lab}/settings`, undefined, { as: admin })).statusCode).toBe(
+      200,
+    );
+    const write = await call(
+      'PATCH',
+      `/labs/${lab}/settings`,
+      { version: 1, city: 'Testville' },
+      {
+        as: admin,
+      },
+    );
+    expect(code(write)).toBe('LAB_READ_ONLY');
+    expect((await call('GET', `/labs/${lab}/context`, undefined, { as: tech })).statusCode).toBe(
+      404,
+    );
+  });
+
+  it('signs a member out of one lab, not out of LabFlow (SEC-B-12)', async () => {
+    const labA = await newLab();
+    const labB = await newLab();
+    const admin = await newPerson();
+    const tech = await newPerson();
+    await addMember(labA, admin, ['lab_admin']);
+    const techInA = await addMember(labA, tech, ['lab_technician']);
+    await addMember(labB, tech, ['lab_technician']);
+
+    const out = await call('POST', `/labs/${labA}/members/${techInA}/lab-signout`, undefined, {
+      as: admin,
+    });
+    expect(out.statusCode).toBe(204);
+    const old = await call('GET', `/labs/${labA}/context`, undefined, {
+      as: tech,
+      sessionAge: '120',
+    });
+    expect(code(old)).toBe('LAB_SESSION_ENDED');
+    const otherLab = await call('GET', `/labs/${labB}/context`, undefined, {
+      as: tech,
+      sessionAge: '120',
+    });
+    expect(otherLab.statusCode).toBe(200);
+    // Signing in again gives a new session, which works.
+    await new Promise((r) => setTimeout(r, 1100));
+    const fresh = await call('GET', `/labs/${labA}/context`, undefined, {
+      as: tech,
+      sessionAge: '0',
+    });
+    expect(fresh.statusCode).toBe(200);
+  });
+});
+
+describe('the lab picker (REQ-ACC-05)', () => {
+  it('lists active memberships in open labs, sorted by name', async () => {
+    const person = await newPerson();
+    const zeta = await newLab('active', 'Zeta Synthetic Lab');
+    const alpha = await newLab('pending_review', 'Alpha Synthetic Lab');
+    const gone = await newLab('deactivated', 'Gone Synthetic Lab');
+    const left = await newLab('active', 'Left Synthetic Lab');
+    await addMember(zeta, person, ['receptionist']);
+    await addMember(alpha, person, ['lab_admin']);
+    await addMember(gone, person, ['lab_admin']);
+    const leftId = await addMember(left, person, ['receptionist']);
+    await asOwner(
+      left,
+      sql`UPDATE app.memberships SET status = 'removed', removed_at = now() WHERE id = ${leftId}`,
+    );
+
+    const r = await call('GET', '/me/labs', undefined, { as: person });
+    expect(r.statusCode).toBe(200);
+    const labs = r.json<{ data: { id: string; roles: string[]; status: string }[] }>().data;
+    expect(labs.map((l) => l.id)).toEqual([alpha, zeta]);
+    expect(labs[0]?.roles).toEqual(['lab_admin']);
+  });
+
+  it('needs a session', async () => {
+    expect((await call('GET', '/me/labs')).statusCode).toBe(401);
+  });
+});
+
+describe('lab profile and region (REQ-SET-01, SET-06)', () => {
+  it('starts in Kenya, KES and East Africa Time, and saves changes with a version', async () => {
+    const lab = await newLab();
+    const admin = await newPerson();
+    await addMember(lab, admin, ['lab_admin']);
+    const r = await call('GET', `/labs/${lab}/settings`, undefined, { as: admin });
+    const before = r.json<{
+      countryCode: string;
+      currency: string;
+      timezone: string;
+      version: number;
+    }>();
+    expect(before).toMatchObject({
+      countryCode: 'KE',
+      currency: 'KES',
+      timezone: 'Africa/Nairobi',
+    });
+
+    const saved = await call(
+      'PATCH',
+      `/labs/${lab}/settings`,
+      { version: before.version, city: 'Testville', phone: '+254 700 000000', poBox: '00000' },
+      { as: admin },
+    );
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json<{ city: string; version: number }>()).toMatchObject({
+      city: 'Testville',
+      version: before.version + 1,
+    });
+
+    const stale = await call(
+      'PATCH',
+      `/labs/${lab}/settings`,
+      { version: before.version, city: 'Elsewhere' },
+      { as: admin },
+    );
+    expect(stale.statusCode).toBe(409);
+    expect(code(stale)).toBe('VERSION_CONFLICT');
+  });
+
+  it('flags a verified lab for review when its licence number changes', async () => {
+    const lab = await newLab();
+    const admin = await newPerson();
+    await addMember(lab, admin, ['lab_admin']);
+    await asOwner(
+      lab,
+      sql`UPDATE app.tenants SET licence_number = 'TST-0001', licence_verified_at = now()`,
+    );
+    const r = await call('GET', `/labs/${lab}/settings`, undefined, { as: admin });
+    const { version } = r.json<{ version: number }>();
+    const changed = await call(
+      'PATCH',
+      `/labs/${lab}/settings`,
+      { version, licenceNumber: 'TST-0002' },
+      { as: admin },
+    );
+    expect(changed.json<{ licenceReviewRequired: boolean }>().licenceReviewRequired).toBe(true);
+  });
+
+  it('refuses status, slug or review fields, and bad values', async () => {
+    const lab = await newLab();
+    const admin = await newPerson();
+    await addMember(lab, admin, ['lab_admin']);
+    for (const body of [
+      { version: 1, status: 'active' },
+      { version: 1, slug: 'other' },
+      { version: 1, licenceReviewRequired: false },
+      { version: 1, timezone: 'Not/AZone' },
+      { version: 1, currency: 'kes' },
+    ]) {
+      const r = await call('PATCH', `/labs/${lab}/settings`, body, { as: admin });
+      expect(r.statusCode, JSON.stringify(body)).toBe(400);
+    }
+  });
+
+  it('keeps settings away from Finance and from non-admins', async () => {
+    const lab = await newLab();
+    const finance = await newPerson();
+    await addMember(lab, finance, ['finance_officer']);
+    expect(
+      (await call('GET', `/labs/${lab}/settings`, undefined, { as: finance })).statusCode,
+    ).toBe(403);
+    expect(
+      (await call('PATCH', `/labs/${lab}/settings`, { version: 1, city: 'X' }, { as: finance }))
+        .statusCode,
+    ).toBe(403);
+  });
+});
+
+describe('members (REQ-ACC-08 to 11, SEC-B-01)', () => {
+  it('lists members with names from identity, and changes only report fields', async () => {
+    const lab = await newLab();
+    const admin = await newPerson(true, 'Admin Person');
+    const doc = await newPerson(true, 'Doctor Person');
+    await addMember(lab, admin, ['lab_admin']);
+    const docId = await addMember(lab, doc, ['pathologist']);
+
+    const list = await call('GET', `/labs/${lab}/members`, undefined, { as: admin });
+    const data = list.json<{
+      data: { id: string; fullName: string; email: string; isYou: boolean }[];
+    }>().data;
+    expect(data.map((m) => m.fullName)).toEqual(['Admin Person', 'Doctor Person']);
+    expect(data.find((m) => m.isYou)?.fullName).toBe('Admin Person');
+    expect(data.find((m) => m.id === docId)?.email).toBe(doc.email);
+
+    const ok = await call(
+      'PATCH',
+      `/labs/${lab}/members/${docId}`,
+      { version: 1, title: 'Consultant (synthetic)', registrationNumber: 'TST-REG-1' },
+      { as: admin },
+    );
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json<{ title: string }>().title).toBe('Consultant (synthetic)');
+
+    for (const field of ['email', 'fullName', 'password', 'mfaEnabled']) {
+      const r = await call(
+        'PATCH',
+        `/labs/${lab}/members/${docId}`,
+        { version: 2, [field]: 'x' },
+        { as: admin },
+      );
+      expect(r.statusCode, field).toBe(400);
+    }
+  });
+
+  it('never shows another lab its members, even by id', async () => {
+    const labA = await newLab();
+    const labB = await newLab();
+    const admin = await newPerson();
+    const other = await newPerson();
+    await addMember(labA, admin, ['lab_admin']);
+    const otherId = await addMember(labB, other, ['lab_technician']);
+    const r = await call(
+      'PATCH',
+      `/labs/${labA}/members/${otherId}`,
+      { version: 1, title: 'X' },
+      {
+        as: admin,
+      },
+    );
+    expect(r.statusCode).toBe(404);
+    const list = await call('GET', `/labs/${labA}/members`, undefined, { as: admin });
+    expect(list.json<{ data: unknown[] }>().data).toHaveLength(1);
+  });
+
+  it('changes roles with fresh MFA, never your own, keeping history (REQ-ACC-09)', async () => {
+    const lab = await newLab();
+    const admin = await newPerson();
+    const tech = await newPerson();
+    const adminId = await addMember(lab, admin, ['lab_admin']);
+    const techId = await addMember(lab, tech, ['lab_technician']);
+
+    const stale = await call(
+      'PUT',
+      `/labs/${lab}/members/${techId}/roles`,
+      { roles: ['lab_technician', 'receptionist'] },
+      { as: admin, mfa: '3600' },
+    );
+    expect(code(stale)).toBe('MFA_REQUIRED');
+
+    const ok = await call(
+      'PUT',
+      `/labs/${lab}/members/${techId}/roles`,
+      { roles: ['receptionist'] },
+      { as: admin },
+    );
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json<{ roles: string[] }>().roles).toEqual(['receptionist']);
+
+    const self = await call(
+      'PUT',
+      `/labs/${lab}/members/${adminId}/roles`,
+      { roles: ['lab_admin', 'pathologist'] },
+      { as: admin },
+    );
+    expect(code(self)).toBe('ROLE_NOT_GRANTABLE');
+
+    const notAdmin = await call(
+      'PUT',
+      `/labs/${lab}/members/${adminId}/roles`,
+      { roles: ['receptionist'] },
+      { as: tech },
+    );
+    expect(notAdmin.statusCode).toBe(403);
+
+    const history = await asOwner(
+      lab,
+      sql`SELECT role::text, revoked_at IS NOT NULL AS revoked, granted_by IS NOT NULL AS by
+            FROM app.membership_roles WHERE membership_id = ${techId} ORDER BY granted_at, role`,
+    );
+    expect(history).toEqual([
+      { role: 'lab_technician', revoked: true, by: false },
+      { role: 'receptionist', revoked: false, by: true },
+    ]);
+  });
+
+  it('keeps the last Lab Admin, in the API and in the database (REQ-ACC-10)', async () => {
+    const lab = await newLab();
+    const admin = await newPerson();
+    const other = await newPerson();
+    const adminId = await addMember(lab, admin, ['lab_admin']);
+    const otherId = await addMember(lab, other, ['lab_admin']);
+
+    // Two admins: one may go.
+    const r1 = await call('POST', `/labs/${lab}/members/${otherId}/suspend`, {}, { as: admin });
+    expect(r1.statusCode).toBe(200);
+    // Now admin is the last one. Removing themselves is refused.
+    const r2 = await call('POST', `/labs/${lab}/members/${adminId}/remove`, {}, { as: admin });
+    expect(code(r2)).toBe('LAST_LAB_ADMIN');
+
+    // The database refuses it too, whoever asks, at COMMIT.
+    const failed = await asOwner(
+      lab,
+      sql`UPDATE app.membership_roles SET revoked_at = now(), revoked_by = ${admin.id}
+           WHERE membership_id = ${adminId}`,
+    ).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(failed).toMatchObject({ cause: { code: '23514', message: 'LAST_LAB_ADMIN' } });
+  });
+
+  it('revokes a role once and never brings it back (audit history)', async () => {
+    const lab = await newLab();
+    const admin = await newPerson();
+    const tech = await newPerson();
+    await addMember(lab, admin, ['lab_admin']);
+    const techId = await addMember(lab, tech, ['lab_technician', 'receptionist']);
+    await asOwner(
+      lab,
+      sql`UPDATE app.membership_roles SET revoked_at = now(), revoked_by = ${admin.id}
+           WHERE membership_id = ${techId} AND role = 'receptionist'`,
+    );
+    const undo = await asOwner(
+      lab,
+      sql`UPDATE app.membership_roles SET revoked_at = NULL, revoked_by = NULL
+           WHERE membership_id = ${techId} AND role = 'receptionist'`,
+    ).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(undo).not.toBeNull();
+    const rename = await asOwner(
+      lab,
+      sql`UPDATE app.membership_roles SET (role, granted_at) = ('lab_admin', now())
+           WHERE membership_id = ${techId} AND role = 'lab_technician'`,
+    ).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(rename).not.toBeNull();
+  });
+
+  it('warns before losing the last approver (W-19)', async () => {
+    const lab = await newLab();
+    const admin = await newPerson();
+    const doc = await newPerson();
+    await addMember(lab, admin, ['lab_admin']);
+    const docId = await addMember(lab, doc, ['pathologist']);
+
+    const warn = await call('POST', `/labs/${lab}/members/${docId}/suspend`, {}, { as: admin });
+    expect(code(warn)).toBe('LAST_APPROVER');
+    const ok = await call(
+      'POST',
+      `/labs/${lab}/members/${docId}/suspend`,
+      { confirmLastApprover: true },
+      { as: admin },
+    );
+    expect(ok.statusCode).toBe(200);
+  });
+
+  it('removes a member but keeps the row (REQ-ACC-11)', async () => {
+    const lab = await newLab();
+    const admin = await newPerson();
+    const tech = await newPerson();
+    await addMember(lab, admin, ['lab_admin']);
+    const techId = await addMember(lab, tech, ['lab_technician']);
+    const r = await call('POST', `/labs/${lab}/members/${techId}/remove`, {}, { as: admin });
+    expect(r.statusCode).toBe(204);
+    const list = await call('GET', `/labs/${lab}/members`, undefined, { as: admin });
+    expect(list.json<{ data: { id: string }[] }>().data.map((m) => m.id)).not.toContain(techId);
+    const [row] = await asOwner(lab, sql`SELECT status FROM app.memberships WHERE id = ${techId}`);
+    expect(row?.['status']).toBe('removed');
+    const again = await call('POST', `/labs/${lab}/members/${techId}/reactivate`, undefined, {
+      as: admin,
+    });
+    expect(again.statusCode).toBe(404);
+  });
+
+  it('emails a reset link and shows the admin no password (REQ-ACC-08)', async () => {
+    const lab = await newLab();
+    const admin = await newPerson();
+    const tech = await newPerson();
+    await addMember(lab, admin, ['lab_admin']);
+    const techId = await addMember(lab, tech, ['lab_technician']);
+    const r = await call('POST', `/labs/${lab}/members/${techId}/send-password-reset`, undefined, {
+      as: admin,
+    });
+    expect(r.statusCode).toBe(202);
+    expect(r.json()).toEqual({ status: 'sent' });
+    const mail = identity.email.last('reset_password', tech.email);
+    expect(mail?.kind === 'reset_password' && mail.link.includes('#t=')).toBe(true);
+  });
+
+  it('records member changes in the audit log (REQ-CMP-01)', async () => {
+    const lab = await newLab();
+    const admin = await newPerson();
+    const tech = await newPerson();
+    await addMember(lab, admin, ['lab_admin']);
+    const techId = await addMember(lab, tech, ['lab_technician']);
+    await call('POST', `/labs/${lab}/members/${techId}/suspend`, {}, { as: admin });
+    const events = await asOwner(
+      lab,
+      sql`SELECT action, actor_user_id FROM audit.audit_events
+           WHERE entity_type = 'memberships' AND entity_id = ${techId} AND action = 'update'`,
+    );
+    expect(events.some((e) => e['actor_user_id'] === admin.id)).toBe(true);
+  });
+});
+
+describe('invitations (REQ-ACC-06, D-38, SEC-B-32, SEC-B-35)', () => {
+  async function labWithAdmin(status: LabStatus = 'active') {
+    const lab = await newLab(status, 'Invite Synthetic Lab');
+    const admin = await newPerson(true, 'Inviting Admin');
+    await addMember(lab, admin, ['lab_admin']);
+    return { lab, admin };
+  }
+
+  async function invite(
+    lab: string,
+    admin: Person,
+    email: string,
+    roles: RoleKey[] = ['lab_technician'],
+  ) {
+    const r = await call(
+      'POST',
+      `/labs/${lab}/invitations`,
+      { invitations: [{ email, roles }] },
+      { as: admin, key: key() },
+    );
+    expect(r.statusCode).toBe(201);
+    const mail = identity.email.last('invitation', email);
+    if (mail?.kind !== 'invitation') throw new Error('no invitation email');
+    expect(mail.link.startsWith(`${WEB_ORIGIN}/invite#t=`)).toBe(true);
+    return {
+      id: r.json<{ data: { id: string }[] }>().data[0]?.id ?? '',
+      token: new URL(mail.link).hash.replace('#t=', ''),
+    };
+  }
+
+  it('invites, previews and accepts, with roles granted by the inviter', async () => {
+    const { lab, admin } = await labWithAdmin();
+    const invitee = await newPerson();
+    const { token } = await invite(lab, admin, invitee.email, ['pathologist']);
+
+    const preview = await call('POST', '/invitations/preview', { token });
+    expect(preview.statusCode).toBe(200);
+    expect(preview.json()).toMatchObject({
+      state: 'live',
+      labName: 'Invite Synthetic Lab',
+      inviterName: 'Inviting Admin',
+      roles: ['pathologist'],
+      email: invitee.email,
+    });
+
+    const accepted = await call('POST', '/invitations/accept', { token }, { as: invitee });
+    expect(accepted.statusCode).toBe(200);
+    expect(accepted.json<{ lab: { id: string } }>().lab.id).toBe(lab);
+
+    const ctx = await call('GET', `/labs/${lab}/context`, undefined, { as: invitee });
+    expect(ctx.json<{ roles: string[] }>().roles).toEqual(['pathologist']);
+    const [grant] = await asOwner(
+      lab,
+      sql`SELECT r.granted_by FROM app.membership_roles r JOIN app.memberships m ON m.id = r.membership_id
+           WHERE m.user_id = ${invitee.id}`,
+    );
+    expect(grant?.['granted_by']).toBe(admin.id);
+
+    // Single use.
+    const again = await call('POST', '/invitations/accept', { token }, { as: invitee });
+    expect(code(again)).toBe('INVITATION_INACTIVE');
+    const after = await call('POST', '/invitations/preview', { token });
+    expect(after.json<{ state: string }>().state).toBe('used');
+    const list = await call('GET', `/labs/${lab}/invitations`, undefined, { as: admin });
+    expect(list.json<{ data: { status: string }[] }>().data[0]?.status).toBe('accepted');
+  });
+
+  it('works only for the invited, verified address', async () => {
+    const { lab, admin } = await labWithAdmin();
+    const invitee = await newPerson(false);
+    const other = await newPerson();
+    const { token } = await invite(lab, admin, invitee.email);
+    expect(code(await call('POST', '/invitations/accept', { token }, { as: other }))).toBe(
+      'INVITATION_WRONG_EMAIL',
+    );
+    expect(code(await call('POST', '/invitations/accept', { token }, { as: invitee }))).toBe(
+      'EMAIL_NOT_VERIFIED',
+    );
+    expect((await call('POST', '/invitations/accept', { token })).statusCode).toBe(401);
+  });
+
+  it('expires after 72 hours', async () => {
+    const { lab, admin } = await labWithAdmin();
+    const invitee = await newPerson();
+    const { id, token } = await invite(lab, admin, invitee.email);
+    await asOwner(
+      lab,
+      sql`UPDATE app.invitations SET created_at = now() - interval '73 hours',
+                 expires_at = now() - interval '1 hour' WHERE id = ${id}`,
+    );
+    await asOwner(
+      lab,
+      sql`UPDATE identity.one_time_tokens SET created_at = now() - interval '73 hours',
+                 expires_at = now() - interval '1 hour'
+           WHERE tenant_id = ${lab} AND purpose = 'invitation'`,
+    );
+    expect(
+      (await call('POST', '/invitations/preview', { token })).json<{ state: string }>().state,
+    ).toBe('expired');
+    expect(code(await call('POST', '/invitations/accept', { token }, { as: invitee }))).toBe(
+      'INVITATION_EXPIRED',
+    );
+    const list = await call('GET', `/labs/${lab}/invitations`, undefined, { as: admin });
+    expect(list.json<{ data: { status: string }[] }>().data[0]?.status).toBe('expired');
+  });
+
+  it('can be revoked, and a resend kills the old link', async () => {
+    const { lab, admin } = await labWithAdmin();
+    const invitee = await newPerson();
+    const first = await invite(lab, admin, invitee.email);
+
+    const resent = await call('POST', `/labs/${lab}/invitations/${first.id}/resend`, undefined, {
+      as: admin,
+    });
+    expect(resent.statusCode).toBe(201);
+    const mail = identity.email.last('invitation', invitee.email);
+    const second = mail?.kind === 'invitation' ? new URL(mail.link).hash.replace('#t=', '') : '';
+    expect(second).not.toBe(first.token);
+    expect(
+      code(await call('POST', '/invitations/accept', { token: first.token }, { as: invitee })),
+    ).toBe('INVITATION_INACTIVE');
+
+    const newId = resent.json<{ id: string }>().id;
+    const revoked = await call('POST', `/labs/${lab}/invitations/${newId}/revoke`, undefined, {
+      as: admin,
+    });
+    expect(revoked.json<{ status: string }>().status).toBe('revoked');
+    expect(
+      code(await call('POST', '/invitations/accept', { token: second }, { as: invitee })),
+    ).toBe('INVITATION_INACTIVE');
+  });
+
+  it('looks the same for an address that already has an account (SEC-B-32)', async () => {
+    const { lab, admin } = await labWithAdmin();
+    const existing = await newPerson();
+    const fresh = `nobody-${randomUUID().slice(0, 8)}@example.test`;
+    const a = await call(
+      'POST',
+      `/labs/${lab}/invitations`,
+      { invitations: [{ email: existing.email, roles: ['auditor'] }] },
+      { as: admin, key: key() },
+    );
+    const b = await call(
+      'POST',
+      `/labs/${lab}/invitations`,
+      { invitations: [{ email: fresh, roles: ['auditor'] }] },
+      { as: admin, key: key() },
+    );
+    const shape = (r: LightMyRequestResponse) =>
+      Object.keys(r.json<{ data: Record<string, unknown>[] }>().data[0] ?? {}).sort();
+    expect(a.statusCode).toBe(b.statusCode);
+    expect(shape(a)).toEqual(shape(b));
+  });
+
+  it('needs fresh MFA to invite a Lab Admin, and only grantable roles', async () => {
+    const { lab, admin } = await labWithAdmin();
+    const r = await call(
+      'POST',
+      `/labs/${lab}/invitations`,
+      { invitations: [{ email: 'admin2@example.test', roles: ['lab_admin'] }] },
+      { as: admin, key: key(), mfa: '3600' },
+    );
+    expect(code(r)).toBe('MFA_REQUIRED');
+    const tech = await newPerson();
+    await addMember(lab, tech, ['lab_technician']);
+    const notAllowed = await call(
+      'POST',
+      `/labs/${lab}/invitations`,
+      { invitations: [{ email: 'x@example.test', roles: ['receptionist'] }] },
+      { as: tech, key: key() },
+    );
+    expect(notAllowed.statusCode).toBe(403);
+  });
+
+  it('names a pending lab "an unverified laboratory" and stops at 5 invites (SEC-B-03)', async () => {
+    const { lab, admin } = await labWithAdmin('pending_review');
+    const invitee = await newPerson();
+    const { token } = await invite(lab, admin, invitee.email);
+    expect(
+      (await call('POST', '/invitations/preview', { token })).json<{ labName: string }>().labName,
+    ).toBe(UNVERIFIED_LAB_NAME);
+    const more = Array.from({ length: INVITES_WHILE_PENDING - 1 }, (_, i) => ({
+      email: `more-${String(i)}@example.test`,
+      roles: ['auditor'],
+    }));
+    expect(
+      (
+        await call(
+          'POST',
+          `/labs/${lab}/invitations`,
+          { invitations: more },
+          { as: admin, key: key() },
+        )
+      ).statusCode,
+    ).toBe(201);
+    const over = await call(
+      'POST',
+      `/labs/${lab}/invitations`,
+      { invitations: [{ email: 'one-more@example.test', roles: ['auditor'] }] },
+      { as: admin, key: key() },
+    );
+    expect(over.statusCode).toBe(429);
+    expect(code(over)).toBe('INVITE_LIMIT_REACHED');
+  });
+
+  it('stops an admin at the daily limit (SEC-B-35)', async () => {
+    const { lab, admin } = await labWithAdmin();
+    for (let i = 0; i < INVITES_PER_ADMIN_PER_DAY; i += 1) {
+      await asOwner(
+        lab,
+        sql`INSERT INTO app.invitations (tenant_id, email, roles, token_hash, invited_by, expires_at)
+            VALUES (${lab}, ${`bulk-${String(i)}@example.test`}, '{auditor}',
+                    encode(sha256(convert_to(${randomUUID()}, 'UTF8')), 'hex'), ${admin.id},
+                    now() + interval '1 hour')`,
+      );
+    }
+    const over = await call(
+      'POST',
+      `/labs/${lab}/invitations`,
+      { invitations: [{ email: 'over@example.test', roles: ['auditor'] }] },
+      { as: admin, key: key() },
+    );
+    expect(code(over)).toBe('INVITE_LIMIT_REACHED');
+  });
+
+  it('replays a retried invite instead of sending it twice (REQ-ORD-05)', async () => {
+    const { lab, admin } = await labWithAdmin();
+    const k = key();
+    const body = { invitations: [{ email: 'retry@example.test', roles: ['auditor'] }] };
+    const first = await call('POST', `/labs/${lab}/invitations`, body, { as: admin, key: k });
+    const second = await call('POST', `/labs/${lab}/invitations`, body, { as: admin, key: k });
+    expect(second.headers[HEADERS.replayed]).toBe('true');
+    expect(second.json()).toEqual(first.json());
+    expect(identity.email.sent.filter((m) => m.to === 'retry@example.test')).toHaveLength(1);
+  });
+
+  it('refuses an unknown or malformed token', async () => {
+    const unknown = 'A'.repeat(43);
+    expect(code(await call('POST', '/invitations/preview', { token: unknown }))).toBe(
+      'TOKEN_INVALID',
+    );
+    expect((await call('POST', '/invitations/preview', { token: 'short' })).statusCode).toBe(400);
+  });
+
+  it('is never readable from another lab', async () => {
+    const a = await labWithAdmin();
+    const b = await labWithAdmin();
+    const invitee = await newPerson();
+    const { id } = await invite(a.lab, a.admin, invitee.email);
+    const cross = await call('POST', `/labs/${b.lab}/invitations/${id}/revoke`, undefined, {
+      as: b.admin,
+    });
+    expect(cross.statusCode).toBe(404);
+    const list = await call('GET', `/labs/${b.lab}/invitations`, undefined, { as: b.admin });
+    expect(list.json<{ data: unknown[] }>().data).toEqual([]);
+  });
+});
+
+describe('locked and pending sessions', () => {
+  it('can not use lab routes', async () => {
+    const lab = await newLab();
+    const tech = await newPerson();
+    await addMember(lab, tech, ['lab_technician']);
+    const r = await send(app, {
+      method: 'GET',
+      url: `/api/v1/labs/${lab}/context`,
+      user: tech.id,
+      headers: { [STATE_HEADER]: 'locked' },
+    });
+    expect(code(r)).toBe('SESSION_LOCKED');
+  });
+});

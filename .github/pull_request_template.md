@@ -22,3 +22,4 @@ Handoff:
 - [ ] Tests added for every change
 - [ ] Tenant isolation suite passes, nothing skipped or weakened
 - [ ] `pnpm lint && pnpm typecheck && pnpm test && pnpm build` pass locally
+- [ ] New tool or service? Subprocessor register entry (`pm/subprocessor-register.md`)

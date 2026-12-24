@@ -4,7 +4,8 @@
 import { solveChallenge } from 'altcha-lib';
 import { deriveKey } from 'altcha-lib/algorithms/pbkdf2';
 import { describe, expect, it } from 'vitest';
-import { bundledList } from '../src/identity/breached.js';
+import { createHash } from 'node:crypto';
+import { bundledList, pwnedRange } from '../src/identity/breached.js';
 import { altcha } from '../src/identity/captcha.js';
 import { goTrue, IdentityProviderError } from '../src/identity/idp.js';
 import { checkPasswordRule } from '../src/identity/password-policy.js';
@@ -113,6 +114,63 @@ describe('password rule (D-27, security/15 C4)', () => {
     expect(await list.isBreached('Password1234')).toBe(true);
     expect(await list.isBreached('SYNTHETIC-breached-entry')).toBe(true);
     expect(await list.isBreached('glossy-penguin-ladder-77')).toBe(false);
+  });
+});
+
+describe('Pwned Passwords range API (SP-01, REQ-ACC-12)', () => {
+  // A synthetic password; its hash suffix is planted in a fake response.
+  const pw = 'synthetic-pwned-check-1';
+  const sha1 = createHash('sha1').update(pw).digest('hex').toUpperCase();
+
+  function fakeFetch(body: string, status = 200) {
+    const calls: { url: string; init: RequestInit | undefined }[] = [];
+    const f = ((url: string, init?: RequestInit) => {
+      calls.push({ url, init });
+      return Promise.resolve(new Response(body, { status }));
+    }) as typeof fetch;
+    return { f, calls };
+  }
+
+  it('sends only the 5 character prefix, padded, and finds a match', async () => {
+    const { f, calls } = fakeFetch(
+      `0000000000000000000000000000000000A:0\r\n${sha1.slice(5)}:12\r\n`,
+    );
+    const check = pwnedRange({ fallback: bundledList(), fetch: f });
+    expect(await check.isBreached(pw)).toBe(true);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe(`https://api.pwnedpasswords.com/range/${sha1.slice(0, 5)}`);
+    expect(calls[0]?.url).not.toContain(sha1.slice(5));
+    expect(calls[0]?.init?.headers).toEqual({ 'Add-Padding': 'true' });
+    expect(calls[0]?.init?.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it('ignores padding rows with a count of 0', async () => {
+    const { f } = fakeFetch(`${sha1.slice(5)}:0\r\n`);
+    expect(await pwnedRange({ fallback: bundledList(), fetch: f }).isBreached(pw)).toBe(false);
+  });
+
+  it('falls back to the bundled list when down, slow or erroring, silently', async () => {
+    const down = (() => Promise.reject(new Error('network'))) as typeof fetch;
+    const slow = ((_u: string, init?: RequestInit) =>
+      new Promise<Response>((_res, rej) => {
+        init?.signal?.addEventListener('abort', () => {
+          rej(new Error('aborted'));
+        });
+      })) as typeof fetch;
+    const { f: error } = fakeFetch('', 503);
+    for (const f of [down, slow, error]) {
+      const check = pwnedRange({ fallback: bundledList(), fetch: f, timeoutMs: 20 });
+      expect(await check.isBreached('password123')).toBe(true);
+      expect(await check.isBreached(pw)).toBe(false);
+    }
+  });
+
+  it('skips the call when the bundled list already knows the password', async () => {
+    const { f, calls } = fakeFetch('');
+    expect(await pwnedRange({ fallback: bundledList(), fetch: f }).isBreached('password123')).toBe(
+      true,
+    );
+    expect(calls).toHaveLength(0);
   });
 });
 

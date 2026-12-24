@@ -50,6 +50,12 @@ const OWNED_SCHEMAS = `('app', 'audit', 'platform', 'identity')`;
  */
 export const IDENTITY_FUNCTIONS: ReadonlySet<string> = new Set([
   'identity.captcha_spend(text,timestamp with time zone)',
+  // P0-08: tenancy core. Lab-scoped ones act only on the lab withTenant() set.
+  'identity.invitation_issue(text,text,uuid,jsonb,interval)',
+  'identity.invitation_peek(text)',
+  'identity.invitation_void(text)',
+  'identity.lab_member_profiles()',
+  'identity.labs_of_user(uuid)',
   'identity.login_lookup(text)',
   'identity.mark_email_verified(uuid)',
   'identity.mfa_accept_step(uuid,bigint)',

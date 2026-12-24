@@ -5,7 +5,7 @@ import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDatabase, type Database } from '../../src/tenant/with-tenant.js';
 import { appUrl, connect, goodTenantTable, ownerUrl } from '../db/helpers.js';
-import { FIXTURES, type Fixture, type FixtureEntry } from './fixtures.js';
+import { FIXTURE_USERS, FIXTURES, type Fixture, type FixtureEntry } from './fixtures.js';
 import { formatFailures, runIsolationSuite, type IsolationFailure } from './suite.js';
 
 let owner: pg.Client;
@@ -16,6 +16,14 @@ beforeAll(async () => {
   owner = await connect(ownerUrl());
   rawApp = await connect(appUrl());
   db = createDatabase({ connectionString: appUrl(), max: 2, applicationName: 'labflow-isolation' });
+  // Membership fixtures point at real people (P0-08). Synthetic, fixed ids.
+  for (const [i, id] of FIXTURE_USERS.entries()) {
+    await owner.query(
+      `INSERT INTO identity.users (id, email, full_name) VALUES ($1, $2, $3)
+       ON CONFLICT (id) DO NOTHING`,
+      [id, `isolation-${String(i + 1)}@example.test`, `Isolation User ${String(i + 1)}`],
+    );
+  }
 });
 
 afterAll(async () => {
@@ -31,6 +39,9 @@ describe('tenant isolation, every table in app and audit', () => {
       expect.arrayContaining([
         'app.tenants',
         'app.idempotency_keys',
+        'app.memberships',
+        'app.membership_roles',
+        'app.invitations',
         'audit.audit_events',
         'audit.chain_heads',
       ]),

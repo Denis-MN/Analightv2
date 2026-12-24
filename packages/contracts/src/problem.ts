@@ -89,6 +89,62 @@ export const ERRORS = {
     title: 'Conflict',
     detail: 'Start two-step sign in setup first.',
   },
+  // P0-08: tenancy core.
+  LAB_SESSION_ENDED: {
+    status: 401,
+    title: 'Unauthorized',
+    detail: 'You were signed out of this lab. Sign in again to open it.',
+  },
+  MFA_ENROLMENT_REQUIRED: {
+    status: 403,
+    title: 'Forbidden',
+    detail: 'Turn on two-step sign in to keep using this lab as a Lab Admin.',
+  },
+  ROLE_NOT_GRANTABLE: {
+    status: 403,
+    title: 'Forbidden',
+    detail: 'You can only give roles you are allowed to grant, and never to yourself.',
+  },
+  INVITATION_WRONG_EMAIL: {
+    status: 403,
+    title: 'Forbidden',
+    detail: 'This invite is for a different email address.',
+  },
+  LAST_LAB_ADMIN: {
+    status: 409,
+    title: 'Conflict',
+    detail: 'Add another Lab Admin first. A lab always needs one.',
+  },
+  LAST_APPROVER: {
+    status: 409,
+    title: 'Conflict',
+    detail: 'This is the last member who can approve results. Confirm to continue.',
+  },
+  VERSION_CONFLICT: {
+    status: 409,
+    title: 'Conflict',
+    detail: 'Someone else changed this. Reload and try again.',
+  },
+  MEMBER_STATE_CONFLICT: {
+    status: 409,
+    title: 'Conflict',
+    detail: 'The member is not in a state that allows this.',
+  },
+  INVITATION_INACTIVE: {
+    status: 410,
+    title: 'Gone',
+    detail: 'This invite is no longer active. It was already used or cancelled by the lab.',
+  },
+  INVITATION_EXPIRED: {
+    status: 410,
+    title: 'Gone',
+    detail: 'This invite has expired. Ask the person who invited you to send a new one.',
+  },
+  INVITE_LIMIT_REACHED: {
+    status: 429,
+    title: 'Too Many Requests',
+    detail: "You've sent the most invites allowed today. Try again tomorrow.",
+  },
   NOT_FOUND: { status: 404, title: 'Not Found', detail: 'Nothing was found at this address.' },
   LAB_NOT_FOUND: { status: 404, title: 'Not Found', detail: 'This lab was not found.' },
   PAYLOAD_TOO_LARGE: {
