@@ -1,0 +1,34 @@
+import { useEffect, useState } from 'react';
+
+export function useTitle(title: string): void {
+  useEffect(() => {
+    document.title = `${title} · LabFlow`;
+  }, [title]);
+}
+
+/** Seconds left to wait, counting down. From Retry-After, so the server decides. */
+export function useWait(): readonly [secondsLeft: number, wait: (seconds: number) => void] {
+  const [until, setUntil] = useState(0);
+  const [left, setLeft] = useState(0);
+  useEffect(() => {
+    if (until === 0) return undefined;
+    const timer = setInterval(() => {
+      const seconds = Math.max(0, Math.ceil((until - Date.now()) / 1000));
+      setLeft(seconds);
+      if (seconds === 0) setUntil(0);
+    }, 250);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [until]);
+  return [
+    left,
+    (seconds) => {
+      setLeft(Math.ceil(seconds));
+      setUntil(Date.now() + seconds * 1000);
+    },
+  ];
+}
+
+export const waitLabel = (seconds: number): string =>
+  `Try again in ${String(seconds)} ${seconds === 1 ? 'second' : 'seconds'}`;

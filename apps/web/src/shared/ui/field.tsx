@@ -1,0 +1,101 @@
+import { Eye, EyeOff } from 'lucide-react';
+import { useId, useState, type ComponentProps, type ReactNode } from 'react';
+
+interface FieldProps extends Omit<ComponentProps<'input'>, 'id'> {
+  readonly label: string;
+  readonly error?: string | null | undefined;
+  readonly hint?: ReactNode;
+  /** Drawn inside the input, on the right. */
+  readonly adornment?: ReactNode;
+}
+
+export function Field({ label, error, hint, adornment, className = '', ...input }: FieldProps) {
+  const id = useId();
+  const describedBy = [error ? `${id}-error` : null, hint ? `${id}-hint` : null]
+    .filter(Boolean)
+    .join(' ');
+  return (
+    <div className="flex flex-col gap-1">
+      <label htmlFor={id} className="font-medium text-muted">
+        {label}
+      </label>
+      <div className="relative">
+        <input
+          id={id}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={describedBy || undefined}
+          className={`h-(--control-height) w-full rounded-sm border bg-surface px-3 pointer-coarse:h-(--control-height-touch) ${error ? 'border-danger' : 'border-line-strong'} ${adornment ? 'pr-12' : ''} ${className}`}
+          {...input}
+        />
+        {adornment && (
+          <span className="absolute inset-y-0 right-0 grid w-11 place-items-center">
+            {adornment}
+          </span>
+        )}
+      </div>
+      {error && (
+        <p id={`${id}-error`} className="text-danger">
+          {error}
+        </p>
+      )}
+      {hint && (
+        <p id={`${id}-hint`} className="text-subtle">
+          {hint}
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function PasswordField(props: Omit<FieldProps, 'type' | 'adornment'>) {
+  const [shown, setShown] = useState(false);
+  const Icon = shown ? EyeOff : Eye;
+  return (
+    <Field
+      {...props}
+      type={shown ? 'text' : 'password'}
+      adornment={
+        <button
+          type="button"
+          aria-label={shown ? 'Hide password' : 'Show password'}
+          onClick={() => {
+            setShown(!shown);
+          }}
+          className="grid size-9 place-items-center rounded-sm text-muted hover:text-ink"
+        >
+          <Icon aria-hidden className="size-5" />
+        </button>
+      }
+    />
+  );
+}
+
+interface CheckboxProps extends Omit<ComponentProps<'input'>, 'id' | 'type'> {
+  readonly label: string;
+  readonly hint?: string;
+}
+
+export function Checkbox({ label, hint, ...input }: CheckboxProps) {
+  const id = useId();
+  return (
+    <div className="flex gap-3">
+      <input
+        id={id}
+        type="checkbox"
+        aria-describedby={hint ? `${id}-hint` : undefined}
+        className="mt-0.5 size-4 shrink-0 accent-primary"
+        {...input}
+      />
+      <div>
+        <label htmlFor={id} className="font-medium">
+          {label}
+        </label>
+        {hint && (
+          <p id={`${id}-hint`} className="text-subtle">
+            {hint}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
