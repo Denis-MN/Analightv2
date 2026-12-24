@@ -59,6 +59,26 @@ export async function runInTenant<T>(
   fn: (db: TenantDb) => Promise<T>,
 ): Promise<T> {
   assertTenantContext(ctx);
+  return runInLab(pool, ctx, fn);
+}
+
+/** A background job in one lab: no user, and the job id as the request id (P0-10a). */
+export async function runInLabJob<T>(
+  pool: Pool,
+  job: { readonly tenantId: string; readonly jobId: string },
+  fn: (db: TenantDb) => Promise<T>,
+): Promise<T> {
+  if (!UUID.test(job.tenantId)) throw new TenantContextError('tenantId must be a UUID');
+  if (!UUID.test(job.jobId)) throw new TenantContextError('jobId must be a UUID');
+  return runInLab(pool, { tenantId: job.tenantId, userId: '', requestId: `job:${job.jobId}` }, fn);
+}
+
+/** Callers have checked ctx. An empty userId means no user. */
+async function runInLab<T>(
+  pool: Pool,
+  ctx: TenantContext,
+  fn: (db: TenantDb) => Promise<T>,
+): Promise<T> {
   const client: PoolClient = await pool.connect();
   let destroy = false;
   try {

@@ -167,6 +167,7 @@ describe('schema guard catches', () => {
     expect(vs.map((v) => v.detail).sort()).toEqual([
       'SECURITY DEFINER executable by PUBLIC',
       'SECURITY DEFINER without SET search_path',
+      'labflow_jobs may execute it but it is not listed',
     ]);
   });
 
@@ -341,5 +342,69 @@ describe('schema guard catches in the identity schema (P0-07, security/15)', () 
   it('the app role gaining CREATE on identity', async () => {
     const vs = await violationsAfter('GRANT CREATE ON SCHEMA identity TO labflow_app');
     expect(checks(vs)).toContain('role-rights');
+  });
+});
+
+describe('schema guard catches in the queue schemas (P0-10a, security/21 Q3)', () => {
+  it.each([
+    [
+      'the app role reading the queue',
+      'GRANT USAGE ON SCHEMA pgboss TO labflow_app',
+      'jobs-rights',
+    ],
+    [
+      'the app role reading a pointer',
+      'GRANT SELECT ON jobs.pending TO labflow_app',
+      'jobs-grants',
+    ],
+    ['any right on bam', 'GRANT SELECT ON pgboss.bam TO labflow_jobs', 'jobs-grants'],
+    [
+      'a right on a queue setting',
+      'GRANT UPDATE (table_name) ON pgboss.queue TO labflow_jobs',
+      'jobs-grants',
+    ],
+    ['a wider right', 'GRANT UPDATE ON pgboss.version TO labflow_jobs', 'jobs-grants'],
+    ['a right for PUBLIC', 'GRANT SELECT ON pgboss.job TO PUBLIC', 'jobs-grants'],
+    [
+      'a right that can be passed on',
+      'GRANT SELECT ON pgboss.version TO labflow_jobs WITH GRANT OPTION',
+      'jobs-grants',
+    ],
+    ['a missing right', 'REVOKE DELETE ON pgboss.job_common FROM labflow_jobs', 'jobs-grants'],
+    ['the queue role in app', 'GRANT USAGE ON SCHEMA app TO labflow_jobs', 'jobs-rights'],
+    ['the queue role on a lab table', 'GRANT SELECT ON app.outbox TO labflow_jobs', 'jobs-grants'],
+    [
+      'the queue role on one identity column',
+      'GRANT SELECT (email) ON identity.users TO labflow_jobs',
+      'jobs-grants',
+    ],
+    [
+      'an unlisted function',
+      'GRANT EXECUTE ON FUNCTION pgboss.create_queue(text, jsonb) TO labflow_jobs',
+      'jobs-functions',
+    ],
+    [
+      'the app role running a jobs function',
+      'GRANT EXECUTE ON FUNCTION jobs.take_pending() TO labflow_app',
+      'jobs-functions',
+    ],
+    [
+      'a missing function right',
+      'REVOKE EXECUTE ON FUNCTION jobs.take_pending() FROM labflow_jobs',
+      'jobs-functions',
+    ],
+    [
+      'a pg-boss function made a definer',
+      'ALTER FUNCTION pgboss.job_now() SECURITY DEFINER',
+      'jobs-functions',
+    ],
+    ['a pointer trigger gone', 'DROP TRIGGER outbox_pointer ON app.outbox', 'jobs-triggers'],
+    [
+      'a pointer trigger switched off',
+      'ALTER TABLE identity.email_outbox DISABLE TRIGGER email_outbox_pointer',
+      'jobs-triggers',
+    ],
+  ])('%s', async (_name, change, check) => {
+    expect(checks(await violationsAfter(change))).toEqual([check]);
   });
 });

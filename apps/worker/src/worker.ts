@@ -1,0 +1,109 @@
+// Starts the relay and the queue workers (P0-10a, ADR-012, architecture/23).
+import { PgBoss } from 'pg-boss';
+import { createEmailOpener, createQueueConnection, createWorkerDatabase } from '@labflow/db/worker';
+import type { WorkerConfig } from './config.js';
+import { giveUpEmail, sendEmail, type EmailSender } from './email.js';
+import type { Logger } from './log.js';
+import { relayOnce, startRelay } from './relay.js';
+import { runJob, type JobHandler } from './run-job.js';
+import { EMAIL_QUEUE } from './topics.js';
+
+/**
+ * Everything pg-boss would do beyond moving jobs is off. The tables and the
+ * queues come from migrations, and labflow_jobs has no rights for the rest.
+ */
+export const QUEUE_OPTIONS = {
+  schema: 'pgboss',
+  migrate: false,
+  createSchema: false,
+  schedule: false,
+  registerInstance: false,
+  reindex: false,
+  monitorVacuum: false,
+  persistWarnings: false,
+  persistQueueStats: false,
+  openTelemetry: { enabled: false },
+} as const;
+
+export interface WorkerOptions extends WorkerConfig {
+  readonly sender: EmailSender;
+  readonly log: Logger;
+  /** Seconds between looks at the outbox and the queue. */
+  readonly pollSeconds?: number;
+}
+
+export interface RunningWorker {
+  /** Takes no more jobs and waits for the current ones, up to 30 seconds. */
+  stop(): Promise<void>;
+}
+
+const EMAIL_WORKERS = 5;
+const EMAIL_WORKERS_PER_LAB = 2;
+const STOP_MS = 30_000;
+
+export async function startWorker(options: WorkerOptions): Promise<RunningWorker> {
+  const { log, pollSeconds = 2 } = options;
+  const labs = createWorkerDatabase({
+    connectionString: options.databaseUrl,
+    applicationName: 'labflow-worker',
+  });
+  const queue = createQueueConnection({
+    connectionString: options.jobsDatabaseUrl,
+    applicationName: 'labflow-queue',
+  });
+  const closeAll = async (): Promise<void> => {
+    await queue.close();
+    await labs.close();
+  };
+
+  const boss = new PgBoss({ ...QUEUE_OPTIONS, db: queue });
+  boss.on('error', (error) => {
+    log.error('queue.error', { err: error });
+  });
+  // Its text can name anything, so only the fact is logged.
+  boss.on('warning', () => {
+    log.warn('queue.warning');
+  });
+
+  const deps = {
+    labs,
+    queue,
+    opener: createEmailOpener(options.authSecret),
+    sender: options.sender,
+  };
+  const email: JobHandler = {
+    run: (job, jobId) => sendEmail(deps, job, jobId),
+    giveUp: (job, jobId) => giveUpEmail(deps, job, jobId),
+  };
+
+  try {
+    await boss.start();
+    await boss.work(
+      EMAIL_QUEUE,
+      {
+        includeMetadata: true,
+        perJobResults: true,
+        pollingIntervalSeconds: pollSeconds,
+        localConcurrency: EMAIL_WORKERS,
+        groupConcurrency: EMAIL_WORKERS_PER_LAB,
+      },
+      (jobs) => Promise.all(jobs.map((job) => runJob(email, log, job))),
+    );
+  } catch (error) {
+    await boss.stop({ graceful: false }).catch(() => undefined);
+    await closeAll();
+    throw error;
+  }
+
+  const relay = startRelay(() => relayOnce(boss, queue, log), log, pollSeconds * 1000);
+  log.info('worker.started');
+
+  return {
+    async stop() {
+      await relay.stop();
+      await boss.stop({ graceful: true, timeout: STOP_MS });
+      await closeAll();
+      log.info('worker.stopped');
+    },
+  };
+}

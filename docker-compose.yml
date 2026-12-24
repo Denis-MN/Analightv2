@@ -23,6 +23,7 @@ services:
       LABFLOW_OWNER_PASSWORD: ${LABFLOW_OWNER_PASSWORD:?copy .env.example to .env}
       LABFLOW_APP_PASSWORD: ${LABFLOW_APP_PASSWORD:?copy .env.example to .env}
       LABFLOW_AUTH_PASSWORD: ${LABFLOW_AUTH_PASSWORD:?copy .env.example to .env}
+      LABFLOW_JOBS_PASSWORD: ${LABFLOW_JOBS_PASSWORD:?copy .env.example to .env}
     # Tuned for low memory. Production settings live with the provider (P0-13).
     command:
       - postgres

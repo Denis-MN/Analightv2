@@ -669,6 +669,14 @@ describe('sign out, devices, passwords (REQ-ACC-13, C1)', () => {
     expect(known.json()).toEqual(unknown.json());
     const sent = identity.email.last('reset_password', email);
     expect(sent?.kind === 'reset_password' && sent.link).toMatch(/\/reset-password#t=/);
+    // P0-10a: the row was written with the link, and lives exactly as long.
+    const [same] = await asOwner(
+      sql`SELECT count(*)::int AS n FROM identity.email_outbox e
+            JOIN identity.one_time_tokens t ON t.expires_at = e.expires_at
+            JOIN identity.users u ON u.id = t.user_id
+           WHERE u.email = ${email} AND t.purpose = 'reset_password' AND e.sealed IS NOT NULL`,
+    );
+    expect(same?.['n']).toBe(1);
   });
 
   it('a reset checks the password before spending the link, then ends every session', async () => {

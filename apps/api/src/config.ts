@@ -51,10 +51,20 @@ function isStorageEndpoint(value: string): boolean {
   return url.origin === value && (url.protocol === 'https:' || (local && url.protocol === 'http:'));
 }
 
+/**
+ * The API signs in as labflow_app and nothing else. With the worker's queue
+ * login it could read every lab's jobs, and as the owner it could change the
+ * schema (security/21 Q3, SEC-C-22). Poolers may add a suffix to the user name.
+ */
+function isAppLogin(value: string): boolean {
+  if (!URL.canParse(value)) return false;
+  return !/^labflow_(jobs|owner|auth)\b/i.test(decodeURIComponent(new URL(value).username));
+}
+
 const Env = z.object({
   API_HOST: z.string().min(1).default('127.0.0.1'),
   API_PORT: z.coerce.number().int().min(1).max(65_535).default(3000),
-  DATABASE_URL: z.string().min(1),
+  DATABASE_URL: z.string().refine(isAppLogin),
   WEB_ORIGINS: z.string().min(1).default('http://localhost:5173'),
   LOG_LEVEL: z.enum(LEVELS).default('info'),
   AUTH_SECRET: z.string().min(32),

@@ -217,3 +217,48 @@ describe('only withTenant touches the tenant context (SEC-C-09)', () => {
     expect(ids).not.toContain('no-restricted-syntax');
   });
 });
+
+describe('worker-only modules (P0-10a, security/21 Q6)', () => {
+  const uses = [
+    "import { createWorkerDatabase } from '@labflow/db/worker';\nexport const x = createWorkerDatabase;",
+    "import { PgBoss } from 'pg-boss';\nexport const x = PgBoss;",
+    "export { createQueueConnection } from '@labflow/db/worker';",
+  ];
+  const dynamic = [
+    "export const load = () => import('@labflow/db/worker');",
+    "export const load = () => import('pg-boss');",
+    "const b = require('pg-boss');\nexport default b;",
+  ];
+
+  it.each(uses)('blocks in the API: %s', async (code) => {
+    expect(await ruleIds(`${code}\n`, apiFile)).toContain('no-restricted-imports');
+  });
+
+  it('blocks a relative path to the worker entry', async () => {
+    const code = "import * as w from '../../../packages/db/src/worker.js';\nexport const x = w;\n";
+    expect(await ruleIds(code, apiFile)).toContain('no-restricted-imports');
+  });
+
+  it.each(dynamic)('blocks the dynamic or CommonJS form in the API: %s', async (code) => {
+    expect(await ruleIds(`${code}\n`, apiFile)).toContain('no-restricted-syntax');
+  });
+
+  it.each([...uses, ...dynamic])('allows in the worker: %s', async (code) => {
+    const ids = await ruleIds(`${code}\n`, 'apps/worker/src/__lint_fixture__.ts');
+    expect(ids).not.toContain('no-restricted-imports');
+    expect(ids).not.toContain('no-restricted-syntax');
+  });
+
+  it('still blocks a raw driver, the tenant context and raw HTML in the worker', async () => {
+    const file = 'apps/worker/src/__lint_fixture__.ts';
+    expect(await ruleIds("import pg from 'pg';\nexport const x = pg;\n", file)).toContain(
+      'no-restricted-imports',
+    );
+    expect(await ruleIds("export const x = 'app.tenant_id';\n", file)).toContain(
+      'no-restricted-syntax',
+    );
+    expect(await ruleIds("export const load = () => import('pg');\n", file)).toContain(
+      'no-restricted-syntax',
+    );
+  });
+});

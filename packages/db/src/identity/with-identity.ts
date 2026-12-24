@@ -169,6 +169,9 @@ export interface IdentityStore {
 
   spendCaptcha(solutionHash: string, expiresAt: Date): Promise<boolean>;
   recordEvent(event: AuthEvent): Promise<void>;
+
+  /** Asks the worker for an email, in this transaction (P0-10a). sealed is opaque here. */
+  queueEmail(email: { id: string; sealed: string; ttlSeconds: number }): Promise<void>;
 }
 
 export interface InvitationPreview {
@@ -497,6 +500,13 @@ function storeFor(client: PoolClient): IdentityStore {
         e.sessionId === null ? null : uuid(e.sessionId),
         e.ip,
         e.userAgent,
+      ]);
+    },
+    async queueEmail(e) {
+      await client.query('SELECT identity.email_enqueue($1, $2, make_interval(secs => $3))', [
+        uuid(e.id),
+        e.sealed,
+        seconds(e.ttlSeconds),
       ]);
     },
   };

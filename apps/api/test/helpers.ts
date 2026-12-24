@@ -3,13 +3,22 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, InjectOptions, LightMyRequestResponse } from 'fastify';
 import { PERMISSIONS, type Permission, type RoleKey, type TenantStatus } from '@labflow/contracts';
-import type { Database, TenantContext, TenantDb } from '@labflow/db';
+import {
+  createEmailSealer,
+  type Database,
+  type Email,
+  type IdentityEmail,
+  type IdentityStore,
+  type InvitationEmail,
+  type TenantContext,
+  type TenantDb,
+} from '@labflow/db';
 import { buildApp, type AppOptions } from '../src/app.js';
 import type { FileStorage } from '../src/files/storage.js';
 import type { Authenticator, Membership, MembershipSource, Session } from '../src/http/guards.js';
 import { bundledList } from '../src/identity/breached.js';
 import { altcha } from '../src/identity/captcha.js';
-import { MemoryOutbox } from '../src/identity/email.js';
+import { emailQueue, type EmailQueue } from '../src/identity/email.js';
 import { IdentityProviderError, type IdentityProvider } from '../src/identity/idp.js';
 import { createIdentityKeys, type IdentityKeys } from '../src/identity/secrets.js';
 import { sessionManager } from '../src/identity/sessions.js';
@@ -53,8 +62,9 @@ export const headerSessions: Authenticator = {
   },
 };
 
+export const TEST_AUTH_SECRET = 'api-test-auth-secret-not-for-real-use';
 export const TEST_KEYS: IdentityKeys = createIdentityKeys(
-  'api-test-auth-secret-not-for-real-use',
+  TEST_AUTH_SECRET,
   'test:api-test-mfa-key-not-for-real-use-only',
 );
 
@@ -78,12 +88,29 @@ export class FakeIdp implements IdentityProvider {
   }
 }
 
-/** Identity wiring with fakes: an in-memory login service and outbox, cheap captcha. */
+/** The real outbox writer, which also remembers what it was asked to send. */
+export class RecordingQueue implements EmailQueue {
+  readonly sent: Email[] = [];
+  private readonly real = emailQueue(createEmailSealer(TEST_AUTH_SECRET));
+  async identity(store: IdentityStore, email: IdentityEmail): Promise<void> {
+    await this.real.identity(store, email);
+    this.sent.push(email);
+  }
+  async invitation(db: TenantDb, id: string, email: InvitationEmail): Promise<void> {
+    await this.real.invitation(db, id, email);
+    this.sent.push(email);
+  }
+  last(kind: Email['kind'], to?: string): Email | undefined {
+    return this.sent.filter((m) => m.kind === kind && (to === undefined || m.to === to)).at(-1);
+  }
+}
+
+/** Identity wiring with fakes: an in-memory login service, cheap captcha. */
 export function testIdentity(
   database: Database,
   overrides: Partial<IdentityDeps> = {},
-): IdentityDeps & { idp: FakeIdp; email: MemoryOutbox } {
-  const email = new MemoryOutbox();
+): IdentityDeps & { idp: FakeIdp; email: RecordingQueue } {
+  const email = new RecordingQueue();
   const idp = new FakeIdp();
   return {
     idp,
@@ -95,7 +122,7 @@ export function testIdentity(
     webUrl: WEB_ORIGIN,
     minResponseMs: 0,
     ...overrides,
-  } as IdentityDeps & { idp: FakeIdp; email: MemoryOutbox };
+  } as IdentityDeps & { idp: FakeIdp; email: RecordingQueue };
 }
 
 /** Object storage in memory. Links are made up and go nowhere. */

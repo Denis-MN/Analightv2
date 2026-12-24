@@ -1,0 +1,37 @@
+// Every job the worker knows, and the check each one passes before any work
+// (REQ-TEN-06, architecture/23 section 3). A topic that isn't here is refused.
+// Platform topics are the only ones that may run without a lab, and this list
+// is the only place to add one.
+import { z } from 'zod';
+import { IDENTITY_TOPIC, INVITATION_TOPIC } from '@labflow/db/worker';
+
+export const EMAIL_QUEUE = 'email';
+export const DEAD_QUEUE = 'dead';
+
+export const LAB_TOPICS = [INVITATION_TOPIC] as const;
+export const PLATFORM_TOPICS = [IDENTITY_TOPIC] as const;
+
+export type LabTopic = (typeof LAB_TOPICS)[number];
+export type PlatformTopic = (typeof PLATFORM_TOPICS)[number];
+
+/** Only ids and the topic. Strict: any other field refuses the job. */
+const Payload = z.union([
+  z.strictObject({ topic: z.enum(LAB_TOPICS), tenantId: z.uuid(), outboxId: z.uuid() }),
+  z.strictObject({ topic: z.enum(PLATFORM_TOPICS), outboxId: z.uuid() }),
+]);
+export type JobPayload = z.infer<typeof Payload>;
+
+export function parsePayload(data: unknown): JobPayload | null {
+  const parsed = Payload.safeParse(data);
+  return parsed.success ? parsed.data : null;
+}
+
+const QUEUES: Readonly<Record<string, string>> = {
+  [INVITATION_TOPIC]: EMAIL_QUEUE,
+  [IDENTITY_TOPIC]: EMAIL_QUEUE,
+};
+
+/** The queue for a topic, or null when the worker doesn't know it. */
+export function queueFor(topic: string): string | null {
+  return Object.hasOwn(QUEUES, topic) ? (QUEUES[topic] ?? null) : null;
+}

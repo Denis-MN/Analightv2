@@ -42,18 +42,19 @@ import { tenancy, type Invitation, type Lab, type Member, type TenantDb } from '
 import { AppError } from '../http/errors.js';
 import { isMfaFresh, labAccess, type Session } from '../http/guards.js';
 import { type addRoute, type LabContext, type RouteDeps } from '../http/routes.js';
+import { EMAIL_TTL_SECONDS } from '../identity/email.js';
 import { newToken, tokenDigest } from '../identity/secrets.js';
 import type { IdentityDeps } from './auth.js';
 
 /** D-38: invitation links last 72 hours. */
-export const INVITE_TTL_SECONDS = 72 * 3600;
+export const INVITE_TTL_SECONDS = EMAIL_TTL_SECONDS.invitation;
 /** SEC-B-35: per lab and per inviting admin, per UTC day. */
 export const INVITES_PER_LAB_PER_DAY = 50;
 export const INVITES_PER_ADMIN_PER_DAY = 20;
 /** SEC-B-03: a lab waiting for licence review can send this many invitations in all. */
 export const INVITES_WHILE_PENDING = 5;
 /** REQ-ACC-13: reset links sent by an admin last as long as self-service ones. */
-const RESET_TTL_SECONDS = 30 * 60;
+const RESET_TTL_SECONDS = EMAIL_TTL_SECONDS.reset_password;
 /** What a pending lab is called to people outside it (SEC-B-03). */
 export const UNVERIFIED_LAB_NAME = 'an unverified laboratory on LabFlow';
 
@@ -294,9 +295,9 @@ export function registerTenancyRoutes(
   add(app, deps, sendMemberPasswordReset, async ({ db, params, request }) => {
     const target = await member(db, params.membershipId);
     const token = newToken();
-    const sent = await database.withIdentity(request.id, async (s) => {
+    await database.withIdentity(request.id, async (s) => {
       const profile = await s.userProfile(target.userId);
-      if (profile?.status !== 'active') return null;
+      if (profile?.status !== 'active') return;
       await s.issueToken({
         purpose: 'reset_password',
         tokenHash: tokenDigest(token),
@@ -304,15 +305,12 @@ export function registerTenancyRoutes(
         email: null,
         ttlSeconds: RESET_TTL_SECONDS,
       });
-      return profile.email;
-    });
-    if (sent) {
-      await identity.email.send({
+      await identity.email.identity(s, {
         kind: 'reset_password',
-        to: sent,
+        to: profile.email,
         link: `${identity.webUrl}/reset-password#t=${token}`,
       });
-    }
+    });
     // The same answer for a disabled account: the admin learns nothing more.
     return { status: 'sent' as const };
   });
@@ -346,9 +344,8 @@ export function registerTenancyRoutes(
       ttlSeconds: INVITE_TTL_SECONDS,
       details: { labName, inviterName, roles: to.roles },
     });
-    // Sent inside the transaction for now. Emails are dropped until P0-11, and
-    // the outbox (P0-10) will move this after COMMIT.
-    await identity.email.send({
+    // Written in this transaction. The worker sends it after COMMIT (P0-10a).
+    await identity.email.invitation(db, created.id, {
       kind: 'invitation',
       to: to.email,
       link: link(token),

@@ -22,13 +22,15 @@ describe('provisioning', () => {
   it('gives the schemas the right owners', async () => {
     const r = await owner.query<{ schema: string; owner: string }>(
       `SELECT nspname AS schema, pg_get_userbyid(nspowner) AS owner FROM pg_namespace
-        WHERE nspname IN ('app', 'audit', 'platform', 'auth', 'identity') ORDER BY nspname`,
+        WHERE nspname IN ('app', 'audit', 'platform', 'auth', 'identity', 'jobs', 'pgboss') ORDER BY nspname`,
     );
     expect(r.rows).toEqual([
       { schema: 'app', owner: 'labflow_owner' },
       { schema: 'audit', owner: 'labflow_owner' },
       { schema: 'auth', owner: 'labflow_auth' },
       { schema: 'identity', owner: 'labflow_owner' },
+      { schema: 'jobs', owner: 'labflow_owner' },
+      { schema: 'pgboss', owner: 'labflow_owner' },
       { schema: 'platform', owner: 'labflow_owner' },
     ]);
   });
