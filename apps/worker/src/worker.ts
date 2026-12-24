@@ -99,6 +99,7 @@ export async function startWorker(options: WorkerOptions): Promise<RunningWorker
   ];
 
   try {
+    await Promise.all([labs.verifyLogin(), queue.verifyLogin()]);
     await boss.start();
     await boss.work(
       EMAIL_QUEUE,

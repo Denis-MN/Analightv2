@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createQueueConnection, type QueueConnection } from '../../src/client/queue.js';
 import { createUpkeep, type Upkeep } from '../../src/client/upkeep.js';
 import { checkSchema } from '../../src/guard/schema-guard.js';
+import { createDatabase } from '../../src/tenant/with-tenant.js';
 import { appUrl, connect, createTenant, inRollback, jobsUrl, ownerUrl, pgCode } from './helpers.js';
 
 const LAB_A = randomUUID();
@@ -91,6 +92,28 @@ describe('tidy_lab()', () => {
     ]);
   });
 
+  it('deletes a finished email row after 7 days, and only its own (D-88)', async () => {
+    const add = async (lab: string, age: string) => {
+      const id = await addEmail(lab, '1 hour');
+      await inLab(
+        lab,
+        `UPDATE app.outbox SET sealed = NULL, outcome = 'done',
+                processed_at = now() - $2::interval WHERE id = $1`,
+        [id, age],
+      );
+      return id;
+    };
+    const old = await add(LAB_A, '7 days 1 hour');
+    const recent = await add(LAB_A, '6 days 23 hours');
+    const theirs = await add(LAB_B, '8 days');
+    await upkeep.tidyLab(LAB_A);
+    const left = async (lab: string) =>
+      (await inLab<{ id: string }>(lab, 'SELECT id FROM app.outbox')).map((r) => r.id);
+    expect(await left(LAB_A)).toContain(recent);
+    expect(await left(LAB_A)).not.toContain(old);
+    expect(await left(LAB_B)).toContain(theirs);
+  });
+
   it('leaves no copy in the audit log and no lab context behind', async () => {
     await addKey(LAB_A, '25 hours');
     await upkeep.tidyLab(LAB_A);
@@ -138,6 +161,112 @@ describe('tidy_identity()', () => {
       [email],
     );
     expect(row.rows).toEqual([{ sealed: null, outcome: 'expired' }]);
+  });
+});
+
+describe('tidy_identity() and D-88', () => {
+  const hash = () => randomUUID().replaceAll('-', '').repeat(2);
+  let user: string;
+  beforeAll(async () => {
+    user = randomUUID();
+    await owner.query("SELECT identity.register_user($1, $2, 'Test User 1', NULL)", [
+      user,
+      `retention-${user.slice(0, 8)}@example.test`,
+    ]);
+  });
+
+  // [name, when it expires, when it was ended early, whether it stays], from now.
+  const cases: [string, string, string | null, boolean][] = [
+    ['still live', '1 day', null, true],
+    ['expired 29 days ago', '-29 days', null, true],
+    ['expired 31 days ago', '-31 days', null, false],
+    ['ended 29 days ago', '1 day', '-29 days', true],
+    ['ended 31 days ago', '1 day', '-31 days', false],
+  ];
+
+  it.each(cases)('session %s', async (_name, expires, revoked, stays) => {
+    const token = hash();
+    await owner.query(
+      `INSERT INTO identity.sessions
+         (user_id, token_hash, state, created_at, expires_at, revoked_at, revoked_reason)
+       VALUES ($1, $2, $3, now() - interval '60 days', now() + $4::interval,
+               now() + $5::interval, $6)`,
+      [user, token, revoked ? 'revoked' : 'active', expires, revoked, revoked ? 'logout' : null],
+    );
+    await upkeep.tidyIdentity();
+    const { rowCount } = await owner.query(
+      'SELECT 1 FROM identity.sessions WHERE token_hash = $1',
+      [token],
+    );
+    expect(rowCount).toBe(stays ? 1 : 0);
+  });
+
+  it.each(cases)('one-time token %s', async (_name, expires, used, stays) => {
+    const token = hash();
+    // A token lives 72 hours at most, so an early end is close to its expiry.
+    await owner.query(
+      `INSERT INTO identity.one_time_tokens
+         (purpose, token_hash, user_id, created_at, expires_at, used_at)
+       SELECT 'reset_password', $1, $2, e.at - interval '2 days', e.at, now() + $4::interval
+         FROM (SELECT CASE WHEN $4::text IS NULL THEN now() + $3::interval
+                           ELSE now() + $4::interval + interval '1 day' END AS at) e`,
+      [token, user, expires, used],
+    );
+    await upkeep.tidyIdentity();
+    const { rowCount } = await owner.query(
+      'SELECT 1 FROM identity.one_time_tokens WHERE token_hash = $1',
+      [token],
+    );
+    expect(rowCount).toBe(stays ? 1 : 0);
+  });
+
+  it('deletes a finished identity email after 7 days, and keeps sign-in events', async () => {
+    const [old, recent] = [randomUUID(), randomUUID()];
+    await owner.query(
+      `INSERT INTO identity.email_outbox (id, created_at, expires_at, processed_at, outcome)
+       SELECT v.id::uuid, now() - interval '9 days', now() - interval '8 days 12 hours',
+              now() - v.age::interval, 'done'
+         FROM (VALUES ($1, '8 days'), ($2, '6 days')) v (id, age)`,
+      [old, recent],
+    );
+    const events = () => owner.query('SELECT count(*) AS n FROM identity.auth_events');
+    const before = (await events()).rows;
+    await upkeep.tidyIdentity();
+    const { rows } = await owner.query(
+      'SELECT id FROM identity.email_outbox WHERE id IN ($1, $2)',
+      [old, recent],
+    );
+    expect(rows).toEqual([{ id: recent }]);
+    expect((await events()).rows).toEqual(before);
+  });
+});
+
+describe('verifyLogin() (SEC-C-46)', () => {
+  it('accepts each login for its own purpose only', async () => {
+    const right = createDatabase({ connectionString: appUrl(), max: 1 });
+    const wrong = createDatabase({ connectionString: jobsUrl(), max: 1 });
+    const asOwner = createDatabase({ connectionString: ownerUrl(), max: 1 });
+    const swapped = createQueueConnection({ connectionString: appUrl(), max: 1 });
+    try {
+      await expect(right.verifyLogin()).resolves.toBeUndefined();
+      await expect(queue.verifyLogin()).resolves.toBeUndefined();
+      await expect(wrong.verifyLogin()).rejects.toThrow('must be labflow_app');
+      await expect(asOwner.verifyLogin()).rejects.toThrow('must be labflow_app');
+      await expect(swapped.verifyLogin()).rejects.toThrow('must be labflow_jobs');
+    } finally {
+      await Promise.all([right.close(), wrong.close(), asOwner.close(), swapped.close()]);
+    }
+  });
+
+  it('refuses the right role once it can reach the queue', async () => {
+    const db = createDatabase({ connectionString: appUrl(), max: 1 });
+    await owner.query('GRANT USAGE ON SCHEMA jobs TO labflow_app');
+    try {
+      await expect(db.verifyLogin()).rejects.toThrow('a schema it must not');
+    } finally {
+      await owner.query('REVOKE USAGE ON SCHEMA jobs FROM labflow_app');
+      await db.close();
+    }
   });
 });
 

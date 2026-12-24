@@ -15,6 +15,8 @@ const database = createDatabase({
   connectionString: config.databaseUrl,
   applicationName: 'labflow-api',
 });
+// Before anything listens (SEC-C-46).
+await database.verifyLogin();
 const keys = createIdentityKeys(config.authSecret, config.mfaKeys);
 // Emails go to the outbox. The worker sends them (P0-10a).
 const email = emailQueue(createEmailSealer(config.authSecret));

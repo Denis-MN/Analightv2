@@ -17,6 +17,7 @@
 import type { Pool, PoolClient } from 'pg';
 import { sql } from 'drizzle-orm';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
+import { verifyLogin } from '../client/login.js';
 import { createPool, type PoolOptions } from '../client/pool.js';
 import { runInIdentity, type IdentityStore } from '../identity/with-identity.js';
 
@@ -124,6 +125,8 @@ export interface Database {
   withTenant<T>(ctx: TenantContext, fn: (db: TenantDb) => Promise<T>): Promise<T>;
   /** User-level identity data, through definer functions only (P0-07, architecture/21). */
   withIdentity<T>(requestId: string, fn: (store: IdentityStore) => Promise<T>): Promise<T>;
+  /** Start-up check: throws unless the database says this is the right role (SEC-C-46). */
+  verifyLogin(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -133,6 +136,7 @@ export function createDatabase(options: PoolOptions): Database {
   return {
     withTenant: (ctx, fn) => runInTenant(pool, ctx, fn),
     withIdentity: (requestId, fn) => runInIdentity(pool, requestId, fn),
+    verifyLogin: () => verifyLogin(pool, 'app'),
     close: () => pool.end(),
   };
 }
