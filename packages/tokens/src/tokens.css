@@ -1,0 +1,124 @@
+/* LabFlow tokens v2 (Analight colours). Generated from tokens.json (Design System artifact "LabFlow"). Do not edit by hand. */
+:root {
+  --bg: #f5f7fa;
+  --surface: #ffffff;
+  --surface-sunken: #f1f5f9;
+  --border: #e4e8ee;
+  --border-strong: #7c8ba1;
+  --text: #0f172a;
+  --text-muted: #4b5563;
+  --text-subtle: #6b7280;
+  --primary: #0871b7;
+  --primary-hover: #065d96;
+  --primary-subtle: #eaf3fb;
+  --on-primary: #ffffff;
+  --primary-strong: #0b5fa0;
+  --accent: #e6af21;
+  --on-accent: #1a1206;
+  --accent-subtle: #fef3d6;
+  --accent-strong: #7a5200;
+  --danger: #d42027;
+  --warning: #b45309;
+  --success: #15803d;
+  --info: #0b5fa0;
+  --platform: #4338ca;
+  --badge-amber-bg: #fef6e0;
+  --badge-amber-fg: #7a5200;
+  --badge-green-bg: #f0fdf4;
+  --badge-green-fg: #166534;
+  --badge-red-bg: #fdecec;
+  --badge-red-fg: #a3161c;
+  --badge-blue-bg: #eaf3fb;
+  --badge-blue-fg: #0b5fa0;
+  --badge-violet-bg: #f5f3ff;
+  --badge-violet-fg: #5b21b6;
+  --badge-neutral-bg: var(--surface-sunken);
+  --badge-neutral-fg: #334155;
+  --flag-low: var(--info);
+  --flag-high: var(--danger);
+  --focus-ring: var(--primary);
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+  --space-16: 64px;
+  --radius-sm: 10px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-full: 9999px;
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.1);
+  --shadow-lg: 0 12px 32px rgba(15, 23, 42, 0.18);
+  --control-height: 40px;
+  --control-height-touch: 44px;
+  --row-compact: 40px;
+  --row-default: 48px;
+  --sidebar-width: 256px;
+  --sidebar-collapsed: 64px;
+  --topbar-height: 64px;
+  --content-max: 1240px;
+  --font-sans: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.text-display {
+  font-family: var(--font-sans);
+  font-size: 32px;
+  line-height: 40px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.text-h1 {
+  font-family: var(--font-sans);
+  font-size: 28px;
+  line-height: 36px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.text-h2 {
+  font-family: var(--font-sans);
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 600;
+}
+.text-h3 {
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 600;
+}
+.text-body-lg {
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 400;
+}
+.text-body {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 400;
+}
+.text-body-strong {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+}
+.text-small {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+}
+.text-mono {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+}
+.tabular {
+  font-variant-numeric: tabular-nums;
+}

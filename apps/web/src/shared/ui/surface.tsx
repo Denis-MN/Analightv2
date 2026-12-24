@@ -1,0 +1,85 @@
+import { FlaskConical } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { initials } from '../lib/labels.js';
+
+export function Logo() {
+  return (
+    <div className="flex items-center gap-2">
+      <span className="grid size-6 place-items-center rounded-md bg-primary text-on-primary">
+        <FlaskConical aria-hidden className="size-4" />
+      </span>
+      <span className="text-h3">LabFlow</span>
+    </div>
+  );
+}
+
+/** The centred card used before someone is inside a lab. */
+export function CardPage({
+  children,
+  below,
+  width = 'max-w-[420px]',
+}: {
+  readonly children: ReactNode;
+  readonly below?: ReactNode;
+  readonly width?: string;
+}) {
+  return (
+    <main className="flex min-h-full flex-col items-center justify-center gap-6 px-4 py-8">
+      <Logo />
+      <div
+        className={`flex w-full flex-col gap-5 rounded-lg border border-line bg-surface p-8 shadow-sm ${width}`}
+      >
+        {children}
+      </div>
+      {below && <div className="max-w-[420px] text-center text-muted">{below}</div>}
+    </main>
+  );
+}
+
+/** A message a screen reader reads out as soon as it appears. */
+export function ErrorNote({ children }: { readonly children: ReactNode }) {
+  return (
+    <p role="alert" className="rounded-sm bg-badge-red-bg px-3 py-2 text-badge-red-fg">
+      {children}
+    </p>
+  );
+}
+
+export function Badge({
+  tone,
+  children,
+}: {
+  readonly tone: 'red' | 'blue' | 'neutral';
+  readonly children: ReactNode;
+}) {
+  const tones = {
+    red: 'bg-badge-red-bg text-badge-red-fg',
+    blue: 'bg-badge-blue-bg text-badge-blue-fg',
+    neutral: 'bg-badge-neutral-bg text-badge-neutral-fg',
+  } as const;
+  return (
+    <span className={`text-small inline-block rounded-full px-2 py-1 ${tones[tone]}`}>
+      {children}
+    </span>
+  );
+}
+
+/** Stands in for a logo or a photo. */
+export function InitialsTile({
+  name,
+  round = false,
+  size = 'size-9',
+}: {
+  readonly name: string;
+  readonly round?: boolean;
+  readonly size?: string;
+}) {
+  return (
+    <span
+      aria-hidden
+      className={`grid shrink-0 place-items-center bg-primary-subtle font-semibold text-primary-strong ${size} ${round ? 'rounded-full' : 'rounded-md'}`}
+    >
+      {initials(name)}
+    </span>
+  );
+}

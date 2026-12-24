@@ -1,0 +1,50 @@
+import { LoaderCircle } from 'lucide-react';
+import type { ComponentProps } from 'react';
+
+const VARIANTS = {
+  primary: 'bg-primary text-on-primary hover:enabled:bg-primary-hover',
+  secondary: 'border border-line-strong bg-surface text-ink hover:enabled:bg-sunken',
+} as const;
+
+export interface ButtonProps extends ComponentProps<'button'> {
+  readonly variant?: keyof typeof VARIANTS;
+  /** Shows a spinner over the label, so the button keeps its width. */
+  readonly busy?: boolean;
+}
+
+export function Button({
+  variant = 'primary',
+  busy = false,
+  disabled,
+  type = 'button',
+  className = '',
+  children,
+  ...rest
+}: ButtonProps) {
+  return (
+    <button
+      type={type}
+      disabled={disabled === true || busy}
+      aria-busy={busy || undefined}
+      className={`relative inline-flex h-(--control-height) items-center justify-center gap-2 rounded-sm px-4 font-medium disabled:opacity-60 pointer-coarse:h-(--control-height-touch) ${VARIANTS[variant]} ${className}`}
+      {...rest}
+    >
+      <span className={busy ? 'opacity-0' : undefined}>{children}</span>
+      {busy && (
+        <span className="absolute inset-0 grid place-items-center">
+          <LoaderCircle aria-hidden className="size-5 animate-spin" />
+        </span>
+      )}
+    </button>
+  );
+}
+
+export function LinkButton({ className = '', type = 'button', ...rest }: ComponentProps<'button'>) {
+  return (
+    <button
+      type={type}
+      className={`rounded-sm font-medium text-primary underline-offset-2 hover:underline ${className}`}
+      {...rest}
+    />
+  );
+}

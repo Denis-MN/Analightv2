@@ -1,0 +1,79 @@
+// The signed-in session as the web app sees it. The API decides everything;
+// this keeps the screen in step with it.
+import { lock as lockRoute, logout, me, myLabs } from '@labflow/contracts';
+import { queryOptions, type QueryClient } from '@tanstack/react-query';
+import { call, isApiError, setCsrfToken } from './api.js';
+import { createStore } from './store.js';
+import { tellOtherTabs } from './tabs.js';
+
+/** null when signed out. Also answers while locked or waiting for a code. */
+export const meQuery = queryOptions({
+  queryKey: ['me'],
+  queryFn: async () => {
+    try {
+      return await call(me, { quiet: true });
+    } catch (error) {
+      if (isApiError(error, 'UNAUTHENTICATED')) return null;
+      throw error;
+    }
+  },
+  staleTime: 60_000,
+});
+
+export const myLabsQuery = queryOptions({
+  queryKey: ['me', 'labs'],
+  queryFn: async () => (await call(myLabs)).data,
+  staleTime: 60_000,
+});
+
+export type MyLab = Awaited<ReturnType<NonNullable<typeof myLabsQuery.queryFn>>>[number];
+
+/** The lock screen covers everything while this is true. */
+export const locked = createStore(false);
+/** One line for the sign in page, for example after too many wrong tries. */
+export const signInNotice = createStore<string | null>(null);
+
+/** Drops everything held for a lab or a person (REQ-ACC-05). */
+export function forgetData(client: QueryClient): void {
+  void client.cancelQueries();
+  client.clear();
+  try {
+    sessionStorage.clear();
+  } catch {
+    // Storage is blocked, so there is nothing to clear.
+  }
+}
+
+/** Clears this tab after the session ended, here or in another tab. */
+export function endLocally(client: QueryClient, notice: string | null = null): void {
+  setCsrfToken(null);
+  forgetData(client);
+  signInNotice.set(notice);
+  locked.set(false);
+}
+
+export async function signOut(client: QueryClient): Promise<void> {
+  try {
+    await call(logout, { quiet: true });
+  } catch (error) {
+    // Already signed out is fine. Anything else means the session may still be
+    // open, so the person must see it and try again.
+    if (!isApiError(error, 'UNAUTHENTICATED')) throw error;
+  }
+  endLocally(client);
+  tellOtherTabs({ kind: 'signed_out' });
+}
+
+/**
+ * Covers the screen first, then tells the API. If the API can't be reached the
+ * screen stays covered, and the API still locks the session when it goes idle.
+ */
+export async function lockNow(): Promise<void> {
+  locked.set(true);
+  tellOtherTabs({ kind: 'locked' });
+  try {
+    await call(lockRoute, { quiet: true });
+  } catch (error) {
+    if (!isApiError(error)) throw error;
+  }
+}
