@@ -1,11 +1,12 @@
 // S-01: the workspace shell. One layout, three sizes: a full sidebar, an icon
 // rail below 1024px, and a bottom bar below 768px.
-import { Link } from '@tanstack/react-router';
 import { LockKeyhole } from 'lucide-react';
+import { Tooltip } from 'radix-ui';
 import { Fragment, type ReactNode } from 'react';
 import { lockNow, type MyLab } from '../../shared/lib/session.js';
 import { useLab } from './lab.js';
 import { AccountMenu, LabSwitcher } from './menus.js';
+import { NavLink } from './nav-link.js';
 import { visibleItems } from './navigation.js';
 
 export function Shell({
@@ -32,30 +33,22 @@ export function Shell({
           <LabSwitcher labs={labs} />
         </div>
         <nav aria-label="Main" className="min-w-0 flex-1 max-md:overflow-x-auto">
-          <ul className="flex gap-1 md:flex-col">
-            {items.map((item, i) => (
-              <Fragment key={item.key}>
-                {item.group !== null && item.group !== items[i - 1]?.group && (
-                  <li className="px-3 pt-4 pb-1 text-[11px] font-semibold tracking-[0.08em] text-subtle uppercase max-lg:hidden">
-                    {item.group}
+          <Tooltip.Provider delayDuration={300}>
+            <ul className="flex gap-1 md:flex-col">
+              {items.map((item, i) => (
+                <Fragment key={item.key}>
+                  {item.group !== null && item.group !== items[i - 1]?.group && (
+                    <li className="px-3 pt-4 pb-1 text-[11px] font-semibold tracking-[0.08em] text-subtle uppercase max-lg:hidden">
+                      {item.group}
+                    </li>
+                  )}
+                  <li>
+                    <NavLink item={item} labSlug={lab.slug} />
                   </li>
-                )}
-                <li>
-                  <Link
-                    to={`/l/$labSlug/${item.key}` as '/l/$labSlug/dashboard'}
-                    params={{ labSlug: lab.slug }}
-                    className="group flex h-[38px] items-center gap-3 rounded-sm px-3 font-medium hover:bg-sunken aria-[current=page]:bg-accent-subtle aria-[current=page]:font-semibold aria-[current=page]:text-on-accent"
-                  >
-                    <item.icon
-                      aria-hidden
-                      className="size-5 shrink-0 text-subtle group-aria-[current=page]:text-accent-strong"
-                    />
-                    <span className="max-lg:sr-only">{item.label}</span>
-                  </Link>
-                </li>
-              </Fragment>
-            ))}
-          </ul>
+                </Fragment>
+              ))}
+            </ul>
+          </Tooltip.Provider>
         </nav>
         <AccountMenu
           fullName={user.fullName}

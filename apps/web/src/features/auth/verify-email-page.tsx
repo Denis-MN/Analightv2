@@ -3,6 +3,7 @@
 // It waits for a click. Mail scanners open links, and a page that confirmed by
 // itself would let them use up the link. Confirming never signs anyone in (SEC-C-50).
 import { verifyEmail } from '@labflow/contracts';
+import { CircleCheck } from 'lucide-react';
 import { useState } from 'react';
 import { call, isApiError } from '../../shared/lib/api.js';
 import { useTitle } from '../../shared/lib/hooks.js';
@@ -36,9 +37,9 @@ export function VerifyEmailPage({ token }: { readonly token: string | null }) {
     return (
       <CardPage>
         <div>
-          <h1 className="text-h1">This link doesn't work any more</h1>
+          <h1 className="text-h1">This link no longer works</h1>
           <p className="text-muted">
-            It has expired or was already used. Sign in, and if your email still needs confirming
+            Links work once and last 24 hours. Sign in, and if your email still needs confirming
             we'll send you a new link.
           </p>
         </div>
@@ -50,6 +51,7 @@ export function VerifyEmailPage({ token }: { readonly token: string | null }) {
     return (
       <CardPage>
         <div role="status">
+          <CircleCheck aria-hidden className="mb-3 size-8 text-badge-green-fg" />
           <h1 className="text-h1">Email confirmed</h1>
           <p className="text-muted">
             Sign in to continue. Joining a lab? Go back to the page with your invite, or open the
@@ -64,7 +66,7 @@ export function VerifyEmailPage({ token }: { readonly token: string | null }) {
     <CardPage>
       <div>
         <h1 className="text-h1">Confirm your email</h1>
-        <p className="text-muted">One click, then sign in.</p>
+        <p className="text-muted">Press the button to finish.</p>
       </div>
       {error && <ErrorNote>{error}</ErrorNote>}
       <Button className="w-full" busy={busy} onClick={() => void confirm()}>

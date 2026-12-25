@@ -212,7 +212,8 @@ describe('confirm email', () => {
     api.on('POST /auth/verify-email', problem('TOKEN_INVALID'));
     open(`/verify-email#t=${TOKEN}`);
     await user.click(await screen.findByRole('button', { name: 'Confirm my email' }));
-    expect(await screen.findByText(/we'll send you a new link/)).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'This link no longer works' })).toBeTruthy();
+    expect(screen.getByText(/^Links work once and last 24 hours\./)).toBeTruthy();
   });
 });
 
