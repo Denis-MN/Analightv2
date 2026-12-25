@@ -13,6 +13,7 @@ import {
   signOut,
 } from '../../shared/lib/session.js';
 import { useStore } from '../../shared/lib/store.js';
+import { tellOtherTabs } from '../../shared/lib/tabs.js';
 import { Button, LinkButton } from '../../shared/ui/button.js';
 import { Checkbox, Field, PasswordField } from '../../shared/ui/field.js';
 import { CardPage, ErrorNote, GoodNote, textLink } from '../../shared/ui/surface.js';
@@ -36,6 +37,7 @@ export function SignInPage({
     // A different person may have used this tab before.
     forgetData(client);
     signInNotice.set(null);
+    tellOtherTabs({ kind: 'signed_in' });
     void navigate({ to: returnTo ?? '/labs', replace: true });
   };
   return step === 'password' ? (

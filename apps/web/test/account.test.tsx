@@ -187,32 +187,18 @@ describe('reset password', () => {
 });
 
 describe('confirm email', () => {
-  it('does nothing until the person clicks, then signs them in', async () => {
+  it('does nothing until the person clicks, and never signs them in (SEC-C-50)', async () => {
     const user = userEvent.setup();
-    api.on('POST /auth/verify-email', () => {
-      api.on('GET /me', { body: meAs() });
-      return { body: { next: 'done', csrfToken: 'csrf-new' } };
-    });
-    withLabs(api);
+    api.on('POST /auth/verify-email', { body: { status: 'confirmed' } });
     const router = open(`/verify-email#t=${TOKEN}`);
     const button = await screen.findByRole('button', { name: 'Confirm my email' });
     expectTokenHidden(router);
     expect(api.calls('POST /auth/verify-email')).toHaveLength(0);
     await user.click(button);
-    expect(await screen.findByRole('heading', { name: 'Your email is confirmed' })).toBeTruthy();
-    await user.click(screen.getByRole('link', { name: 'Continue' }));
-    expect(await screen.findByText(/You're not in a lab yet/)).toBeTruthy();
-  });
-
-  it('goes on to the code when two-step sign in is on', async () => {
-    const user = userEvent.setup();
-    api.on('POST /auth/verify-email', () => {
-      api.on('GET /me', { body: meAs('mfa_pending') });
-      return { body: { next: 'mfa', csrfToken: 'csrf-new' } };
-    });
-    open(`/verify-email#t=${TOKEN}`);
-    await user.click(await screen.findByRole('button', { name: 'Confirm my email' }));
-    expect(await screen.findByRole('heading', { name: 'Enter your code' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Email confirmed' })).toBeTruthy();
+    await user.click(screen.getByRole('link', { name: 'Sign in' }));
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeTruthy();
+    expect(router.state.location.pathname).toBe('/login');
   });
 
   it('explains a link that no longer works', async () => {
@@ -242,7 +228,7 @@ describe('accept invite', () => {
       body: { lab: { id: labA.id, slug: labA.slug, name: labA.name, status: labA.status } },
     });
 
-  it('creates the account, waits for the email, then joins', async () => {
+  it('creates the account, sends the person to confirm and sign in, then joins', async () => {
     const user = userEvent.setup();
     invite();
     api.on('POST /auth/register', { status: 202, body: { status: 'check_email' } });
@@ -258,18 +244,21 @@ describe('accept invite', () => {
     await screen.findByText('Done.');
     await user.click(screen.getByRole('button', { name: 'Create account and join' }));
 
-    const confirmed = await screen.findByRole('button', { name: "I've confirmed my email" });
+    const next = await screen.findByRole('button', { name: 'Sign in to join' });
     expect(api.calls('POST /auth/register')[0]?.body).toMatchObject({
       fullName: 'Test User',
       email: 'user1@example.test',
       password: PASSWORD,
     });
-    await user.click(confirmed);
-    expect(await alertText()).toMatch(/^Not confirmed in this browser yet/);
-
-    api.on('GET /me', { body: meAs() });
     joins();
-    await user.click(confirmed);
+    api.on(loginPath, () => {
+      api.on('GET /me', { body: meAs() });
+      return { body: { next: 'done', csrfToken: 'csrf-new' } };
+    });
+    await user.click(next);
+    await user.type(await screen.findByLabelText('Email'), 'user1@example.test');
+    await user.type(screen.getByLabelText('Password'), PASSWORD);
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
     await user.click(await screen.findByRole('button', { name: 'Accept and join Test Lab A' }));
     expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeTruthy();
     expect(screen.getByText("You've joined Test Lab A")).toBeTruthy();
@@ -277,7 +266,7 @@ describe('accept invite', () => {
     expect(emailLink.get()).toBeNull();
   });
 
-  it('moves on by itself when the email is confirmed in another tab', async () => {
+  it('moves on by itself when they sign in from another tab', async () => {
     invite();
     open(`/invite#t=${TOKEN}`);
     await screen.findByRole('button', { name: 'Create account and join' });

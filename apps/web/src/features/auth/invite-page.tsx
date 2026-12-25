@@ -89,7 +89,7 @@ function OpenInvite({
   useEffect(() => {
     if (state === 'locked') locked.set(true);
   }, [state]);
-  // They confirmed their email in another tab, which signed them in.
+  // They signed in from another tab, for example after confirming their email.
   useEffect(
     () =>
       onOtherTab((event) => {
@@ -278,40 +278,25 @@ function CreateAccount({
 }
 
 function ConfirmFirst({ invite }: { readonly invite: Invite }) {
-  const client = useQueryClient();
-  const [notYet, setNotYet] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const check = async (): Promise<void> => {
-    setBusy(true);
-    setNotYet(false);
-    // Signed in now? Then the page above shows the accept step.
-    const me = await client.query({ ...meQuery, staleTime: 0 }).catch(() => null);
-    if (me === null) setNotYet(true);
-    setBusy(false);
-  };
+  const navigate = useNavigate();
   return (
     <CardPage>
       <div role="status">
         <h1 className="text-h1">Check your email</h1>
         <p className="break-words text-muted">
           We've sent a link to {invite.email}. Open it to confirm your address, then come back here
-          to join {invite.labName}.
+          and sign in to join {invite.labName}.
         </p>
       </div>
-      {notYet && (
-        <ErrorNote>
-          Not confirmed in this browser yet. If you used another device, sign in below.
-        </ErrorNote>
-      )}
-      <Button className="w-full" busy={busy} onClick={() => void check()}>
-        I've confirmed my email
+      <Button
+        className="w-full"
+        onClick={() => void navigate({ to: '/login', search: { returnTo: '/invite' } })}
+      >
+        Sign in to join
       </Button>
       <p className="text-subtle">
-        Can't find it? Look in your spam folder. Or{' '}
-        <Link to="/login" search={{ returnTo: '/invite' }} className={textLink}>
-          sign in
-        </Link>
-        , and we'll send a new link if you need one.
+        Can't find it? Look in your spam folder. If your address still needs confirming when you
+        sign in, we'll send a new link.
       </p>
     </CardPage>
   );

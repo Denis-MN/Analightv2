@@ -253,25 +253,21 @@ export function registerAuthRoutes(
     }),
   );
 
-  add(app, deps, verifyEmail, ({ body, request, reply }) =>
+  // No session here (SEC-C-50). A stranger could send someone their own confirm
+  // link, and that person would then be working in the stranger's account.
+  add(app, deps, verifyEmail, ({ body, request }) =>
     padded(async () => {
-      const result = await tx(request, async (s) => {
+      const confirmed = await tx(request, async (s) => {
         const owner = await s.consumeToken('verify_email', tokenDigest(body.token));
-        if (!owner?.userId) return null;
+        if (!owner?.userId) return false;
         await s.markEmailVerified(owner.userId);
         const profile = await s.userProfile(owner.userId);
-        if (profile?.status !== 'active') return null;
-        const started = await sessions.start(s, request, {
-          userId: owner.userId,
-          mfaPending: profile.mfaEnabled,
-          sharedComputer: false,
-        });
-        if (!started) return null;
-        await event(s, request, owner.userId, 'auth.email_verified', started.sessionId);
-        return { started, mfaPending: profile.mfaEnabled };
+        if (profile?.status !== 'active') return false;
+        await event(s, request, owner.userId, 'auth.email_verified');
+        return true;
       });
-      if (!result) throw new AppError('TOKEN_INVALID');
-      return signedIn(reply, result.started, result.mfaPending, false);
+      if (!confirmed) throw new AppError('TOKEN_INVALID');
+      return { status: 'confirmed' as const };
     }),
   );
 
