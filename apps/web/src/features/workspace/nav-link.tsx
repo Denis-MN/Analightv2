@@ -63,11 +63,11 @@ export function NavLink({
             if (held.current) e.preventDefault();
             held.current = false;
           }}
-          className="group flex h-[38px] items-center gap-3 rounded-sm px-3 font-medium select-none [-webkit-touch-callout:none] hover:bg-sunken aria-[current=page]:bg-accent-subtle aria-[current=page]:font-semibold aria-[current=page]:text-on-accent max-md:border-t-2 max-md:border-transparent max-md:aria-[current=page]:border-primary"
+          className="group flex h-[38px] items-center gap-3 rounded-sm px-3 font-medium select-none [-webkit-touch-callout:none] hover:bg-sunken aria-[current=page]:bg-accent-subtle aria-[current=page]:font-semibold aria-[current=page]:text-on-accent max-lg:border-t-2 max-lg:border-transparent max-lg:aria-[current=page]:border-accent-strong"
         >
           <item.icon
             aria-hidden
-            className="size-5 shrink-0 text-subtle group-aria-[current=page]:text-accent-strong max-md:group-aria-[current=page]:text-primary"
+            className="size-5 shrink-0 text-subtle group-aria-[current=page]:text-accent-strong"
           />
           <span className="max-lg:sr-only">{item.label}</span>
         </Link>
