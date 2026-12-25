@@ -351,6 +351,7 @@ export function registerTenancyRoutes(
       link: link(token),
       labName,
       inviterName,
+      roles: to.roles,
     });
     return created;
   }

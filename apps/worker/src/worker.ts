@@ -32,7 +32,7 @@ export const QUEUE_OPTIONS = {
   openTelemetry: { enabled: false },
 } as const;
 
-export interface WorkerOptions extends WorkerConfig {
+export interface WorkerOptions extends Omit<WorkerConfig, 'mail'> {
   readonly sender: EmailSender;
   readonly log: Logger;
   /** Seconds between looks at the outbox and the queue. */
@@ -77,7 +77,7 @@ export async function startWorker(options: WorkerOptions): Promise<RunningWorker
   const deps = {
     labs,
     queue,
-    opener: createEmailOpener(options.authSecret),
+    opener: createEmailOpener(options.outboxSecret),
     sender: options.sender,
   };
   const email: JobHandler = {

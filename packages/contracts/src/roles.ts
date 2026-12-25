@@ -19,6 +19,17 @@ export const ROLE_KEYS = [
 
 export type RoleKey = (typeof ROLE_KEYS)[number];
 
+/** Words for screens and emails. What a person may do comes from permissions. */
+export const ROLE_LABELS: Readonly<Record<RoleKey, string>> = {
+  lab_admin: 'Lab Admin',
+  lab_manager: 'Lab Manager',
+  pathologist: 'Doctor',
+  lab_technician: 'Lab Technician',
+  finance_officer: 'Finance Officer',
+  receptionist: 'Receptionist',
+  auditor: 'Auditor',
+};
+
 const LAB_ADMIN: readonly Permission[] = [
   'patients.read',
   'patients.create',

@@ -18,12 +18,12 @@ import { JobRefused } from './refused.js';
 import type { JobPayload } from './topics.js';
 
 export interface EmailSender {
-  /** Must give up well inside 30 seconds: the row is locked meanwhile. */
-  send(email: Email): Promise<void>;
+  /**
+   * Must give up well inside 30 seconds: the row is locked meanwhile.
+   * id is the outbox row's, the same for every try.
+   */
+  send(email: Email, id: string): Promise<void>;
 }
-
-/** Until P0-11: accepts and drops every message. */
-export const notSending: EmailSender = { send: () => Promise.resolve() };
 
 export interface EmailDeps {
   readonly labs: WorkerDatabase;
@@ -53,7 +53,7 @@ async function deliver(
   if (stop) return stop;
   const email = row.sealed ? deps.opener.open(job.outboxId, job.topic, row.sealed) : null;
   if (!email) throw new JobRefused('SEALED_UNREADABLE');
-  await deps.sender.send(email);
+  await deps.sender.send(email, job.outboxId);
   return 'done';
 }
 

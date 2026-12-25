@@ -1,0 +1,123 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`renderEmail() > account_exists 1`] = `
+"Subject: You already have a LabFlow account
+
+Hello,
+
+Someone tried to sign up to LabFlow with this address. It already has an account, so nothing has changed.
+
+Sign in here:
+
+https://app.example.test/login
+
+Forgot your password? Set a new one here:
+
+https://app.example.test/forgot-password
+
+If you didn't try to sign up, you can ignore this email.
+
+LabFlow, built by Analight
+This is an automatic email. Nobody reads replies to it.
+"
+`;
+
+exports[`renderEmail() > failed_sign_ins 1`] = `
+"Subject: Failed attempts to sign in
+
+Hello,
+
+Someone tried to sign in to your LabFlow account several times with a wrong password. None of those attempts worked.
+
+If it was you, there is nothing to do. If it wasn't, make sure your password is one you use nowhere else.
+
+LabFlow, built by Analight
+This is an automatic email. Nobody reads replies to it.
+"
+`;
+
+exports[`renderEmail() > invitation 1`] = `
+"Subject: You're invited to join a lab on LabFlow
+
+Hello,
+
+Test User 2 invited you to join Test Lab A.
+
+Your roles: Lab Technician, Doctor.
+
+Accept the invitation here:
+
+https://app.example.test/x#t=synthetic-token
+
+The link lasts 72 hours and only works for this email address.
+
+If you don't know this person or lab, ignore this email.
+
+LabFlow, built by Analight
+This is an automatic email. Nobody reads replies to it.
+"
+`;
+
+exports[`renderEmail() > password_changed 1`] = `
+"Subject: Your password was changed
+
+Hello,
+
+The password of your LabFlow account was just changed.
+
+If this wasn't you, open LabFlow, choose "Forgot password" and set a new one now.
+
+LabFlow, built by Analight
+This is an automatic email. Nobody reads replies to it.
+"
+`;
+
+exports[`renderEmail() > reset_password 1`] = `
+"Subject: Reset your password
+
+Hello,
+
+Choose a new password for your LabFlow account:
+
+https://app.example.test/x#t=synthetic-token
+
+The link works once and lasts 30 minutes.
+
+If you didn't ask for this, you can ignore this email. Your password stays the same.
+
+LabFlow, built by Analight
+This is an automatic email. Nobody reads replies to it.
+"
+`;
+
+exports[`renderEmail() > session_reuse 1`] = `
+"Subject: We signed you out to be safe
+
+Hello,
+
+An old copy of your LabFlow sign-in was used again. Someone may have copied it, so we ended that session.
+
+To be safe, open LabFlow, choose "Forgot password" and set a new one.
+
+LabFlow, built by Analight
+This is an automatic email. Nobody reads replies to it.
+"
+`;
+
+exports[`renderEmail() > verify_email 1`] = `
+"Subject: Confirm your email address
+
+Hello,
+
+Confirm this address to finish setting up your LabFlow account:
+
+https://app.example.test/x#t=synthetic-token
+
+The link works once and lasts 24 hours.
+
+If you didn't sign up, you can ignore this email.
+
+LabFlow, built by Analight
+This is an automatic email. Nobody reads replies to it.
+"
+`;

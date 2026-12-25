@@ -11,7 +11,8 @@ export default defineConfig({
   resolve: { conditions },
   ssr: { resolve: { conditions } },
   test: {
-    include: ['apps/*/test/gotrue/**/*.test.ts'],
+    // The mail tests use Mailpit, which starts with the login service.
+    include: ['apps/*/test/gotrue/**/*.test.ts', 'apps/worker/test/mail/**/*.test.ts'],
     passWithNoTests: false,
     testTimeout: 20_000,
   },

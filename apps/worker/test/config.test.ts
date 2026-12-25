@@ -6,7 +6,10 @@ const url = (user: string): string => `postgres://${user}:x@localhost:5432/labfl
 const GOOD = {
   DATABASE_URL: url('labflow_app'),
   JOBS_DATABASE_URL: url('labflow_jobs'),
-  AUTH_SECRET: 'worker-test-auth-secret-not-for-real',
+  OUTBOX_SECRET: 'worker-test-outbox-secret-not-for-real',
+  SMTP_HOST: 'localhost',
+  SMTP_PORT: '1025',
+  SMTP_FROM: 'no-reply@example.test',
   LABFLOW_ENV: 'local',
 };
 const STORAGE = {
@@ -21,14 +24,23 @@ const STORAGE = {
   SWEEP_ACCESS_KEY: 'synthetic-sweep',
   SWEEP_SECRET_KEY: 'synthetic-sweep-secret',
 };
-const STAGING = { ...GOOD, ...STORAGE, LABFLOW_ENV: 'staging' };
+const MAIL = { SMTP_HOST: 'mail.example.test', SMTP_PORT: '587' };
+const STAGING = {
+  ...GOOD,
+  ...STORAGE,
+  ...MAIL,
+  SMTP_USER: 'synthetic',
+  SMTP_PASSWORD: 'synthetic-mail-login',
+  LABFLOW_ENV: 'staging',
+};
 
 describe('loadConfig', () => {
   it('reads both logins', () => {
     expect(loadConfig(GOOD)).toEqual({
       databaseUrl: GOOD.DATABASE_URL,
       jobsDatabaseUrl: GOOD.JOBS_DATABASE_URL,
-      authSecret: GOOD.AUTH_SECRET,
+      outboxSecret: GOOD.OUTBOX_SECRET,
+      mail: { host: 'localhost', port: 1025, from: 'no-reply@example.test', login: null },
       anchorStorage: null,
       sweepStorage: null,
     });
@@ -52,7 +64,25 @@ describe('loadConfig', () => {
   });
 
   it('refuses a missing setting', () => {
-    expect(() => loadConfig({})).toThrow(/DATABASE_URL, JOBS_DATABASE_URL, AUTH_SECRET/);
+    expect(() => loadConfig({})).toThrow(/DATABASE_URL, JOBS_DATABASE_URL, OUTBOX_SECRET/);
+  });
+
+  it('never holds the API secret on a server (SEC-C-45)', () => {
+    const env = { AUTH_SECRET: 'worker-test-auth-secret-not-for-real' };
+    expect(() => loadConfig({ ...STAGING, ...env })).toThrow('must not hold AUTH_SECRET');
+    expect(() => loadConfig({ ...GOOD, ...env })).not.toThrow();
+  });
+
+  it('needs a mail login on a server, and a mail catcher on a laptop', () => {
+    expect(loadConfig(STAGING).mail).toEqual({
+      host: 'mail.example.test',
+      port: 587,
+      from: 'no-reply@example.test',
+      login: { user: 'synthetic', password: 'synthetic-mail-login' },
+    });
+    expect(() => loadConfig({ ...STAGING, SMTP_PASSWORD: '' })).toThrow(/SMTP_PASSWORD/);
+    expect(() => loadConfig({ ...GOOD, ...MAIL })).toThrow(/SMTP_HOST/);
+    expect(() => loadConfig({ ...GOOD, SMTP_FROM: 'A <a@example.test>' })).toThrow(/SMTP_FROM/);
   });
 
   it('needs anchors and the sweep everywhere but a laptop (SEC-C-22, SEC-C-36)', () => {
@@ -60,7 +90,7 @@ describe('loadConfig', () => {
       anchorStorage: { bucket: 'synthetic-anchors', accessKey: 'synthetic-anchor' },
       sweepStorage: { bucket: 'synthetic-files', accessKey: 'synthetic-sweep' },
     });
-    expect(() => loadConfig({ ...GOOD, LABFLOW_ENV: 'staging' })).toThrow(/ANCHOR_ENDPOINT/);
+    expect(() => loadConfig({ ...STAGING, ANCHOR_ENDPOINT: undefined })).toThrow(/ANCHOR_ENDPOINT/);
     expect(() => loadConfig({ ...STAGING, SWEEP_SECRET_KEY: undefined })).toThrow(
       /SWEEP_SECRET_KEY/,
     );

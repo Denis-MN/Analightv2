@@ -1,0 +1,70 @@
+// The words of every email (P0-11, REQ-CMP-04, D-34, SEC-B-03, SEC-B-20).
+import { describe, expect, it } from 'vitest';
+import type { Email } from '@labflow/db/worker';
+import { quiet, renderEmail } from '../src/templates.js';
+
+const to = 'test-user-1@example.test';
+const link = 'https://app.example.test/x#t=synthetic-token';
+const invitation: Extract<Email, { kind: 'invitation' }> = {
+  kind: 'invitation',
+  to,
+  link,
+  labName: 'Test Lab A',
+  inviterName: 'Test User 2',
+  roles: ['lab_technician', 'pathologist'],
+};
+const ALL: Email[] = [
+  { kind: 'verify_email', to, link },
+  {
+    kind: 'account_exists',
+    to,
+    signInLink: 'https://app.example.test/login',
+    resetLink: 'https://app.example.test/forgot-password',
+  },
+  { kind: 'reset_password', to, link },
+  { kind: 'password_changed', to },
+  { kind: 'failed_sign_ins', to },
+  { kind: 'session_reuse', to },
+  invitation,
+];
+
+describe('renderEmail()', () => {
+  // The snapshot is the reviewed wording. A change to it is a change to review.
+  it.each(ALL.map((e) => [e.kind, e] as const))('%s', (_kind, email) => {
+    const message = renderEmail(email);
+    expect(`Subject: ${message.subject}\n\n${message.text}`).toMatchSnapshot();
+    expect(message.text).not.toMatch(/undefined|null|<[a-z]/);
+  });
+
+  it('puts each link alone on its line, unchanged', () => {
+    expect(renderEmail({ kind: 'reset_password', to, link }).text.split('\n')).toContain(link);
+  });
+
+  it('keeps names out of the subject, and stops them making links or lines', () => {
+    const { subject, text } = renderEmail({
+      ...invitation,
+      labName: 'Win\r\n\r\nhttps://evil.example.test/a now',
+      inviterName: 'Call www.example.test or a@example.test',
+    });
+    expect(subject).toBe(renderEmail(invitation).subject);
+    const links = text.match(/https?:\/\/\S+|\S+@\S+|\bwww\.\S+|\w\.\w+/g);
+    expect(links?.every((found) => link.includes(found))).toBe(true);
+    expect(text.split('\n').filter((l) => l.includes('Win'))).toHaveLength(1);
+  });
+
+  it('ignores a role it has no word for', () => {
+    expect(renderEmail({ ...invitation, roles: ['constructor'] }).text).not.toContain('role');
+  });
+});
+
+describe('quiet()', () => {
+  it.each([
+    ["St. Test's Lab", "St. Test's Lab"],
+    ['Maabara ya Mfano (T) Ltd.', 'Maabara ya Mfano (T) Ltd.'],
+    ['a\u202Eb\u200Bc', 'a b c'],
+    ['evil\uFF0Eexample\u3002test', 'evil. example\u3002 test'],
+    ['x'.repeat(200), `${'x'.repeat(120)}...`],
+  ])('%j', (given, expected) => {
+    expect(quiet(given)).toBe(expected);
+  });
+});

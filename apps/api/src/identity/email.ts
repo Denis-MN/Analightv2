@@ -1,7 +1,7 @@
 // How the API asks for an email (architecture/21 section 7, architecture/23
 // section 4). It never sends one. It writes a sealed row inside the transaction
 // that causes the email, so a change that rolls back sends nothing, and the
-// worker sends the rest. P0-11 adds the mail server and the reviewed wording.
+// worker sends the rest. The words are in apps/worker/src/templates.ts (P0-11).
 import { randomUUID } from 'node:crypto';
 import {
   IDENTITY_TOPIC,

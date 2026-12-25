@@ -19,7 +19,7 @@ const database = createDatabase({
 await database.verifyLogin();
 const keys = createIdentityKeys(config.authSecret, config.mfaKeys);
 // Emails go to the outbox. The worker sends them (P0-10a).
-const email = emailQueue(createEmailSealer(config.authSecret));
+const email = emailQueue(createEmailSealer(config.outboxSecret));
 const app = buildApp({
   database,
   storage: s3Storage(config.storage),
