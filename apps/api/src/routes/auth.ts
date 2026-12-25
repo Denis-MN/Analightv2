@@ -218,7 +218,7 @@ export function registerAuthRoutes(
         await email.identity(s, {
           kind: 'account_exists',
           to: address,
-          signInLink: `${identity.webUrl}/sign-in`,
+          signInLink: `${identity.webUrl}/login`,
           resetLink: `${identity.webUrl}/forgot-password`,
         });
         return true;

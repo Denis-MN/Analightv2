@@ -136,7 +136,7 @@ describe('runSweep()', () => {
   });
 
   it.each([
-    ['more than 1% of the lab', 100, 2],
+    ['more than 5 files and 1% of the lab', 100, 6],
     ['more than 50 files', 6000, 51],
   ])('leaves a lab with %s for a person, and still does the others', async (_n, good, bad) => {
     lab(good, bad);
@@ -151,6 +151,13 @@ describe('runSweep()', () => {
     expect(await run()).toBe('stopped');
     expect(strays()).toBe(205);
     expect(codes()).toEqual(['RUN_LIMIT']);
+  });
+
+  it('sweeps up to 5 files in a small lab (security/24)', async () => {
+    lab(20, 5);
+    expect(await run()).toBe('done');
+    expect(strays()).toBe(0);
+    expect(codes()).toEqual([]);
   });
 
   it('reports an unknown lab and leaves its files', async () => {

@@ -14,6 +14,8 @@ export interface ApiConfig {
   readonly logLevel: (typeof LEVELS)[number];
   /** Root secret for identity keys (architecture/21). 32 characters or more. */
   readonly authSecret: string;
+  /** Seals emails for the worker, which holds only this one (SEC-C-45). */
+  readonly outboxSecret: string;
   /** TOTP secret encryption keys, "id:secret,...", newest first. */
   readonly mfaKeys: string;
   readonly goTrueUrl: string;
@@ -61,6 +63,7 @@ const Env = z.object({
   WEB_ORIGINS: z.string().min(1).default('http://localhost:5173'),
   LOG_LEVEL: z.enum(LEVELS).default('info'),
   AUTH_SECRET: z.string().min(32),
+  OUTBOX_SECRET: z.string().min(32),
   MFA_KEYS: z.string().min(34),
   GOTRUE_URL: z.url().default('http://localhost:9999'),
   GOTRUE_ADMIN_TOKEN: z.string().min(20),
@@ -81,6 +84,9 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): A
     throw new Error(`API settings missing or invalid: ${names.join(', ')}`);
   }
   const e = parsed.data;
+  if (e.OUTBOX_SECRET === e.AUTH_SECRET) {
+    throw new Error('API settings invalid: OUTBOX_SECRET must not be AUTH_SECRET');
+  }
   return {
     host: e.API_HOST,
     port: e.API_PORT,
@@ -88,6 +94,7 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): A
     webOrigins: e.WEB_ORIGINS.split(',').map((o) => origin(o.trim())),
     logLevel: e.LOG_LEVEL,
     authSecret: e.AUTH_SECRET,
+    outboxSecret: e.OUTBOX_SECRET,
     mfaKeys: e.MFA_KEYS,
     goTrueUrl: e.GOTRUE_URL,
     goTrueAdminToken: e.GOTRUE_ADMIN_TOKEN,

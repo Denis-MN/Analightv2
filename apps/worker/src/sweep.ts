@@ -16,6 +16,8 @@ import type { Logger } from './log.js';
 const DAY_MS = 24 * 3_600_000;
 export const MAX_PER_LAB = 50;
 export const MAX_SHARE = 0.01;
+/** The 1% limit counts only above this many, or a small lab could never be swept (security/24). */
+export const SHARE_FROM = 5;
 export const MAX_PER_RUN = 200;
 
 export interface SweepDeps {
@@ -65,7 +67,10 @@ export async function runSweep(deps: SweepDeps, jobId: string): Promise<string |
       found.push(...old.filter((key) => !recorded.has(key)));
     }
     if (found.length === 0) continue;
-    if (found.length > MAX_PER_LAB || found.length > total * MAX_SHARE) {
+    if (
+      found.length > MAX_PER_LAB ||
+      (found.length > SHARE_FROM && found.length > total * MAX_SHARE)
+    ) {
       log.error('sweep.alert', { jobId, tenantId, code: 'LAB_LIMIT', count: found.length });
       continue;
     }

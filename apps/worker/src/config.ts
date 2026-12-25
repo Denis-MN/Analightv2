@@ -3,14 +3,16 @@
 // Q3): labflow_jobs for the queue, labflow_app for work inside a lab.
 import { isStorageEndpoint, type S3Options } from '@labflow/storage';
 import { z } from 'zod';
+import { isPlainAddress, type MailConfig } from './smtp.js';
 
 export interface WorkerConfig {
   /** labflow_app. Lab work, through withLabJob(). */
   readonly databaseUrl: string;
   /** labflow_jobs. The queue and the listed jobs functions. */
   readonly jobsDatabaseUrl: string;
-  /** The same root secret as the API. Only the outbox key is derived from it here. */
-  readonly authSecret: string;
+  /** Opens the emails the API sealed. Not the API's own secret (SEC-C-45). */
+  readonly outboxSecret: string;
+  readonly mail: MailConfig;
   /** Where the nightly anchors go: another bucket, write once (P0-10b, SEC-C-22). */
   readonly anchorStorage: S3Options | null;
   /** The files bucket, with the sweep's own key: list and delete only (SEC-C-36). */
@@ -28,7 +30,7 @@ const isJobsLogin = (v: string) => /^labflow_jobs\b/i.test(userOf(v));
 const Env = z.object({
   DATABASE_URL: z.string().refine(isAppLogin),
   JOBS_DATABASE_URL: z.string().refine(isJobsLogin),
-  AUTH_SECRET: z.string().min(32),
+  OUTBOX_SECRET: z.string().min(32),
   LABFLOW_ENV: z.string().min(1),
 });
 
@@ -52,6 +54,35 @@ const fail = (issues: readonly { path: PropertyKey[] }[]): never => {
   const names = [...new Set(issues.map((i) => i.path.join('.')))];
   throw new Error(`Worker settings missing or invalid: ${names.join(', ')}`);
 };
+
+const MailEnv = z.object({
+  SMTP_HOST: z.string().regex(/^[A-Za-z0-9.-]{1,253}$/),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65_535),
+  SMTP_FROM: z.string().refine(isPlainAddress),
+});
+const MailLogin = z.object({ SMTP_USER: z.string().min(1), SMTP_PASSWORD: z.string().min(1) });
+
+/**
+ * A laptop talks only to a mail catcher on itself, so it can't email a real
+ * person. Everywhere else needs a login, and smtp.ts then insists on TLS.
+ */
+function loadMail(env: Readonly<Record<string, string | undefined>>, local: boolean): MailConfig {
+  const parsed = MailEnv.safeParse(env);
+  if (!parsed.success) return fail(parsed.error.issues);
+  const { SMTP_HOST: host, SMTP_PORT: port, SMTP_FROM: from } = parsed.data;
+  if (local) {
+    if (host !== 'localhost' && host !== '127.0.0.1') return fail([{ path: ['SMTP_HOST'] }]);
+    return { host, port, from, login: null };
+  }
+  const login = MailLogin.safeParse(env);
+  if (!login.success) return fail(login.error.issues);
+  return {
+    host,
+    port,
+    from,
+    login: { user: login.data.SMTP_USER, password: login.data.SMTP_PASSWORD },
+  };
+}
 
 /** Only a laptop may run without anchors and the sweep, and then without both. */
 function loadStorage(
@@ -89,10 +120,16 @@ function loadStorage(
 export function loadConfig(env: Readonly<Record<string, string | undefined>>): WorkerConfig {
   const parsed = Env.safeParse(env);
   if (!parsed.success) return fail(parsed.error.issues);
+  const local = parsed.data.LABFLOW_ENV === 'local';
+  // pnpm dev shares one set of settings. A server must not (SEC-C-45).
+  if (!local && env['AUTH_SECRET']) {
+    throw new Error('Worker settings invalid: the worker must not hold AUTH_SECRET');
+  }
   return {
     databaseUrl: parsed.data.DATABASE_URL,
     jobsDatabaseUrl: parsed.data.JOBS_DATABASE_URL,
-    authSecret: parsed.data.AUTH_SECRET,
-    ...loadStorage(env, parsed.data.LABFLOW_ENV === 'local'),
+    outboxSecret: parsed.data.OUTBOX_SECRET,
+    mail: loadMail(env, local),
+    ...loadStorage(env, local),
   };
 }

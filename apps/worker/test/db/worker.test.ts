@@ -76,7 +76,7 @@ async function start(): Promise<void> {
   running = await startWorker({
     databaseUrl: testUrl('DATABASE_TEST_URL'),
     jobsDatabaseUrl: testUrl('JOBS_DATABASE_TEST_URL'),
-    authSecret: SECRET,
+    outboxSecret: SECRET,
     anchorStorage: null,
     sweepStorage: null,
     sender,
@@ -115,6 +115,7 @@ async function invite(lab: string, to = `invitee-${randomUUID().slice(0, 8)}@exa
         link: 'https://app.example.test/invite#t=synthetic-token',
         labName: 'Synthetic Lab',
         inviterName: 'Test User 1',
+        roles: ['auditor'],
       },
     });
     return created;

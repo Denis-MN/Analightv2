@@ -249,7 +249,9 @@ describe('registration and verification (SEC-B-32, C3)', () => {
     expect(r.statusCode).toBe(202);
     expect(r.json()).toEqual({ status: 'check_email' });
     expect(identity.idp.users.size).toBe(before);
-    expect(identity.email.last('account_exists', email)).toBeDefined();
+    expect(identity.email.last('account_exists', email)).toMatchObject({
+      signInLink: expect.stringMatching(/\/login$/) as string,
+    });
   });
 
   it('needs a captcha, and a solved one works once', async () => {

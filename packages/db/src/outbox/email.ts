@@ -15,13 +15,15 @@ export type IdentityEmail =
   | { kind: 'failed_sign_ins'; to: string }
   | { kind: 'session_reuse'; to: string };
 
-/** P0-08. Lab name and inviter name only. */
+/** P0-08. Lab name, inviter name and roles only. */
 export interface InvitationEmail {
   kind: 'invitation';
   to: string;
   link: string;
   labName: string;
   inviterName: string;
+  /** Role keys. The worker has the words for them. */
+  roles: readonly string[];
 }
 
 export type Email = IdentityEmail | InvitationEmail;
@@ -33,10 +35,10 @@ const MIN_SECRET = 32;
 const IV_BYTES = 12;
 const TAG_BYTES = 16;
 
-/** Its own key: nothing else derived from AUTH_SECRET uses this salt or purpose. */
-function outboxKey(authSecret: string): Buffer {
-  if (authSecret.length < MIN_SECRET) throw new Error('AUTH_SECRET is too short');
-  return Buffer.from(hkdfSync('sha256', authSecret, 'labflow-outbox-v1', 'email', 32));
+/** OUTBOX_SECRET, held by the API and the worker and used for nothing else (SEC-C-45). */
+function outboxKey(outboxSecret: string): Buffer {
+  if (outboxSecret.length < MIN_SECRET) throw new Error('OUTBOX_SECRET is too short');
+  return Buffer.from(hkdfSync('sha256', outboxSecret, 'labflow-outbox-v1', 'email', 32));
 }
 
 const boundTo = (rowId: string, topic: string): Buffer =>
@@ -47,8 +49,8 @@ export interface EmailSealer {
 }
 
 /** API side. */
-export function createEmailSealer(authSecret: string): EmailSealer {
-  const key = outboxKey(authSecret);
+export function createEmailSealer(outboxSecret: string): EmailSealer {
+  const key = outboxKey(outboxSecret);
   return {
     seal(rowId, topic, email) {
       const iv = randomBytes(IV_BYTES);
@@ -66,8 +68,8 @@ export interface EmailOpener {
 }
 
 /** Worker side (@labflow/db/worker). */
-export function createEmailOpener(authSecret: string): EmailOpener {
-  const key = outboxKey(authSecret);
+export function createEmailOpener(outboxSecret: string): EmailOpener {
+  const key = outboxKey(outboxSecret);
   return {
     open(rowId, topic, sealed) {
       try {
