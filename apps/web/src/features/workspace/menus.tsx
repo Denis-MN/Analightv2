@@ -4,7 +4,7 @@ import { useNavigate, useRouter } from '@tanstack/react-router';
 import { ChevronsUpDown } from 'lucide-react';
 import { DropdownMenu } from 'radix-ui';
 import { roleNames } from '../../shared/lib/labels.js';
-import { forgetData, signOut, type MyLab } from '../../shared/lib/session.js';
+import { myLabsQuery, signOut, type MyLab } from '../../shared/lib/session.js';
 import { usePortal } from '../../shared/ui/portal.js';
 import { Badge, InitialsTile } from '../../shared/ui/surface.js';
 import { toast } from '../../shared/ui/toast.js';
@@ -13,14 +13,29 @@ import { useLab } from './lab.js';
 const MENU = 'z-20 w-[300px] rounded-lg border border-line bg-surface p-2 shadow-md';
 const ITEM =
   'flex w-full cursor-pointer items-center justify-between gap-3 rounded-sm px-3 py-2 outline-none data-highlighted:bg-sunken';
+/**
+ * To the list of labs. A page with unsaved changes can stop it, so lab data is
+ * dropped only once the person has really left (REQ-ACC-05).
+ */
+function useToPicker(): () => Promise<void> {
+  const client = useQueryClient();
+  const navigate = useNavigate();
+  const router = useRouter();
+  return async () => {
+    await client.invalidateQueries({ queryKey: myLabsQuery.queryKey, refetchType: 'none' });
+    await navigate({ to: '/labs' });
+    if (router.state.location.pathname === '/labs') client.removeQueries({ queryKey: ['lab'] });
+  };
+}
+
 const NAME = 'min-w-0 flex-1 truncate font-semibold max-lg:md:sr-only';
 
 export function LabSwitcher({ labs }: { readonly labs: readonly MyLab[] }) {
   const { lab } = useLab();
   const portal = usePortal();
-  const client = useQueryClient();
   const navigate = useNavigate();
   const router = useRouter();
+  const toPicker = useToPicker();
 
   const card = (
     <>
@@ -71,13 +86,7 @@ export function LabSwitcher({ labs }: { readonly labs: readonly MyLab[] }) {
             </DropdownMenu.Item>
           ))}
           <DropdownMenu.Separator className="my-2 h-px bg-line" />
-          <DropdownMenu.Item
-            className={ITEM}
-            onSelect={() => {
-              forgetData(client);
-              void navigate({ to: '/labs' });
-            }}
-          >
+          <DropdownMenu.Item className={ITEM} onSelect={() => void toPicker()}>
             All my labs
           </DropdownMenu.Item>
         </DropdownMenu.Content>
@@ -99,6 +108,7 @@ export function AccountMenu({
   const portal = usePortal();
   const client = useQueryClient();
   const navigate = useNavigate();
+  const toPicker = useToPicker();
   const leave = (): void => {
     signOut(client).then(
       () => void navigate({ to: '/login', replace: true }),
@@ -111,7 +121,7 @@ export function AccountMenu({
     <DropdownMenu.Root modal={false}>
       <DropdownMenu.Trigger
         aria-label={`Your account, ${fullName}`}
-        className="flex w-full items-center gap-3 rounded-md p-2 text-left hover:bg-sunken"
+        className="flex w-full shrink-0 items-center gap-3 rounded-md p-2 text-left hover:bg-sunken max-md:w-auto"
       >
         <InitialsTile name={fullName} round />
         <span className="min-w-0 flex-1 max-lg:hidden">
@@ -130,13 +140,7 @@ export function AccountMenu({
             </DropdownMenu.Item>
           )}
           {severalLabs && (
-            <DropdownMenu.Item
-              className={ITEM}
-              onSelect={() => {
-                forgetData(client);
-                void navigate({ to: '/labs' });
-              }}
-            >
+            <DropdownMenu.Item className={ITEM} onSelect={() => void toPicker()}>
               Switch lab
             </DropdownMenu.Item>
           )}

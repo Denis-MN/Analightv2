@@ -1,6 +1,6 @@
 // The route tree and its guards (architecture/07 section 3, REQ-TEN-02).
 // Guards decide what to show. The API decides what is allowed.
-import { useQuery, type QueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import {
   createRootRouteWithContext,
   createRoute,
@@ -18,8 +18,11 @@ import { InvitePage } from '../features/auth/invite-page.js';
 import { MfaSetupPage } from '../features/auth/mfa-setup-page.js';
 import { ResetPasswordPage } from '../features/auth/reset-password-page.js';
 import { SignInPage } from '../features/auth/sign-in-page.js';
+import { StepUpDialog } from '../features/auth/step-up-dialog.js';
 import { VerifyEmailPage } from '../features/auth/verify-email-page.js';
-import { labContextQuery, LabProvider, useLab } from '../features/workspace/lab.js';
+import { SettingsPage } from '../features/settings/settings-page.js';
+import { StaffPage } from '../features/staff/staff-page.js';
+import { labContextQuery, LabProvider, useCan, useLab } from '../features/workspace/lab.js';
 import { Shell } from '../features/workspace/shell.js';
 import { isApiError } from '../shared/lib/api.js';
 import { emailLink, takeToken, type LinkPage } from '../shared/lib/email-link.js';
@@ -56,6 +59,16 @@ function NotFound() {
         <ButtonLink to="/labs">Go to dashboard</ButtonLink>
       )}
     </CardPage>
+  );
+}
+
+/** Inside a lab, for a page the person's roles don't open. The API refuses it too. */
+function NoAccess() {
+  return (
+    <>
+      <h1 className="text-h1">You don't have access to this page</h1>
+      <p className="text-muted">Ask a Lab Admin if you need it.</p>
+    </>
   );
 }
 
@@ -262,6 +275,7 @@ const labRoute = createRoute({
         <Shell labs={labs} user={me.user}>
           <Outlet />
         </Shell>
+        <StepUpDialog />
       </LabProvider>
     );
   },
@@ -283,6 +297,57 @@ const dashboardRoute = createRoute({
   },
 });
 
+const staffRoute = createRoute({
+  getParentRoute: () => labRoute,
+  path: '/staff',
+  component: function Staff() {
+    const active = useLab();
+    return useCan()('members.read') ? <StaffPage active={active} /> : <NoAccess />;
+  },
+});
+
+const settingsRoute = createRoute({
+  getParentRoute: () => labRoute,
+  path: '/settings',
+  beforeLoad: ({ params, location }) => {
+    if (/\/settings\/?$/.test(location.pathname)) {
+      redirect({ throw: true, to: '/l/$labSlug/settings/profile', params, replace: true });
+    }
+  },
+  component: Outlet,
+});
+
+function Settings({ page }: { readonly page: 'profile' | 'region' }) {
+  const active = useLab();
+  const can = useCan();
+  const client = useQueryClient();
+  const router = useRouter();
+  if (!can('settings.read')) return <NoAccess />;
+  return (
+    <SettingsPage
+      active={active}
+      page={page}
+      onSaved={async () => {
+        const { queryKey } = labContextQuery(active.lab.id);
+        await client.invalidateQueries({ queryKey, exact: true });
+        await client.invalidateQueries({ queryKey: myLabsQuery.queryKey });
+        await router.invalidate();
+      }}
+    />
+  );
+}
+
+const profileRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: '/profile',
+  component: () => <Settings page="profile" />,
+});
+const regionRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: '/region',
+  component: () => <Settings page="region" />,
+});
+
 const routeTree = rootRoute.addChildren([
   homeRoute,
   loginRoute,
@@ -293,7 +358,12 @@ const routeTree = rootRoute.addChildren([
   signedInRoute.addChildren([
     labsRoute,
     mfaRoute,
-    labRoute.addChildren([labHomeRoute, dashboardRoute]),
+    labRoute.addChildren([
+      labHomeRoute,
+      dashboardRoute,
+      staffRoute,
+      settingsRoute.addChildren([profileRoute, regionRoute]),
+    ]),
   ]),
 ]);
 

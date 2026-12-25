@@ -82,6 +82,35 @@ export function PasswordField(props: Omit<FieldProps, 'type' | 'adornment'>) {
   );
 }
 
+export function SelectField({
+  label,
+  options,
+  ...select
+}: Omit<ComponentProps<'select'>, 'id'> & {
+  readonly label: string;
+  readonly options: readonly { readonly value: string; readonly label: string }[];
+}) {
+  const id = useId();
+  return (
+    <div className="flex flex-col gap-1">
+      <label htmlFor={id} className="font-medium text-muted">
+        {label}
+      </label>
+      <select
+        id={id}
+        className="h-(--control-height) w-full rounded-sm border border-line-strong bg-surface px-3 disabled:bg-sunken disabled:text-muted pointer-coarse:h-(--control-height-touch)"
+        {...select}
+      >
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
 interface CheckboxProps extends Omit<ComponentProps<'input'>, 'id' | 'type'> {
   readonly label: string;
   readonly hint?: string;

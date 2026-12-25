@@ -28,10 +28,10 @@ export function Shell({
         Skip to content
       </a>
       <aside className="no-print sticky flex border-line bg-surface max-md:bottom-0 max-md:items-center max-md:gap-2 max-md:border-t max-md:p-2 md:top-0 md:h-screen md:w-(--sidebar-collapsed) md:flex-col md:gap-5 md:border-r md:px-2 md:py-5 lg:w-(--sidebar-width) lg:px-3.5">
-        <div className="max-md:w-40">
+        <div className="max-md:w-40 max-md:shrink-0">
           <LabSwitcher labs={labs} />
         </div>
-        <nav aria-label="Main" className="flex-1">
+        <nav aria-label="Main" className="min-w-0 flex-1 max-md:overflow-x-auto">
           <ul className="flex gap-1 md:flex-col">
             {items.map((item, i) => (
               <Fragment key={item.key}>
@@ -50,7 +50,7 @@ export function Shell({
                       aria-hidden
                       className="size-5 shrink-0 text-subtle group-aria-[current=page]:text-accent-strong"
                     />
-                    <span className="max-lg:md:sr-only">{item.label}</span>
+                    <span className="max-lg:sr-only">{item.label}</span>
                   </Link>
                 </li>
               </Fragment>

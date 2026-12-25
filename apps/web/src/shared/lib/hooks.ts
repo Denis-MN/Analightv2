@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 
 export function useTitle(title: string): void {
   useEffect(() => {
@@ -28,6 +28,32 @@ export function useWait(): readonly [secondsLeft: number, wait: (seconds: number
       setUntil(Date.now() + seconds * 1000);
     },
   ];
+}
+
+/**
+ * The last loaded value, kept while the query is empty. Locking a shared
+ * computer empties the cache (SEC-C-42), and a page with a half typed form
+ * must stay as it is until the data is back.
+ */
+export function useKept<T>(value: T | undefined): T | undefined {
+  const [kept, setKept] = useState(value);
+  if (value !== undefined && value !== kept) setKept(value);
+  return value ?? kept;
+}
+
+const WIDE = '(min-width: 768px)';
+const wide = (): boolean => typeof matchMedia !== 'function' || matchMedia(WIDE).matches;
+
+/** Phones only look at a lab, they don't change it (D-36). The API doesn't depend on this. */
+export function useWide(): boolean {
+  return useSyncExternalStore((changed) => {
+    if (typeof matchMedia !== 'function') return () => undefined;
+    const query = matchMedia(WIDE);
+    query.addEventListener('change', changed);
+    return () => {
+      query.removeEventListener('change', changed);
+    };
+  }, wide);
 }
 
 export function waitLabel(seconds: number): string {

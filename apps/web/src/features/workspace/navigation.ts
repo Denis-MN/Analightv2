@@ -29,7 +29,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     group: 'Setup',
     icon: Users,
     permission: 'members.read',
-    shipped: false,
+    shipped: true,
   },
   {
     key: 'settings',
@@ -37,7 +37,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     group: 'Setup',
     icon: Settings,
     permission: 'settings.read',
-    shipped: false,
+    shipped: true,
   },
 ];
 
