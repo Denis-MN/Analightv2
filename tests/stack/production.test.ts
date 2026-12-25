@@ -168,7 +168,15 @@ describe('docker/Dockerfile', () => {
   });
 
   it('takes no secrets', () => {
-    expect(dockerfile).not.toMatch(/^ARG|--secret|PASSWORD|TOKEN/m);
+    expect(dockerfile).not.toMatch(/^ARG /m);
+    expect(dockerfile).not.toMatch(/--secret|PASSWORD|TOKEN/);
+  });
+
+  it('takes the security fixes of the base system in both images', () => {
+    for (const image of ['app', 'web']) {
+      const stage = dockerfile.split(new RegExp(`^FROM \\S+ AS ${image}$`, 'm'))[1] ?? '';
+      expect(stage.split(/^FROM /m)[0]).toContain('RUN apk upgrade --no-cache\n');
+    }
   });
 
   it('starts from a list of what may go in', () => {

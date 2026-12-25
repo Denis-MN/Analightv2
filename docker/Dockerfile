@@ -6,7 +6,9 @@
 #           node packages/db/dist/client/migrate-cli.js   migrations, as the owner
 #   web   the built web app, served by nginx, which also passes /api to the API
 #
-# Base images are pinned by digest (SEC-C-07). No secrets, no source, no tests, no
+# Base images are pinned by digest (SEC-C-07). Alpine's own security fixes come out
+# faster than new base images, so both images take them when they are built. Alpine
+# signs them, and the SBOM says which versions went in. No secrets, no source, no tests, no
 # dev dependencies and nothing that makes accounts (SEC-C-44). tests/prod checks it.
 #
 #   docker build -f docker/Dockerfile --target app -t labflow-app .
@@ -46,6 +48,7 @@ RUN pnpm install --frozen-lockfile --prod --filter "@labflow/api..." --filter "@
 
 FROM node AS app
 ENV NODE_ENV=production
+RUN apk upgrade --no-cache
 # The app never installs anything, so the package managers go: less to patch.
 RUN rm -rf /usr/local/lib/node_modules /opt/yarn-* /root/.npm /usr/local/bin/npm \
   /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg
@@ -65,6 +68,7 @@ CMD ["apps/api/dist/main.js"]
 
 FROM nginxinc/nginx-unprivileged:stable-alpine-slim@sha256:5d8bb9437d74a600ec5dbf90c035451c724dc33eac8d3a71078f6f8612c345f6 AS web
 USER root
+RUN apk upgrade --no-cache
 RUN rm -rf /usr/share/nginx/html/* /etc/nginx/conf.d/*
 COPY --from=build-web /app/web.conf.template /etc/nginx/templates/labflow.conf.template
 COPY --from=build-web /app/apps/web/dist /usr/share/nginx/html

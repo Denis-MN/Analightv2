@@ -89,7 +89,9 @@ jobs:
           only-fixed: true
           fail-build: true
           output-format: table
+      # Runs even when the first scan fails, so one run shows every hole.
       - name: Vulnerability scan, web image
+        if: success() || failure()
         uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
           image: labflow-web:local
@@ -100,13 +102,14 @@ jobs:
       # Random settings and certificates made on the spot, then migrations from the
       # image, then the app. Waits for every health check.
       - run: pnpm prod:up
+        id: up
       # Includes the login service sign up check (REQ-ACC-21).
       - name: Checks on the images and the running stack
         run: pnpm test:prod
       - name: End to end tests
         run: pnpm e2e
       - name: What the containers said
-        if: failure()
+        if: failure() && steps.up.conclusion != 'skipped'
         run: node scripts/prod.mjs compose logs --no-color --tail 200
 
   dependencies:

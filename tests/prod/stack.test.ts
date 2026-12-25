@@ -1,9 +1,13 @@
 // The running production-like stack: headers, sign up closed, TLS, logins and
 // storage keys (P0-13, NFR-07, REQ-ACC-21, SEC-C-02, C-14, C-43, security/14, 22).
+import { createHmac } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { parseEnv } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import { SECURITY_HEADERS } from '../../apps/api/src/http/security.js';
 import { WEB_SECURITY_HEADERS } from '../../apps/web/security-headers.js';
-import { compose, inside, inspect, script, sql, WEB } from './stack.js';
+import { compose, inside, inspect, root, script, sql, WEB } from './stack.js';
 
 describe('the web server', () => {
   const asset = async (): Promise<string> =>
@@ -101,6 +105,23 @@ describe('the login service', () => {
        }));`,
     );
     expect(seen).toEqual({ alg: 'ES256', works: 200, forged: 403, names: [] });
+  });
+
+  it("isn't opened by its own shared secret (SEC-C-54)", () => {
+    const settings = parseEnv(readFileSync(path.join(root, '.prod/settings.env'), 'utf8'));
+    const secret = settings['GOTRUE_JWT_SECRET'];
+    if (!secret) throw new Error('GOTRUE_JWT_SECRET is missing from .prod/settings.env');
+    const part = (v: object): string => Buffer.from(JSON.stringify(v)).toString('base64url');
+    const text = `${part({ alg: 'HS256', typ: 'JWT' })}.${part({ role: 'service_role', aud: 'authenticated', exp: 4102444800 })}`; // prettier-ignore
+    const token = `${text}.${createHmac('sha256', secret).update(text).digest('base64url')}`;
+    const status = script(
+      'api',
+      `const r = await fetch(process.env.GOTRUE_URL + '/admin/users?per_page=1', {
+         headers: { authorization: 'Bearer ${token}' },
+       });
+       console.log(r.status);`,
+    );
+    expect(status).toBe(403);
   });
 });
 
