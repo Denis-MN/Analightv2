@@ -72,10 +72,11 @@ export const verifyEmail = defineRoute({
   id: 'verifyEmail',
   method: 'POST',
   path: '/auth/verify-email',
-  summary: 'Spends a verification link token and signs the person in.',
+  summary:
+    'Spends a verification link token. It never signs anyone in: the link may have come from someone else (SEC-C-50).',
   access: { kind: 'public' },
   body: z.strictObject({ token: linkToken }),
-  response: SignInStep,
+  response: z.strictObject({ status: z.literal('confirmed') }),
 });
 
 export const login = defineRoute({

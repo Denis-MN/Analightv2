@@ -140,6 +140,8 @@ async function signedUpUser(): Promise<{ b: Browser; email: string; userId: stri
   if (sent?.kind !== 'verify_email') throw new Error('no verification email');
   const v = await b.call('POST', '/auth/verify-email', { token: fragmentToken(sent.link) });
   expect(v.statusCode).toBe(200);
+  const signedIn = await b.call('POST', '/auth/login', { email, password: GOOD_PASSWORD });
+  expect(signedIn.json()).toMatchObject({ next: 'done' });
   const userId = identity.idp.users.get(email)?.id ?? '';
   return { b, email, userId };
 }
@@ -217,8 +219,15 @@ describe('registration and verification (SEC-B-32, C3)', () => {
 
     const v = await b.call('POST', '/auth/verify-email', { token: fragmentToken(link) });
     expect(v.statusCode).toBe(200);
-    expect(v.json()).toMatchObject({ next: 'done' });
-    const cookie = [v.headers['set-cookie']]
+    // Confirming never signs anyone in (SEC-C-50).
+    expect(v.json()).toEqual({ status: 'confirmed' });
+    expect([v.headers['set-cookie']].flat().join()).not.toContain('labflow-session');
+    expect(b.session).toBeUndefined();
+    expect((await b.call('GET', '/me')).statusCode).toBe(401);
+
+    const signedIn = await b.call('POST', '/auth/login', { email, password: GOOD_PASSWORD });
+    expect(signedIn.json()).toMatchObject({ next: 'done' });
+    const cookie = [signedIn.headers['set-cookie']]
       .flat()
       .find((c) => c?.startsWith('__Host-labflow-session='));
     expect(cookie).toMatch(/; Path=\/; Secure; HttpOnly; SameSite=Lax; Max-Age=4320\d/);
