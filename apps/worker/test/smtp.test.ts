@@ -6,7 +6,11 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { isPlainAddress, smtpSender } from '../src/smtp.js';
 
 const FROM = 'no-reply@example.test';
-const email = { kind: 'password_changed', to: 'test-user-1@example.test' } as const;
+const email = {
+  kind: 'password_changed',
+  to: 'test-user-1@example.test',
+  at: '2026-12-25T07:42:00.000Z',
+} as const;
 let server: Server | undefined;
 let commands: string[];
 

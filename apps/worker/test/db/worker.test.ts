@@ -227,12 +227,17 @@ describe('an invitation email', () => {
 });
 
 describe('an identity email', () => {
+  const CHANGED = {
+    kind: 'password_changed',
+    to: 'p@example.test',
+    at: '2026-12-25T07:42:00.000Z',
+  } as const;
   const add = async (): Promise<string> => {
     const id = randomUUID();
     await api.withIdentity('test-identity', (s) =>
       s.queueEmail({
         id,
-        sealed: sealer.seal(id, IDENTITY_TOPIC, { kind: 'password_changed', to: 'p@example.test' }),
+        sealed: sealer.seal(id, IDENTITY_TOPIC, CHANGED),
         ttlSeconds: 60,
       }),
     );
@@ -250,7 +255,7 @@ describe('an identity email', () => {
     const id = await add();
     await start();
     await finished(id, 'completed');
-    expect(sender.sent).toEqual([{ kind: 'password_changed', to: 'p@example.test' }]);
+    expect(sender.sent).toEqual([CHANGED]);
     expect(await row(id)).toEqual({ sealed: null, outcome: 'done' });
     expect((await jobsFor(id))[0]?.['data']).toEqual({ topic: 'email.identity', outboxId: id });
   });
@@ -260,10 +265,7 @@ describe('an identity email', () => {
     await api.withIdentity('test-identity', (s) =>
       s.queueEmail({
         id,
-        sealed: sealer.seal(randomUUID(), IDENTITY_TOPIC, {
-          kind: 'password_changed',
-          to: 'p@example.test',
-        }),
+        sealed: sealer.seal(randomUUID(), IDENTITY_TOPIC, CHANGED),
         ttlSeconds: 60,
       }),
     );

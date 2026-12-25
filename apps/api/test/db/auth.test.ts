@@ -476,7 +476,10 @@ describe('rotation, reuse, idle and expiry (REQ-ACC-18, C8)', () => {
     expect((await b.call('GET', '/me')).statusCode).toBe(401);
     const row = await sessionRow(second);
     expect(row).toMatchObject({ state: 'revoked', revoked_reason: 'token_reuse' });
-    expect(identity.email.sent.at(-1)?.kind).toBe('session_reuse');
+    expect(identity.email.sent.at(-1)).toMatchObject({
+      kind: 'session_reuse',
+      resetLink: expect.stringMatching(/\/forgot-password$/) as unknown,
+    });
   });
 
   it('locks after the idle timeout, background polls do not count, unlock needs the password', async () => {
@@ -712,7 +715,9 @@ describe('sign out, devices, passwords (REQ-ACC-13, C1)', () => {
       password: 'another-new-password-x',
     });
     expect(reused.json()).toMatchObject({ code: 'TOKEN_INVALID' });
-    expect(identity.email.last('password_changed', email)).toBeDefined();
+    expect(identity.email.last('password_changed', email)).toMatchObject({
+      at: expect.stringMatching(/^\d{4}-\d\d-\d\dT.*Z$/) as unknown,
+    });
   });
 
   it('a password change keeps this session and ends the others (C1)', async () => {

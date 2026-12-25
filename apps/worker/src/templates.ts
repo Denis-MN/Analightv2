@@ -40,6 +40,16 @@ const rolesLine = (roles: readonly string[]): string => {
     : `${names.length === 1 ? 'Your role' : 'Your roles'}: ${names.join(', ')}.`;
 };
 
+const clock = new Intl.DateTimeFormat('en-GB', {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  timeZone: 'Africa/Nairobi',
+});
+const when = (at: string): string => `When: ${clock.format(new Date(at))} (East Africa Time)`;
+
 const NOT_YOU = `If this wasn't you, open ${PRODUCT_NAME}, choose "Forgot password" and set a new one now.`;
 
 function words(email: Email): { subject: string; body: string[] } {
@@ -79,22 +89,30 @@ function words(email: Email): { subject: string; body: string[] } {
     case 'password_changed':
       return {
         subject: 'Your password was changed',
-        body: [`The password of your ${PRODUCT_NAME} account was just changed.`, NOT_YOU],
+        body: [
+          `The password of your ${PRODUCT_NAME} account was just changed.`,
+          when(email.at),
+          NOT_YOU,
+        ],
       };
     case 'failed_sign_ins':
       return {
         subject: 'Failed attempts to sign in',
         body: [
           `Someone tried to sign in to your ${PRODUCT_NAME} account several times with a wrong password. None of those attempts worked.`,
+          when(email.at),
           "If it was you, there is nothing to do. If it wasn't, make sure your password is one you use nowhere else.",
+          'Forgot your password? Set a new one here:',
+          email.resetLink,
         ],
       };
     case 'session_reuse':
       return {
         subject: 'We signed you out to be safe',
         body: [
-          `An old copy of your ${PRODUCT_NAME} sign-in was used again. Someone may have copied it, so we ended that session.`,
-          `To be safe, open ${PRODUCT_NAME}, choose "Forgot password" and set a new one.`,
+          `Someone used an old sign-in to your ${PRODUCT_NAME} account. That can mean it was copied, so we signed you out.`,
+          'To be safe, set a new password:',
+          email.resetLink,
         ],
       };
     case 'invitation':
@@ -103,6 +121,7 @@ function words(email: Email): { subject: string; body: string[] } {
         body: [
           `${quiet(email.inviterName)} invited you to join ${quiet(email.labName)}.`,
           rolesLine(email.roles),
+          `If you're new to ${PRODUCT_NAME}, you'll set a password and confirm this address.`,
           'Accept the invitation here:',
           email.link,
           'The link lasts 72 hours and only works for this email address.',

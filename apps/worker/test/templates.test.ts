@@ -22,9 +22,14 @@ const ALL: Email[] = [
     resetLink: 'https://app.example.test/forgot-password',
   },
   { kind: 'reset_password', to, link },
-  { kind: 'password_changed', to },
-  { kind: 'failed_sign_ins', to },
-  { kind: 'session_reuse', to },
+  { kind: 'password_changed', to, at: '2026-12-25T07:42:00.000Z' },
+  {
+    kind: 'failed_sign_ins',
+    to,
+    at: '2026-12-25T07:42:00.000Z',
+    resetLink: 'https://app.example.test/forgot-password',
+  },
+  { kind: 'session_reuse', to, resetLink: 'https://app.example.test/forgot-password' },
   invitation,
 ];
 

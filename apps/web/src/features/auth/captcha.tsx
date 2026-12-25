@@ -4,7 +4,7 @@ import { captchaChallenge } from '@labflow/contracts';
 import { solveChallenge, type Challenge } from 'altcha-lib';
 import { deriveKey } from 'altcha-lib/algorithms/web/pbkdf2';
 import { useState } from 'react';
-import { call } from '../../shared/lib/api.js';
+import { call, isApiError } from '../../shared/lib/api.js';
 import { Checkbox } from '../../shared/ui/field.js';
 
 export async function solveCaptcha(): Promise<string> {
@@ -17,12 +17,15 @@ export async function solveCaptcha(): Promise<string> {
 /** Mount it again (a new key) after each try, because an answer works once. */
 export function Captcha({ onSolved }: { readonly onSolved: (answer: string) => void }) {
   const [state, setState] = useState<'idle' | 'working' | 'done' | 'failed'>('idle');
+  const [problem, setProblem] = useState('');
   const start = async (): Promise<void> => {
     setState('working');
     try {
       onSolved(await solveCaptcha());
       setState('done');
-    } catch {
+    } catch (e) {
+      // Says so when LabFlow can't be reached, instead of blaming the tick.
+      setProblem(isApiError(e) ? e.message : "That didn't work. Tick the box to try again.");
       setState('failed');
     }
   };
@@ -30,7 +33,7 @@ export function Captcha({ onSolved }: { readonly onSolved: (answer: string) => v
     idle: undefined,
     working: 'Checking…',
     done: 'Done.',
-    failed: "That didn't work. Tick the box to try again.",
+    failed: problem,
   } as const;
   const hint = hints[state];
   return (

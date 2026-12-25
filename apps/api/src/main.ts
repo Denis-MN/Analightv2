@@ -20,6 +20,7 @@ await database.verifyLogin();
 const keys = createIdentityKeys(config.authSecret, config.mfaKeys);
 // Emails go to the outbox. The worker sends them (P0-10a).
 const email = emailQueue(createEmailSealer(config.outboxSecret));
+const webUrl = config.webOrigins[0] ?? 'http://localhost:5173';
 const app = buildApp({
   database,
   storage: s3Storage(config.storage),
@@ -35,8 +36,8 @@ const app = buildApp({
     }),
     breached: pwnedRange({ fallback: bundledList() }),
     email,
-    sessions: sessionManager({ database, keys, email }),
-    webUrl: config.webOrigins[0] ?? 'http://localhost:5173',
+    sessions: sessionManager({ database, keys, email, webUrl }),
+    webUrl,
     minResponseMs: config.authMinResponseMs,
   },
 });

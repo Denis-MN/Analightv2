@@ -72,7 +72,7 @@ export function ResetPasswordPage({ token }: { readonly token: string }) {
           mayHaveTwoStep
         />
         <Button type="submit" className="w-full" busy={busy} disabled={!password}>
-          Save password and sign in
+          Save password
         </Button>
       </form>
     </CardPage>

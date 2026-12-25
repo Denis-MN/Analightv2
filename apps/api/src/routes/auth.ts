@@ -37,7 +37,7 @@ import type { addRoute, RouteDeps } from '../http/routes.js';
 import { clearCsrfCookie } from '../http/security.js';
 import type { BreachedPasswords } from '../identity/breached.js';
 import type { Captcha } from '../identity/captcha.js';
-import { EMAIL_TTL_SECONDS, type EmailQueue } from '../identity/email.js';
+import { EMAIL_TTL_SECONDS, resetPage, type EmailQueue } from '../identity/email.js';
 import { IdentityProviderError, type IdentityProvider } from '../identity/idp.js';
 import { checkPasswordRule, type PasswordContext } from '../identity/password-policy.js';
 import {
@@ -219,7 +219,7 @@ export function registerAuthRoutes(
           kind: 'account_exists',
           to: address,
           signInLink: `${identity.webUrl}/login`,
-          resetLink: `${identity.webUrl}/forgot-password`,
+          resetLink: resetPage(identity.webUrl),
         });
         return true;
       });
@@ -296,7 +296,12 @@ export function registerAuthRoutes(
           const hit = await s.throttleHit(accountKey, ACCOUNT_LOGIN);
           await event(s, request, record?.userId ?? null, 'auth.login_failed');
           if (hit.notify && record) {
-            await email.identity(s, { kind: 'failed_sign_ins', to: address });
+            await email.identity(s, {
+              kind: 'failed_sign_ins',
+              to: address,
+              at: new Date().toISOString(),
+              resetLink: resetPage(identity.webUrl),
+            });
           }
           return { kind: 'failed' as const, failures: hit.failures };
         }
@@ -596,7 +601,11 @@ export function registerAuthRoutes(
         await s.revokeUserSessions(owner.userId, null, 'password_reset');
         await s.throttleClear(tk.accountLogin(profile.email));
         await event(s, request, owner.userId, 'auth.password_reset');
-        await email.identity(s, { kind: 'password_changed', to: profile.email });
+        await email.identity(s, {
+          kind: 'password_changed',
+          to: profile.email,
+          at: new Date().toISOString(),
+        });
       });
       return null;
     }),
@@ -627,7 +636,11 @@ export function registerAuthRoutes(
     const token = await tx(request, async (s) => {
       await s.revokeUserSessions(session.userId, session.sessionId, 'password_changed');
       await event(s, request, session.userId, 'auth.password_changed', session.sessionId);
-      await email.identity(s, { kind: 'password_changed', to: profile.email });
+      await email.identity(s, {
+        kind: 'password_changed',
+        to: profile.email,
+        at: new Date().toISOString(),
+      });
       return sessions.rotate(s, request);
     });
     if (token) {

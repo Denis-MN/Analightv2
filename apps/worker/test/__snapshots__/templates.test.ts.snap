@@ -29,7 +29,13 @@ Hello,
 
 Someone tried to sign in to your LabFlow account several times with a wrong password. None of those attempts worked.
 
+When: 25 Dec 2026, 10:42 (East Africa Time)
+
 If it was you, there is nothing to do. If it wasn't, make sure your password is one you use nowhere else.
+
+Forgot your password? Set a new one here:
+
+https://app.example.test/forgot-password
 
 LabFlow, built by Analight
 This is an automatic email. Nobody reads replies to it.
@@ -44,6 +50,8 @@ Hello,
 Test User 2 invited you to join Test Lab A.
 
 Your roles: Lab Technician, Doctor.
+
+If you're new to LabFlow, you'll set a password and confirm this address.
 
 Accept the invitation here:
 
@@ -64,6 +72,8 @@ exports[`renderEmail() > password_changed 1`] = `
 Hello,
 
 The password of your LabFlow account was just changed.
+
+When: 25 Dec 2026, 10:42 (East Africa Time)
 
 If this wasn't you, open LabFlow, choose "Forgot password" and set a new one now.
 
@@ -95,9 +105,11 @@ exports[`renderEmail() > session_reuse 1`] = `
 
 Hello,
 
-An old copy of your LabFlow sign-in was used again. Someone may have copied it, so we ended that session.
+Someone used an old sign-in to your LabFlow account. That can mean it was copied, so we signed you out.
 
-To be safe, open LabFlow, choose "Forgot password" and set a new one.
+To be safe, set a new password:
+
+https://app.example.test/forgot-password
 
 LabFlow, built by Analight
 This is an automatic email. Nobody reads replies to it.

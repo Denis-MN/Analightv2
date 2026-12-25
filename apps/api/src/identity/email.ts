@@ -16,6 +16,9 @@ import {
 
 const DAY = 24 * 3600;
 
+/** The page that sends a reset link. It holds no token and names no account. */
+export const resetPage = (webUrl: string): string => `${webUrl}/forgot-password`;
+
 /**
  * How long each email is worth sending. Where it holds a link, this is also how
  * long the link lives, so an email never goes out with a dead link in it.
