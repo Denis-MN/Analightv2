@@ -18,7 +18,7 @@ import { HEADERS, SESSION_COOKIE } from '@labflow/contracts';
 import type { Database, IdentityStore } from '@labflow/db';
 import type { Session } from '../http/guards.js';
 import { readCookie } from '../http/cookies.js';
-import type { EmailQueue } from './email.js';
+import { resetPage, type EmailQueue } from './email.js';
 import { newToken, tokenDigest, type IdentityKeys } from './secrets.js';
 
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
@@ -44,6 +44,8 @@ export interface SessionManagerOptions {
   readonly database: Database;
   readonly keys: IdentityKeys;
   readonly email: EmailQueue;
+  /** Where the web app is, for the link in the warning email. */
+  readonly webUrl: string;
   /** Until lab settings arrive (P0-08), every route uses this idle timeout. */
   readonly idleSeconds?: number;
   readonly userRequestsPerMinute?: number;
@@ -192,7 +194,11 @@ export function sessionManager(options: SessionManagerOptions): SessionManager {
               });
               const profile = await store.userProfile(s.userId);
               if (profile) {
-                await options.email.identity(store, { kind: 'session_reuse', to: profile.email });
+                await options.email.identity(store, {
+                  kind: 'session_reuse',
+                  to: profile.email,
+                  resetLink: resetPage(options.webUrl),
+                });
               }
               return { kind: 'reuse' };
             }

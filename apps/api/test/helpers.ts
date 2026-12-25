@@ -118,7 +118,7 @@ export function testIdentity(
     captcha: altcha({ key: TEST_KEYS.key('captcha'), cost: 10, maxCounter: 20 }),
     breached: bundledList(),
     email,
-    sessions: sessionManager({ database, keys: TEST_KEYS, email }),
+    sessions: sessionManager({ database, keys: TEST_KEYS, email, webUrl: WEB_ORIGIN }),
     webUrl: WEB_ORIGIN,
     minResponseMs: 0,
     ...overrides,

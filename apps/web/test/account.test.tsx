@@ -104,6 +104,12 @@ describe('forgot password', () => {
     open('/forgot-password');
     await send(user);
     expect(await alertText()).toMatch(/I'm not a robot/);
+    // LabFlow can't be reached: say that, and the box still works afterwards.
+    const online = globalThis.fetch;
+    vi.stubGlobal('fetch', () => Promise.reject(new TypeError('offline')));
+    await user.click(screen.getByLabelText("I'm not a robot"));
+    expect(await screen.findByText(/^LabFlow could not be reached/)).toBeTruthy();
+    vi.stubGlobal('fetch', online);
     api.on('POST /auth/forgot-password', { status: 202, body: { status: 'check_email' } });
     await user.click(screen.getByLabelText("I'm not a robot"));
     await screen.findByText('Done.');
@@ -128,7 +134,7 @@ describe('forgot password', () => {
 describe('reset password', () => {
   const save = async (user: ReturnType<typeof userEvent.setup>) => {
     await user.type(await screen.findByLabelText('New password'), PASSWORD);
-    await user.click(screen.getByRole('button', { name: 'Save password and sign in' }));
+    await user.click(screen.getByRole('button', { name: 'Save password' }));
   };
 
   it('hides the token at once, saves, and sends the person to sign in', async () => {

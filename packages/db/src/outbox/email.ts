@@ -11,9 +11,10 @@ export type IdentityEmail =
   | { kind: 'verify_email'; to: string; link: string }
   | { kind: 'account_exists'; to: string; signInLink: string; resetLink: string }
   | { kind: 'reset_password'; to: string; link: string }
-  | { kind: 'password_changed'; to: string }
-  | { kind: 'failed_sign_ins'; to: string }
-  | { kind: 'session_reuse'; to: string };
+  /** `at` is when it happened, in ISO 8601. */
+  | { kind: 'password_changed'; to: string; at: string }
+  | { kind: 'failed_sign_ins'; to: string; at: string; resetLink: string }
+  | { kind: 'session_reuse'; to: string; resetLink: string };
 
 /** P0-08. Lab name, inviter name and roles only. */
 export interface InvitationEmail {
