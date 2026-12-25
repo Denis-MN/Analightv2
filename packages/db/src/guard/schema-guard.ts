@@ -107,9 +107,22 @@ export const JOBS_SCHEMA = 'jobs';
 export const PGBOSS_SCHEMA = 'pgboss';
 /** Everything labflow_jobs may execute, in any of our schemas or pg-boss's. */
 export const JOBS_FUNCTIONS: ReadonlySet<string> = new Set([
+  // P0-10b upkeep: ages fixed in SQL, and nothing returned but counts, lab ids,
+  // chain positions and hashes.
+  'jobs.check_auth_chain(bigint)',
+  'jobs.check_lab_chain(uuid,bigint)',
+  'jobs.ensure_partitions()',
+  'jobs.hold_sweep()',
   'jobs.identity_email_finish(uuid,text)',
   'jobs.identity_email_lock(uuid)',
+  'jobs.lab_ids()',
+  'jobs.partition_months_left()',
   'jobs.take_pending()',
+  'jobs.tidy_identity()',
+  'jobs.tidy_lab(uuid)',
+  'jobs.upkeep_done(text)',
+  'jobs.upkeep_due()',
+  'jobs.upkeep_health()',
   'pgboss.job_now()',
 ]);
 /**
@@ -614,6 +627,7 @@ async function checkJobs(db: Queryable, add: Add): Promise<void> {
   for (const [table, fn] of [
     ['app.outbox', 'jobs.tg_point_lab'],
     ['identity.email_outbox', 'jobs.tg_point_identity'],
+    ['app.tenants', 'jobs.tg_index_lab'],
   ] as const) {
     if (!triggers.some((t) => t.table === table && t.fn === fn)) {
       add('jobs-triggers', table, `no ${fn} trigger (AFTER INSERT)`);

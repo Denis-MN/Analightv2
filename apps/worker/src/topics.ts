@@ -7,12 +7,24 @@ import { IDENTITY_TOPIC, INVITATION_TOPIC } from '@labflow/db/worker';
 
 export const EMAIL_QUEUE = 'email';
 export const DEAD_QUEUE = 'dead';
+export const MAINTENANCE_QUEUE = 'maintenance';
 
 export const LAB_TOPICS = [INVITATION_TOPIC] as const;
-export const PLATFORM_TOPICS = [IDENTITY_TOPIC] as const;
+/** Upkeep (P0-10b). When each runs is in jobs.upkeep, not here. */
+export const UPKEEP_TOPICS = [
+  'upkeep.tidy',
+  'upkeep.partitions',
+  'upkeep.anchor',
+  'upkeep.sweep',
+] as const;
+export const PLATFORM_TOPICS = [IDENTITY_TOPIC, ...UPKEEP_TOPICS] as const;
 
 export type LabTopic = (typeof LAB_TOPICS)[number];
 export type PlatformTopic = (typeof PLATFORM_TOPICS)[number];
+export type UpkeepTopic = (typeof UPKEEP_TOPICS)[number];
+
+export const isUpkeepTopic = (topic: string): topic is UpkeepTopic =>
+  (UPKEEP_TOPICS as readonly string[]).includes(topic);
 
 /** Only ids and the topic. Strict: any other field refuses the job. */
 const Payload = z.union([
@@ -33,5 +45,6 @@ const QUEUES: Readonly<Record<string, string>> = {
 
 /** The queue for a topic, or null when the worker doesn't know it. */
 export function queueFor(topic: string): string | null {
+  if (isUpkeepTopic(topic)) return MAINTENANCE_QUEUE;
   return Object.hasOwn(QUEUES, topic) ? (QUEUES[topic] ?? null) : null;
 }

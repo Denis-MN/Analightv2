@@ -174,6 +174,9 @@ const NO_SQL = new Proxy(
 
 /** A database that records each withTenant() context and runs fn without SQL. */
 export class FakeDatabase implements Database {
+  verifyLogin(): Promise<void> {
+    return Promise.resolve();
+  }
   readonly contexts: TenantContext[] = [];
   withTenant<T>(ctx: TenantContext, fn: (db: TenantDb) => Promise<T>): Promise<T> {
     this.contexts.push(ctx);

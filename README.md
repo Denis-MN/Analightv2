@@ -43,6 +43,7 @@ pnpm build
 ```
 apps/web        React SPA
 apps/api        Fastify API
+packages/storage Signed calls to S3 storage (P0-10b)
 apps/worker     pg-boss jobs. `pnpm --filter @labflow/worker dev` (P0-10a)
 packages/       contracts, db, domain, pdf, tokens, config
 tests/          isolation suite, e2e

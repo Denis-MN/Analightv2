@@ -5,6 +5,7 @@
 // pg-boss runs its statements through executeSql(), so there is one pool and
 // one place that holds the login. Exported from @labflow/db/worker only.
 import type { PoolClient } from 'pg';
+import { verifyLogin } from './login.js';
 import { createPool, type PoolOptions } from './pool.js';
 import type { Outcome } from '../outbox/store.js';
 
@@ -40,6 +41,8 @@ export interface QueueConnection extends SqlRunner {
     id: string,
     fn: (row: IdentityEmailRow | null) => Promise<Outcome | null>,
   ): Promise<void>;
+  /** Start-up check: throws unless the database says this is the right role (SEC-C-46). */
+  verifyLogin(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -104,6 +107,8 @@ export function createQueueConnection(options: PoolOptions): QueueConnection {
           await client.query('SELECT jobs.identity_email_finish($1, $2)', [id, outcome]);
         }
       }),
+
+    verifyLogin: () => verifyLogin(pool, 'jobs'),
 
     close: () => pool.end(),
   };

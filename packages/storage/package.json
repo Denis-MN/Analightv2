@@ -1,0 +1,20 @@
+{
+  "name": "@labflow/storage",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Signed calls to S3 compatible storage, shared by the API and the worker",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  }
+}

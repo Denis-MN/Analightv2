@@ -13,7 +13,13 @@ import {
   tenancy,
   type Database,
 } from '@labflow/db';
-import { createQueueConnection, type Email, type QueueConnection } from '@labflow/db/worker';
+import {
+  createQueueConnection,
+  createUpkeep,
+  type Email,
+  type QueueConnection,
+} from '@labflow/db/worker';
+import { runAnchor, type AnchorStore } from '../../src/anchor.js';
 import type { EmailSender } from '../../src/email.js';
 import { createLogger } from '../../src/log.js';
 import { QUEUE_OPTIONS, startWorker, type RunningWorker } from '../../src/worker.js';
@@ -71,6 +77,8 @@ async function start(): Promise<void> {
     databaseUrl: testUrl('DATABASE_TEST_URL'),
     jobsDatabaseUrl: testUrl('JOBS_DATABASE_TEST_URL'),
     authSecret: SECRET,
+    anchorStorage: null,
+    sweepStorage: null,
     sender,
     log: createLogger((line) => lines.push(line)),
     pollSeconds: 0.5,
@@ -454,5 +462,109 @@ describe('the pg-boss tables', () => {
     const boss = new PgBoss({ ...QUEUE_OPTIONS, db: queue });
     const report = await boss.detectSchemaDrift();
     expect(report.ok, JSON.stringify(report)).toBe(true);
+  });
+});
+
+describe('upkeep (P0-10b)', () => {
+  const due = (topic: string) =>
+    asOwner(
+      randomUUID(),
+      sql`UPDATE jobs.upkeep SET next_due = now(), last_ok_at = NULL WHERE topic = ${topic}`,
+    );
+  const lastOk = async (topic: string) =>
+    (
+      await asOwner(randomUUID(), sql`SELECT last_ok_at FROM jobs.upkeep WHERE topic = ${topic}`)
+    )[0]?.['last_ok_at'];
+
+  it('runs a due job through the queue, and erases what a dead worker left', async () => {
+    const lab = await newLab();
+    const { outboxId } = await invite(lab);
+    // As if the last try had died: the pointer is gone and the link has expired.
+    await asOwner(lab, sql`DELETE FROM jobs.pending WHERE outbox_id = ${outboxId}`);
+    await asOwner(
+      lab,
+      sql`UPDATE app.outbox SET created_at = now() - interval '2 hours',
+                 expires_at = now() - interval '1 hour' WHERE id = ${outboxId}`,
+    );
+    await due('upkeep.tidy');
+    await start();
+    await until(async () => (await lastOk('upkeep.tidy')) !== null);
+    expect(await outbox(lab, outboxId)).toMatchObject({ sealed: null, outcome: 'expired' });
+    expect(sender.sent).toEqual([]);
+  });
+
+  it('skips anchors and the sweep without settings, and does not call that a good run', async () => {
+    await due('upkeep.anchor');
+    await start();
+    await until(() => lines.some((l) => l.includes('upkeep.not_set_up')));
+    expect(await lastOk('upkeep.anchor')).toBeNull();
+  });
+
+  it('refuses an upkeep job on the email queue, and an email job on the upkeep queue', async () => {
+    const boss = new PgBoss({ ...QUEUE_OPTIONS, db: queue });
+    const [a, b] = [randomUUID(), randomUUID()];
+    await boss.send('email', { topic: 'upkeep.sweep', outboxId: a }, { id: a });
+    await boss.send('maintenance', { topic: 'email.identity', outboxId: b }, { id: b });
+    await start();
+    await until(() => lines.filter((l) => l.includes('job.refused')).length === 2);
+    expect(lines.filter((l) => l.includes('WRONG_QUEUE'))).toHaveLength(1);
+  });
+
+  it('anchors real chains, and catches a rewrite with every hash recomputed (SEC-C-22)', async () => {
+    const lab = await newLab();
+    const change = () => asOwner(lab, sql`UPDATE app.tenants SET updated_at = clock_timestamp()`);
+    await change();
+    await change();
+    const kept = new Map<string, string>();
+    const store: AnchorStore = {
+      latest: () => {
+        const key = [...kept.keys()].sort().at(-1);
+        return Promise.resolve(key ? { key, body: kept.get(key) ?? '' } : null);
+      },
+      read: (key) => Promise.resolve(kept.get(key) ?? null),
+      write: (key, body) => {
+        kept.set(key, body);
+        return Promise.resolve();
+      },
+    };
+    const real = createUpkeep(queue);
+    const upkeep = {
+      ...real,
+      labIds: () => Promise.resolve([lab]),
+      health: () => Promise.resolve([]),
+    };
+    const run = () =>
+      runAnchor({ upkeep, store, log: createLogger((l) => lines.push(l)) }, randomUUID());
+    expect(await run()).toBe('done');
+
+    // Someone with the owner's rights changes event 1 and computes every hash again.
+    await ownerDb.withTenant(
+      { tenantId: lab, userId: randomUUID(), requestId: 'test-forge' },
+      async (tx) => {
+        await tx.execute(sql`ALTER TABLE audit.audit_events DISABLE TRIGGER audit_append_only`);
+        await tx.execute(sql`ALTER TABLE audit.chain_heads DISABLE TRIGGER chain_head_forward`);
+        await tx.execute(sql`UPDATE audit.audit_events SET entity_type = 'forged' WHERE seq = 1`);
+        const { rows } = await tx.execute<{ seq: string }>(
+          sql`SELECT seq FROM audit.audit_events ORDER BY seq`,
+        );
+        let prev = '0'.repeat(64);
+        for (const { seq } of rows) {
+          const done = await tx.execute<{ hash: string }>(
+            sql`UPDATE audit.audit_events e
+                   SET prev_hash = ${prev}, hash = audit.event_digest(${prev}, e, e.seq)
+                 WHERE seq = ${seq} RETURNING hash`,
+          );
+          prev = done.rows[0]?.hash ?? '';
+        }
+        await tx.execute(sql`UPDATE audit.chain_heads SET hash = ${prev}`);
+        await tx.execute(sql`ALTER TABLE audit.audit_events ENABLE TRIGGER audit_append_only`);
+        await tx.execute(sql`ALTER TABLE audit.chain_heads ENABLE TRIGGER chain_head_forward`);
+      },
+    );
+    // The database alone sees nothing wrong.
+    expect((await real.checkLabChain(lab, '0')).problems).toBe(0);
+    expect(await run()).toBe('done_with_alerts');
+    expect(lines.some((l) => l.includes('ANCHOR_MISMATCH') && l.includes(lab))).toBe(true);
+    await asOwner(lab, sql`UPDATE jobs.upkeep SET held_until = NULL`);
   });
 });
