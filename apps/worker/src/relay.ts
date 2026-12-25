@@ -40,12 +40,16 @@ export interface Relay {
   stop(): Promise<void>;
 }
 
-/** Runs pass again and again until stopped. A failed pass is logged as event. */
+/**
+ * Runs pass again and again until stopped. A failed pass is logged as event.
+ * onPass runs after each one that worked.
+ */
 export function startRelay(
   pass: () => Promise<number>,
   log: Logger,
   intervalMs: number,
   event = 'relay.failed',
+  onPass: () => void = () => undefined,
 ): Relay {
   let stopped = false;
   let wake: () => void = () => undefined;
@@ -54,6 +58,7 @@ export function startRelay(
       let moved = 0;
       try {
         moved = await pass();
+        onPass();
       } catch (error) {
         log.error(event, { err: error });
       }

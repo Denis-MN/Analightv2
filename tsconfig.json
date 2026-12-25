@@ -3,5 +3,5 @@
   "compilerOptions": {
     "noEmit": true
   },
-  "include": ["*.ts", "tests/stack"]
+  "include": ["*.ts", "tests/stack", "tests/prod", "tests/e2e"]
 }

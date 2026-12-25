@@ -1,5 +1,6 @@
 // API settings from the environment (P0-06). Parsed once at start-up. A bad
 // value stops the API before it listens.
+import { isIP } from 'node:net';
 import { isStorageEndpoint } from '@labflow/storage';
 import { z } from 'zod';
 
@@ -11,6 +12,8 @@ export interface ApiConfig {
   readonly databaseUrl: string;
   /** Exact browser origins allowed to call the API with credentials (SEC-B-10). */
   readonly webOrigins: readonly string[];
+  /** The web server or load balancer in front, by address. Empty: nobody (security/14). */
+  readonly trustedProxies: readonly string[];
   readonly logLevel: (typeof LEVELS)[number];
   /** Root secret for identity keys (architecture/21). 32 characters or more. */
   readonly authSecret: string;
@@ -46,6 +49,24 @@ function origin(value: string): string {
   return value;
 }
 
+/** An address, or a small range: /24 or narrower, /64 for IPv6. Never "everyone". */
+function isProxyAddress(value: string): boolean {
+  const [address = '', prefix, extra] = value.split('/');
+  const version = isIP(address);
+  if (version === 0 || extra !== undefined) return false;
+  if (prefix === undefined) return true;
+  const bits = Number(prefix);
+  return (
+    /^\d{1,3}$/.test(prefix) &&
+    (version === 4 ? bits >= 24 && bits <= 32 : bits >= 64 && bits <= 128)
+  );
+}
+const list = (value: string): string[] =>
+  value
+    .split(',')
+    .map((v) => v.trim())
+    .filter(Boolean);
+
 /**
  * The API signs in as labflow_app and nothing else. With the worker's queue
  * login it could read every lab's jobs, and as the owner it could change the
@@ -61,6 +82,10 @@ const Env = z.object({
   API_PORT: z.coerce.number().int().min(1).max(65_535).default(3000),
   DATABASE_URL: z.string().refine(isAppLogin),
   WEB_ORIGINS: z.string().min(1).default('http://localhost:5173'),
+  TRUSTED_PROXIES: z
+    .string()
+    .default('')
+    .refine((v) => list(v).every(isProxyAddress)),
   LOG_LEVEL: z.enum(LEVELS).default('info'),
   AUTH_SECRET: z.string().min(32),
   OUTBOX_SECRET: z.string().min(32),
@@ -92,6 +117,7 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): A
     port: e.API_PORT,
     databaseUrl: e.DATABASE_URL,
     webOrigins: e.WEB_ORIGINS.split(',').map((o) => origin(o.trim())),
+    trustedProxies: list(e.TRUSTED_PROXIES),
     logLevel: e.LOG_LEVEL,
     authSecret: e.AUTH_SECRET,
     outboxSecret: e.OUTBOX_SECRET,

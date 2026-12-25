@@ -22,6 +22,7 @@ describe('loadConfig', () => {
       port: 3000,
       databaseUrl: DB.DATABASE_URL,
       webOrigins: ['http://localhost:5173'],
+      trustedProxies: [],
       logLevel: 'info',
       authSecret: DB.AUTH_SECRET,
       outboxSecret: DB.OUTBOX_SECRET,
@@ -53,6 +54,18 @@ describe('loadConfig', () => {
   ])('refuses %s as an origin', (_label, value) => {
     expect(() => loadConfig({ ...DB, WEB_ORIGINS: value })).toThrow();
   });
+
+  it('reads the proxies it may believe', () => {
+    const c = loadConfig({ ...DB, TRUSTED_PROXIES: '172.30.77.10, 10.1.2.0/24,fd00::/64' });
+    expect(c.trustedProxies).toEqual(['172.30.77.10', '10.1.2.0/24', 'fd00::/64']);
+  });
+
+  it.each(['true', '*', '0.0.0.0/0', '10.0.0.0/8', '::/0', '10.0.0.1/', '10.0.0.0/24/1', 'web'])(
+    'refuses to trust %s (security/14)',
+    (value) => {
+      expect(() => loadConfig({ ...DB, TRUSTED_PROXIES: value })).toThrow(/TRUSTED_PROXIES/);
+    },
+  );
 
   it.each(['http://storage.example.test', 'https://storage.example.test/bucket', 'nope'])(
     'refuses %s as the storage address',

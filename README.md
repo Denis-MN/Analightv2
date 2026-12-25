@@ -36,7 +36,11 @@ pnpm build
 | `pnpm test:db`                                               | Resets labflow_test, then migration, schema guard, RLS, `withTenant()` and API database tests. Needs `pnpm stack:up`                                            | P0-03        |
 | `pnpm test:isolation`                                        | Tenant isolation suite: every `app` and `audit` table, two labs, blocks merge. Needs `pnpm stack:up`                                                            | P0-04        |
 | `pnpm --filter @labflow/api dev`                             | API on http://127.0.0.1:3000. Every non-public route answers 401 until sign in lands (P0-07)                                                                    | P0-06        |
-| `pnpm e2e`                                                   | Playwright end to end tests                                                                                                                                     | P0-13        |
+| `pnpm prod:build`                                            | Builds the two production images                                                                                                                                | P0-13        |
+| `pnpm prod:up`                                               | Runs them with production settings: web on http://localhost:8080, emails on http://localhost:8026. Makes its own random settings in `.prod/`                    | P0-13        |
+| `pnpm prod:down`, `prod:wipe`                                | Stops it. Wipe also deletes its data and settings                                                                                                               | P0-13        |
+| `pnpm test:prod`                                             | Checks the images and the running production stack                                                                                                              | P0-13        |
+| `pnpm e2e`                                                   | Browser tests against the production stack, with the Chrome on this machine                                                                                     | P0-13        |
 
 ## Layout
 

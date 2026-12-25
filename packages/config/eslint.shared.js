@@ -66,13 +66,15 @@ export const RAW_DB_ALLOWED_FILES = [
 
 /**
  * Files that may name the tenant context settings or run transaction control
- * (SEC-C-09): the db internals, the schema guard (it pins search_path), and
- * this lint config with its own tests.
+ * (SEC-C-09): the db internals, the schema guard (it pins search_path), this
+ * lint config with its own tests, and one end to end test file.
  */
 export const CONTEXT_ALLOWED_FILES = [
   ...RAW_DB_ALLOWED_FILES,
   'packages/db/src/guard/**',
   'packages/config/**',
+  // Makes the two synthetic labs for the end to end tests, as the owner (P0-13).
+  'tests/e2e/people.ts',
 ];
 
 /**

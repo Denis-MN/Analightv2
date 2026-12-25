@@ -27,10 +27,11 @@ export type BoundCsrf = (request: FastifyRequest, reply: FastifyReply) => Promis
 const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const CSRF_TOKEN = /^[A-Za-z0-9_-]{43}$/;
 
+// HSTS without preload until the production domain is settled (SEC-C-43).
 export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
   'content-security-policy':
     "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
-  'strict-transport-security': 'max-age=63072000; includeSubDomains; preload',
+  'strict-transport-security': 'max-age=63072000; includeSubDomains',
   'x-content-type-options': 'nosniff',
   'x-frame-options': 'DENY',
   'referrer-policy': 'no-referrer',

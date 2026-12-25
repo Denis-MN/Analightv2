@@ -15,6 +15,7 @@ import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import pg from 'pg';
+import { assertVerifiedTls } from './tls.js';
 
 export const MIGRATION_FILE = /^\d{4}_[a-z0-9_]+\.sql$/;
 export const MIGRATION_ROLE = 'labflow_owner';
@@ -135,6 +136,7 @@ export async function loadMigrations(dir: string): Promise<MigrationFile[]> {
 }
 
 export async function migrate(connectionString: string, dir: string): Promise<MigrationResult> {
+  assertVerifiedTls(connectionString);
   const files = await loadMigrations(dir);
   const client = new pg.Client({ connectionString, application_name: 'labflow-migrate' });
   await client.connect();

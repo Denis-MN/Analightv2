@@ -1,7 +1,5 @@
 # CI (P0-01, P0-03, NFR-07). Actions are pinned to full commit SHAs.
 # Never use pull_request_target here (security/09).
-# Jobs still to come:
-# login service signup check (P0-07), e2e smoke (P0-12), image build, SBOM and scan (P0-13).
 name: CI
 
 on:
@@ -51,6 +49,65 @@ jobs:
         run: pnpm test:storage
       - name: Validate local stack file
         run: docker compose --profile all config --quiet
+
+  # P0-13, D-76: the images staging will run, tested as they are. Nothing is pushed
+  # anywhere until staging exists.
+  production:
+    name: Production build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm prod:build
+      # A list of everything inside each image, kept with the run.
+      - name: SBOM, app image
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: labflow-app:local
+          artifact-name: sbom-app.spdx.json
+          upload-release-assets: false
+      - name: SBOM, web image
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: labflow-web:local
+          artifact-name: sbom-web.spdx.json
+          upload-release-assets: false
+      # Fails on a known High or Critical hole that has a fix (doc 08 section 3).
+      - name: Vulnerability scan, app image
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: labflow-app:local
+          severity-cutoff: high
+          only-fixed: true
+          fail-build: true
+          output-format: table
+      - name: Vulnerability scan, web image
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: labflow-web:local
+          severity-cutoff: high
+          only-fixed: true
+          fail-build: true
+          output-format: table
+      # Random settings and certificates made on the spot, then migrations from the
+      # image, then the app. Waits for every health check.
+      - run: pnpm prod:up
+      # Includes the login service sign up check (REQ-ACC-21).
+      - name: Checks on the images and the running stack
+        run: pnpm test:prod
+      - name: End to end tests
+        run: pnpm e2e
+      - name: What the containers said
+        if: failure()
+        run: node scripts/prod.mjs compose logs --no-color --tail 200
 
   dependencies:
     name: Dependency audit

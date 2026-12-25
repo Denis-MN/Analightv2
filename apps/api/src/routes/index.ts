@@ -1,8 +1,9 @@
 // Handlers for the route table in @labflow/contracts (api.ts). Every contract
 // there needs a handler here, and nothing else can be registered.
 import type { FastifyInstance } from 'fastify';
-import { API_ROUTES, csrfToken, health, type RouteContract } from '@labflow/contracts';
+import { API_ROUTES, csrfToken, health, ready, type RouteContract } from '@labflow/contracts';
 import { addRoute, type RouteDeps } from '../http/routes.js';
+import { AppError } from '../http/errors.js';
 import { issueCsrfToken } from '../http/security.js';
 import { registerAuthRoutes, type IdentityDeps } from './auth.js';
 import type { FileStorage } from '../files/storage.js';
@@ -14,6 +15,7 @@ export function registerRoutes(
   deps: RouteDeps,
   identity: IdentityDeps,
   storage: FileStorage,
+  isReady: () => Promise<boolean>,
 ): void {
   const served: RouteContract[] = [];
   const add: typeof addRoute = (a, d, contract, handler) => {
@@ -22,6 +24,10 @@ export function registerRoutes(
   };
 
   add(app, deps, health, () => Promise.resolve({ status: 'ok' as const }));
+  add(app, deps, ready, async () => {
+    if (!(await isReady())) throw new AppError('SERVICE_UNAVAILABLE');
+    return { status: 'ok' as const };
+  });
   // Signed in, the token is bound to the session (P0-07). Signed out, it is
   // the double-submit cookie that protects sign in itself.
   add(app, deps, csrfToken, async ({ request, reply }) => {
