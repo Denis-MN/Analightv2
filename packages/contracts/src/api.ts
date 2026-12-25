@@ -15,6 +15,16 @@ export const health = defineRoute({
   response: z.strictObject({ status: z.literal('ok') }),
 });
 
+export const ready = defineRoute({
+  id: 'ready',
+  method: 'GET',
+  path: '/ready',
+  summary:
+    'Readiness check: the database and the file storage answer. For the platform only. The web server does not pass it on.',
+  access: { kind: 'public' },
+  response: z.strictObject({ status: z.literal('ok') }),
+});
+
 export const csrfToken = defineRoute({
   id: 'csrfToken',
   method: 'GET',
@@ -27,6 +37,7 @@ export const csrfToken = defineRoute({
 
 export const API_ROUTES: readonly RouteContract[] = [
   health,
+  ready,
   csrfToken,
   ...AUTH_ROUTES,
   ...TENANCY_ROUTES,

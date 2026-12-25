@@ -1,0 +1,293 @@
+// The running production-like stack: headers, sign up closed, TLS, logins and
+// storage keys (P0-13, NFR-07, REQ-ACC-21, SEC-C-02, C-14, C-43, security/14, 22).
+import { createHmac } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { parseEnv } from 'node:util';
+import { describe, expect, it } from 'vitest';
+import { SECURITY_HEADERS } from '../../apps/api/src/http/security.js';
+import { WEB_SECURITY_HEADERS } from '../../apps/web/security-headers.js';
+import { compose, inside, inspect, root, script, sql, WEB } from './stack.js';
+
+describe('the web server', () => {
+  const asset = async (): Promise<string> =>
+    /\/assets\/[\w.-]+\.js/.exec(await (await fetch(WEB)).text())?.[0] ?? '';
+
+  it('sends exactly WEB_SECURITY_HEADERS with every answer of its own (security/22)', async () => {
+    const pages = ['/', '/login', '/l/any-lab/staff', await asset(), '/assets/missing.js', '/healthz', '/api/v1/ready']; // prettier-ignore
+    for (const page of pages) {
+      const { headers } = await fetch(WEB + page);
+      for (const [name, value] of Object.entries(WEB_SECURITY_HEADERS)) {
+        expect(headers.get(name), `${page} ${name}`).toBe(value);
+      }
+    }
+  });
+
+  it('asks for no HSTS preload (SEC-C-43)', async () => {
+    for (const page of ['/', '/api/v1/health']) {
+      const value = (await fetch(WEB + page)).headers.get('strict-transport-security');
+      expect(value).toBe('max-age=63072000; includeSubDomains');
+    }
+  });
+
+  it('serves the app for its own addresses, and 404 for a missing asset', async () => {
+    const deep = await fetch(`${WEB}/l/any-lab/staff`);
+    expect(deep.status).toBe(200);
+    expect(await deep.text()).toContain('<div id="root">');
+    expect(deep.headers.get('cache-control')).toBe('no-cache');
+    expect((await fetch(`${WEB}/assets/missing.js`)).status).toBe(404);
+    const js = await fetch(WEB + (await asset()));
+    expect(js.headers.get('cache-control')).toContain('immutable');
+    expect(js.headers.get('content-encoding')).toBe('gzip');
+  });
+
+  it("passes the API's answers on with the API's headers, each once", async () => {
+    const r = await fetch(`${WEB}/api/v1/health`);
+    expect(await r.json()).toEqual({ status: 'ok' });
+    for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
+      expect(r.headers.get(name), name).toBe(value);
+    }
+  });
+
+  it.each(['/api/v1/ready', '/api/v1//ready', '/api/v1/%72eady', '/api/v1/x/../ready'])(
+    'keeps the readiness check inside: %s',
+    async (url) => {
+      const r = await fetch(WEB + url);
+      expect(r.status).toBe(404);
+    },
+  );
+
+  it('tells the API the real address, whatever the caller claims (security/14)', async () => {
+    // One caller, many made up addresses. The API still counts them as one.
+    const left = async (address: string): Promise<number> => {
+      const r = await fetch(`${WEB}/api/v1/health`, {
+        headers: { 'x-forwarded-for': address, forwarded: `for=${address}` },
+      });
+      return Number(r.headers.get('x-ratelimit-remaining'));
+    };
+    const first = await left('203.0.113.1');
+    const second = await left('203.0.113.2');
+    expect(first).toBeGreaterThan(0);
+    expect(second).toBeLessThan(first);
+  });
+});
+
+describe('the login service', () => {
+  it('refuses public sign up (REQ-ACC-21, CTL-23)', () => {
+    const status = script(
+      'api',
+      `const r = await fetch(process.env.GOTRUE_URL + '/signup', {
+         method: 'POST', headers: { 'content-type': 'application/json' },
+         body: JSON.stringify({ email: 'signup-check@example.test', password: 'aaaa-bbbb-cccc-1' }),
+       });
+       console.log(r.status);`,
+    );
+    expect(status).toBeGreaterThanOrEqual(400);
+    expect(status).toBeLessThan(500);
+    expect(sql('postgres', "SELECT count(*) FROM auth.users WHERE email LIKE 'signup-check%'")).toBe('0'); // prettier-ignore
+  });
+
+  it('gives the API a token it could not have signed (SEC-C-02)', () => {
+    const seen = script(
+      'api',
+      `import { createHmac } from 'node:crypto';
+       const url = process.env.GOTRUE_URL + '/admin/users?per_page=1';
+       const token = process.env.GOTRUE_ADMIN_TOKEN;
+       const ask = async (t) => (await fetch(url, { headers: { authorization: 'Bearer ' + t } })).status;
+       const part = (v) => Buffer.from(JSON.stringify(v)).toString('base64url');
+       // Signed with the only thing the API does hold.
+       const text = part({ alg: 'HS256', typ: 'JWT' }) + '.' + part({ role: 'service_role', aud: 'authenticated', exp: 4102444800 });
+       const forged = text + '.' + createHmac('sha256', process.env.AUTH_SECRET).update(text).digest('base64url');
+       console.log(JSON.stringify({
+         alg: JSON.parse(Buffer.from(token.split('.')[0], 'base64url')).alg,
+         works: await ask(token), forged: await ask(forged),
+         names: Object.keys(process.env).filter((n) => /JWT/.test(n)),
+       }));`,
+    );
+    expect(seen).toEqual({ alg: 'ES256', works: 200, forged: 403, names: [] });
+  });
+
+  it("isn't opened by its own shared secret (SEC-C-54)", () => {
+    const settings = parseEnv(readFileSync(path.join(root, '.prod/settings.env'), 'utf8'));
+    const secret = settings['GOTRUE_JWT_SECRET'];
+    if (!secret) throw new Error('GOTRUE_JWT_SECRET is missing from .prod/settings.env');
+    const part = (v: object): string => Buffer.from(JSON.stringify(v)).toString('base64url');
+    const text = `${part({ alg: 'HS256', typ: 'JWT' })}.${part({ role: 'service_role', aud: 'authenticated', exp: 4102444800 })}`; // prettier-ignore
+    const token = `${text}.${createHmac('sha256', secret).update(text).digest('base64url')}`;
+    const status = script(
+      'api',
+      `const r = await fetch(process.env.GOTRUE_URL + '/admin/users?per_page=1', {
+         headers: { authorization: 'Bearer ${token}' },
+       });
+       console.log(r.status);`,
+    );
+    expect(status).toBe(403);
+  });
+});
+
+describe('the database', () => {
+  it('has only encrypted connections over the network (SEC-C-14)', () => {
+    const rows = sql(
+      'postgres',
+      `SELECT DISTINCT a.usename || ' ' || s.ssl || ' ' || s.version
+         FROM pg_stat_activity a JOIN pg_stat_ssl s USING (pid)
+        WHERE a.client_addr IS NOT NULL AND a.client_addr <> '127.0.0.1' ORDER BY 1`,
+    ).split('\n');
+    expect(rows).toEqual(
+      expect.arrayContaining(['labflow_app true TLSv1.3', 'labflow_jobs true TLSv1.3']),
+    );
+    expect(rows.filter((r) => !r.includes(' true TLSv1.'))).toEqual([]);
+  });
+
+  it('refuses one without TLS', () => {
+    const r = inside('postgres', ['psql', 'host=postgres user=labflow_app dbname=labflow sslmode=disable', '-c', 'SELECT 1']); // prettier-ignore
+    expect(r.status).not.toBe(0);
+    expect(r.err).toContain('no encryption');
+  });
+
+  it("isn't trusted under a name its certificate doesn't have", () => {
+    const message = script(
+      'api',
+      `import { createDatabase } from '@labflow/db';
+       const url = new URL(process.env.DATABASE_URL);
+       url.hostname = 'labflow-prod-postgres-1';
+       const db = createDatabase({ connectionString: url.href });
+       const message = await db.verifyLogin().then(() => 'connected', (e) => e.code ?? e.message);
+       console.log(JSON.stringify(message));`,
+    );
+    expect(message).toBe('ERR_TLS_CERT_ALTNAME_INVALID');
+  });
+
+  it('is migrated, and marked so that no seed runs here', () => {
+    expect(Number(sql('labflow_owner', 'SELECT count(*) FROM platform.schema_migrations'))).toBeGreaterThan(9); // prettier-ignore
+    expect(
+      sql(
+        'postgres',
+        `SELECT s.setconfig FROM pg_db_role_setting s JOIN pg_database d ON d.oid = s.setdatabase
+          WHERE d.datname = 'labflow' AND s.setrole = 0`,
+      ),
+    ).toBe('{labflow.environment=production-like}');
+  });
+});
+
+describe('the storage keys (SEC-C-36, architecture/20)', () => {
+  /** Tries each call with one key, and gives the answers' status codes. */
+  const tries = (
+    service: 'api' | 'worker',
+    key: 'S3' | 'SWEEP' | 'ANCHOR',
+    calls: readonly (readonly [method: string, bucket: 'files' | 'anchors', path?: string])[],
+  ): unknown =>
+    script(
+      service,
+      `import { s3Request } from '@labflow/storage';
+       const e = process.env;
+       const out = [];
+       for (const [method, bucket, key] of ${JSON.stringify(calls)}) {
+         const r = await s3Request({
+           endpoint: e.S3_ENDPOINT, region: e.S3_REGION, bucket: 'labflow-' + bucket,
+           accessKey: e.${key}_ACCESS_KEY, secretKey: e.${key}_SECRET_KEY,
+         }, { method, ...(key ? { key } : { query: { 'list-type': '2' } }), ...(method === 'PUT' ? { body: 'synthetic' } : {}) });
+         await r.body?.cancel();
+         out.push(r.status);
+       }
+       console.log(JSON.stringify(out));`,
+    );
+  const FILE = 'tenants/00000000-0000-4000-8000-00000000000a/key-check.txt';
+
+  it('the API reads and writes files, and can do nothing else', () => {
+    expect(
+      tries('api', 'S3', [
+        ['PUT', 'files', FILE],
+        ['GET', 'files', FILE],
+        ['DELETE', 'files', FILE],
+        ['GET', 'files'],
+        ['PUT', 'files', 'elsewhere/key-check.txt'],
+        ['GET', 'anchors'],
+        ['PUT', 'anchors', 'anchors/key-check.json'],
+      ]),
+    ).toEqual([200, 200, 403, 403, 403, 403, 403]);
+  });
+
+  it('the sweep lists and deletes, and can not read or write', () => {
+    expect(
+      tries('worker', 'SWEEP', [
+        ['GET', 'files'],
+        ['GET', 'files', FILE],
+        ['PUT', 'files', FILE],
+        ['GET', 'anchors'],
+        ['DELETE', 'files', FILE],
+      ]),
+    ).toEqual([200, 403, 403, 403, 204]);
+  });
+
+  it('anchors are written and read, and never deleted', () => {
+    const file = 'anchors/key-check/first.json';
+    expect(
+      tries('worker', 'ANCHOR', [
+        ['PUT', 'anchors', file],
+        ['GET', 'anchors', file],
+        ['GET', 'anchors'],
+        ['DELETE', 'anchors', file],
+        ['GET', 'files'],
+        ['PUT', 'files', FILE],
+      ]),
+    ).toEqual([200, 200, 200, 403, 403, 403]);
+  });
+});
+
+describe('the containers', () => {
+  const NAMES = ['api', 'worker', 'web', 'postgres', 'gotrue', 'objectstore', 'mailpit'];
+
+  it.each(NAMES)('%s is healthy', (name) => {
+    expect(inspect(`labflow-prod-${name}-1`, '.State.Health.Status')).toBe('healthy');
+  });
+
+  it('only the web app and the inbox have a port, on this machine only', () => {
+    const open = NAMES.flatMap((name) => {
+      const ports = inspect(`labflow-prod-${name}-1`, '.NetworkSettings.Ports') as Record<
+        string,
+        { HostIp: string; HostPort: string }[] | null
+      >;
+      return Object.values(ports).flatMap((p) => (p ?? []).map((b) => `${name} ${b.HostIp}:${b.HostPort}`)); // prettier-ignore
+    });
+    expect(open.sort()).toEqual(['mailpit 127.0.0.1:8026', 'web 127.0.0.1:8080']);
+  });
+
+  it('the worker has no way out to the internet', () => {
+    const r = inside('worker', ['node', '-e', "fetch('http://1.1.1.1',{signal:AbortSignal.timeout(3000)}).then(()=>process.exit(0),()=>process.exit(7))"]); // prettier-ignore
+    expect(r.status).toBe(7);
+  });
+});
+
+describe('the nightly jobs', () => {
+  // The sweep needs a good anchor first, so the order matters.
+  it.each(['upkeep.anchor', 'upkeep.sweep', 'upkeep.tidy'])(
+    '%s works with production logins and limited keys',
+    async (topic) => {
+      const before = sql(
+        'postgres',
+        `UPDATE jobs.upkeep SET next_due = now(), last_ok_at = NULL WHERE topic = '${topic}';
+         SELECT now();`,
+      );
+      expect(before).not.toBe('');
+      // It looks at what is due when it starts, and then every 30 seconds.
+      expect(compose('restart', 'worker').status).toBe(0);
+      await expect
+        .poll(
+          () =>
+            sql(
+              'postgres',
+              `SELECT last_ok_at IS NOT NULL FROM jobs.upkeep WHERE topic = '${topic}'`,
+            ),
+          { timeout: 40_000, interval: 500 },
+        ) // prettier-ignore
+        .toBe('t');
+    },
+  );
+
+  it('the worker is healthy again after the restarts', async () => {
+    await expect
+      .poll(() => inspect('labflow-prod-worker-1', '.State.Health.Status'), { timeout: 40_000 })
+      .toBe('healthy');
+  });
+});

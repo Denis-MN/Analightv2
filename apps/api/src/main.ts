@@ -25,6 +25,7 @@ const app = buildApp({
   database,
   storage: s3Storage(config.storage),
   webOrigins: config.webOrigins,
+  trustedProxies: config.trustedProxies,
   logLevel: config.logLevel,
   identity: {
     idp: goTrue({ url: config.goTrueUrl, adminToken: config.goTrueAdminToken }),

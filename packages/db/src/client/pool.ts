@@ -2,6 +2,7 @@
 // packages/db/src/tenant may import this (lint rule, NFR-07). Application code
 // gets a database handle from withTenant() and nowhere else (doc 05 section 2.4).
 import pg from 'pg';
+import { assertVerifiedTls } from './tls.js';
 
 export interface PoolOptions {
   connectionString: string;
@@ -10,6 +11,7 @@ export interface PoolOptions {
 }
 
 export function createPool(options: PoolOptions): pg.Pool {
+  assertVerifiedTls(options.connectionString);
   const pool = new pg.Pool({
     connectionString: options.connectionString,
     max: options.max ?? 10,

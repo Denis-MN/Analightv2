@@ -1,0 +1,325 @@
+# The production build on one machine (P0-13, D-76, NFR-07, NFR-12). The same images
+# staging will run, with production settings: no dev servers, no hot reload, no
+# source mounts. Synthetic data only (D-45).
+#
+#   pnpm prod:build && pnpm prod:up     then open http://localhost:8080
+#
+# Settings and certificates come from .prod/, made by scripts/prod.mjs. It also
+# runs the one-off commands (profile "setup") in the right order.
+#
+# Only the web app and the mail catcher's inbox have a port, on 127.0.0.1. The
+# database, the login service and the storage sit on a network with no way out.
+# Every image is pinned by digest (SEC-C-07).
+
+name: labflow-prod
+
+x-hardened: &hardened
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ['no-new-privileges:true']
+
+x-app: &app
+  <<: *hardened
+  image: labflow-app:local
+  pull_policy: never
+  init: true
+  tmpfs: ['/tmp:size=16m,mode=1777']
+  volumes: ['./.prod/ca.pem:/run/labflow/ca.pem:ro']
+
+services:
+  postgres:
+    image: postgres:16.16-alpine3.24@sha256:42914b05f8e415ea80eb523e0e969468b03c9275dbe9de3fe7d465d2b0f3b7c9
+    restart: unless-stopped
+    mem_limit: 512m
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    security_opt: ['no-new-privileges:true']
+    networks: [data]
+    environment:
+      POSTGRES_DB: postgres
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run pnpm prod:up}
+      LABFLOW_OWNER_PASSWORD: ${LABFLOW_OWNER_PASSWORD:?run pnpm prod:up}
+      LABFLOW_APP_PASSWORD: ${LABFLOW_APP_PASSWORD:?run pnpm prod:up}
+      LABFLOW_AUTH_PASSWORD: ${LABFLOW_AUTH_PASSWORD:?run pnpm prod:up}
+      LABFLOW_JOBS_PASSWORD: ${LABFLOW_JOBS_PASSWORD:?run pnpm prod:up}
+    entrypoint: ['/bin/sh', '/labflow/start.sh']
+    command:
+      - postgres
+      - -c
+      - ssl=on
+      - -c
+      - ssl_cert_file=/run/labflow-tls/server.pem
+      - -c
+      - ssl_key_file=/run/labflow-tls/server.key
+      - -c
+      - ssl_min_protocol_version=TLSv1.2
+      - -c
+      - shared_buffers=128MB
+      - -c
+      - effective_cache_size=256MB
+      - -c
+      - work_mem=4MB
+      - -c
+      - max_connections=60
+    tmpfs: ['/run/labflow-tls:size=1m,mode=0755']
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./docker/prod/postgres-start.sh:/labflow/start.sh:ro
+      - ./docker/prod/initdb:/docker-entrypoint-initdb.d:ro
+      - ./docker/postgres/provision:/labflow/provision:ro
+      - ./.prod/postgres.pem:/run/labflow/postgres.pem:ro
+      - ./.prod/postgres.key:/run/labflow/postgres.key:ro
+    healthcheck:
+      # Over TCP, which the temporary server that runs the setup doesn't have, and a
+      # real query, so a setup that failed half way is never called healthy.
+      test:
+        ['CMD', 'psql', '-h', '127.0.0.1', '-U', 'postgres', '-d', 'labflow', '-tAc', 'SELECT 1']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  gotrue:
+    <<: *hardened
+    image: supabase/auth:v2.199.0@sha256:85c8323c05854ba911a8b2968c513e7e1b4cf7ebf75a30124ae923e7127cf01f
+    mem_limit: 128m
+    networks: [data]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes: ['./.prod/ca.pem:/run/labflow/ca.pem:ro']
+    environment:
+      GOTRUE_API_HOST: 0.0.0.0
+      PORT: 9999
+      API_EXTERNAL_URL: http://gotrue:9999
+      GOTRUE_SITE_URL: http://localhost:8080
+      GOTRUE_DB_DRIVER: postgres
+      GOTRUE_DB_DATABASE_URL: postgres://labflow_auth:${LABFLOW_AUTH_PASSWORD}@postgres:5432/labflow?search_path=auth&sslmode=verify-full&sslrootcert=/run/labflow/ca.pem
+      GOTRUE_JWT_SECRET: ${GOTRUE_JWT_SECRET:?run pnpm prod:up}
+      # Signs with its own private key. Nobody else has it (SEC-C-02).
+      GOTRUE_JWT_KEYS: ${GOTRUE_JWT_KEYS:?run pnpm prod:up}
+      GOTRUE_JWT_EXP: 900
+      GOTRUE_JWT_AUD: authenticated
+      GOTRUE_JWT_ADMIN_ROLES: service_role
+      GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
+      GOTRUE_DISABLE_SIGNUP: 'true'
+      GOTRUE_EXTERNAL_EMAIL_ENABLED: 'true'
+      GOTRUE_EXTERNAL_PHONE_ENABLED: 'false'
+      GOTRUE_MAILER_AUTOCONFIRM: 'false'
+      GOTRUE_SECURITY_REFRESH_TOKEN_ROTATION_ENABLED: 'true'
+      GOTRUE_SECURITY_REFRESH_TOKEN_REUSE_INTERVAL: 0
+      GOTRUE_URI_ALLOW_LIST: http://localhost:8080
+      GOTRUE_PASSWORD_MIN_LENGTH: 10
+      GOTRUE_SECURITY_UPDATE_PASSWORD_REQUIRE_REAUTHENTICATION: 'true'
+      GOTRUE_RATE_LIMIT_TOKEN_REFRESH: 6000
+      GOTRUE_RATE_LIMIT_VERIFY: 30
+      GOTRUE_RATE_LIMIT_OTP: 5
+      GOTRUE_RATE_LIMIT_EMAIL_SENT: 5
+      GOTRUE_MFA_TOTP_ENROLL_ENABLED: 'false'
+      GOTRUE_MFA_TOTP_VERIFY_ENABLED: 'false'
+      # It has no mail server: every email is ours, from the worker.
+      GOTRUE_LOG_LEVEL: warn
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://localhost:9999/health']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Stands in for the provider's S3 storage, over TLS.
+  objectstore:
+    image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+    restart: unless-stopped
+    mem_limit: 256m
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    networks: [data]
+    environment:
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?run pnpm prod:up}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?run pnpm prod:up}
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ENABLE: 'false'
+      RUSTFS_TLS_PATH: /run/labflow
+    volumes:
+      - objectstore-data:/data
+      - ./.prod/objectstore.pem:/run/labflow/rustfs_cert.pem:ro
+      - ./.prod/objectstore.key:/run/labflow/rustfs_key.pem:ro
+      - ./.prod/ca.pem:/run/labflow-ca/ca.pem:ro
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - curl -s --cacert /run/labflow-ca/ca.pem --resolve objectstore:9000:127.0.0.1 -o /dev/null https://objectstore:9000/health
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Stands in for the email provider: a login and TLS, or no email.
+  mailpit:
+    <<: *hardened
+    image: axllent/mailpit:v1.34.1@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d
+    mem_limit: 64m
+    networks: [data, edge]
+    environment:
+      MP_MAX_MESSAGES: 500
+      MP_SMTP_AUTH: ${SMTP_USER:?run pnpm prod:up}:${SMTP_PASSWORD:?run pnpm prod:up}
+      MP_SMTP_TLS_CERT: /run/labflow/mailpit.pem
+      MP_SMTP_TLS_KEY: /run/labflow/mailpit.key
+      MP_SMTP_REQUIRE_STARTTLS: 'true'
+    tmpfs: ['/tmp:size=32m']
+    volumes:
+      - ./.prod/mailpit.pem:/run/labflow/mailpit.pem:ro
+      - ./.prod/mailpit.key:/run/labflow/mailpit.key:ro
+    ports: ['127.0.0.1:8026:8025']
+    healthcheck:
+      test: ['CMD', '/mailpit', 'readyz']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # One-off: `docker compose run migrate`, before the app. The owner's password is
+  # here and nowhere else.
+  migrate:
+    <<: *app
+    profiles: [setup]
+    restart: 'no'
+    mem_limit: 256m
+    networks: [data]
+    command: [packages/db/dist/client/migrate-cli.js]
+    environment:
+      DATABASE_OWNER_URL: postgres://labflow_owner:${LABFLOW_OWNER_PASSWORD}@postgres:5432/labflow?sslmode=verify-full&sslrootcert=/run/labflow/ca.pem
+
+  # One-off: buckets and limited keys. Reads docker/prod/storage-setup.mjs from stdin.
+  storage-setup:
+    <<: *app
+    profiles: [setup]
+    restart: 'no'
+    mem_limit: 256m
+    networks: [data]
+    working_dir: /app/apps/api
+    command: ['--input-type=module', '-']
+    environment:
+      NODE_EXTRA_CA_CERTS: /run/labflow/ca.pem
+      S3_ENDPOINT: https://objectstore:9000
+      S3_REGION: ke-local-1
+      S3_BUCKET: labflow-files
+      ANCHOR_BUCKET: labflow-anchors
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?run pnpm prod:up}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?run pnpm prod:up}
+      SWEEP_ACCESS_KEY: ${SWEEP_ACCESS_KEY:?run pnpm prod:up}
+      SWEEP_SECRET_KEY: ${SWEEP_SECRET_KEY:?run pnpm prod:up}
+      ANCHOR_ACCESS_KEY: ${ANCHOR_ACCESS_KEY:?run pnpm prod:up}
+      ANCHOR_SECRET_KEY: ${ANCHOR_SECRET_KEY:?run pnpm prod:up}
+
+  api:
+    <<: *app
+    mem_limit: 256m
+    # edge too: it asks the breached password service (doc 14).
+    networks: [data, edge]
+    depends_on:
+      postgres: { condition: service_healthy }
+      gotrue: { condition: service_healthy }
+      objectstore: { condition: service_healthy }
+    environment:
+      LABFLOW_ENV: production-like
+      NODE_EXTRA_CA_CERTS: /run/labflow/ca.pem
+      API_HOST: 0.0.0.0
+      API_PORT: 3000
+      WEB_ORIGINS: http://localhost:8080
+      # The web container's fixed address, and nobody else (security/14).
+      TRUSTED_PROXIES: 172.30.77.10
+      LOG_LEVEL: info
+      DATABASE_URL: postgres://labflow_app:${LABFLOW_APP_PASSWORD}@postgres:5432/labflow?sslmode=verify-full&sslrootcert=/run/labflow/ca.pem
+      GOTRUE_URL: http://gotrue:9999
+      GOTRUE_ADMIN_TOKEN: ${GOTRUE_ADMIN_TOKEN:?run pnpm prod:up}
+      AUTH_SECRET: ${AUTH_SECRET:?run pnpm prod:up}
+      OUTBOX_SECRET: ${OUTBOX_SECRET:?run pnpm prod:up}
+      MFA_KEYS: ${MFA_KEYS:?run pnpm prod:up}
+      S3_ENDPOINT: https://objectstore:9000
+      S3_REGION: ke-local-1
+      S3_BUCKET: labflow-files
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY}
+    healthcheck:
+      test: ['CMD', 'node', 'apps/api/dist/healthcheck.js']
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+      start_interval: 1s
+
+  worker:
+    <<: *app
+    mem_limit: 256m
+    networks: [data]
+    command: [apps/worker/dist/main.js]
+    stop_grace_period: 35s
+    depends_on:
+      postgres: { condition: service_healthy }
+      objectstore: { condition: service_healthy }
+      mailpit: { condition: service_healthy }
+    environment:
+      LABFLOW_ENV: production-like
+      NODE_EXTRA_CA_CERTS: /run/labflow/ca.pem
+      WORKER_HEARTBEAT_FILE: /tmp/worker-alive
+      DATABASE_URL: postgres://labflow_app:${LABFLOW_APP_PASSWORD}@postgres:5432/labflow?sslmode=verify-full&sslrootcert=/run/labflow/ca.pem
+      JOBS_DATABASE_URL: postgres://labflow_jobs:${LABFLOW_JOBS_PASSWORD}@postgres:5432/labflow?sslmode=verify-full&sslrootcert=/run/labflow/ca.pem
+      OUTBOX_SECRET: ${OUTBOX_SECRET}
+      SMTP_HOST: mailpit
+      SMTP_PORT: 1025
+      SMTP_FROM: no-reply@labflow.example.test
+      SMTP_USER: ${SMTP_USER}
+      SMTP_PASSWORD: ${SMTP_PASSWORD}
+      S3_ENDPOINT: https://objectstore:9000
+      S3_REGION: ke-local-1
+      S3_BUCKET: labflow-files
+      SWEEP_ACCESS_KEY: ${SWEEP_ACCESS_KEY}
+      SWEEP_SECRET_KEY: ${SWEEP_SECRET_KEY}
+      ANCHOR_ENDPOINT: https://objectstore:9000
+      ANCHOR_REGION: ke-local-1
+      ANCHOR_BUCKET: labflow-anchors
+      ANCHOR_ACCESS_KEY: ${ANCHOR_ACCESS_KEY}
+      ANCHOR_SECRET_KEY: ${ANCHOR_SECRET_KEY}
+    healthcheck:
+      test: ['CMD', 'node', 'apps/worker/dist/healthcheck.js']
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+      start_interval: 1s
+
+  web:
+    <<: *hardened
+    image: labflow-web:local
+    pull_policy: never
+    mem_limit: 64m
+    networks:
+      edge:
+        ipv4_address: 172.30.77.10
+    depends_on:
+      api: { condition: service_healthy }
+    environment:
+      API_UPSTREAM: api:3000
+    tmpfs: ['/tmp:size=32m,uid=101,gid=101', '/etc/nginx/conf.d:size=1m,uid=101,gid=101']
+    ports: ['127.0.0.1:8080:8080']
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:8080/healthz']
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 20s
+      start_interval: 1s
+
+networks:
+  # No route out of the machine, and no ports.
+  data:
+    internal: true
+  edge:
+    ipam:
+      config: [{ subnet: 172.30.77.0/24 }]
+
+volumes:
+  postgres-data:
+  objectstore-data:

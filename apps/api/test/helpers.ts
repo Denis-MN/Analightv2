@@ -128,6 +128,10 @@ export function testIdentity(
 /** Object storage in memory. Links are made up and go nowhere. */
 export class MemoryStorage implements FileStorage {
   readonly objects = new Map<string, Uint8Array>();
+  down = false;
+  reachable(): Promise<void> {
+    return this.down ? Promise.reject(new Error('storage is down')) : Promise.resolve();
+  }
   put(o: { key: string; body: Uint8Array }): Promise<void> {
     this.objects.set(o.key, o.body);
     return Promise.resolve();

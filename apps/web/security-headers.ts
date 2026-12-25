@@ -4,6 +4,7 @@
 //
 // No inline script or style, and nothing from another origin. img-src allows
 // data: for the two-step sign in QR code, which the API returns as an image.
+// HSTS asks for no preload until the production domain is settled (SEC-C-43).
 export const WEB_SECURITY_HEADERS: Readonly<Record<string, string>> = {
   'Content-Security-Policy': [
     "default-src 'none'",
@@ -17,7 +18,7 @@ export const WEB_SECURITY_HEADERS: Readonly<Record<string, string>> = {
     "frame-ancestors 'none'",
     "object-src 'none'",
   ].join('; '),
-  'Strict-Transport-Security': 'max-age=63072000; includeSubDomains; preload',
+  'Strict-Transport-Security': 'max-age=63072000; includeSubDomains',
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
   'Referrer-Policy': 'no-referrer',

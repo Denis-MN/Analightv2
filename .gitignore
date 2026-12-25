@@ -25,3 +25,7 @@ test-results/
 .idea/
 .vscode/*
 !.vscode/extensions.json
+
+# The production-like stack: random settings and certificates (scripts/prod.mjs)
+.prod/
+.prod.new/

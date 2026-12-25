@@ -34,6 +34,11 @@ export interface FileStorage {
       readonly expiresInSeconds: number;
     },
   ): { readonly url: string; readonly expiresAt: Date };
+  /**
+   * Throws unless the storage service answers. Any answer will do: our key may
+   * not list or look at the bucket itself, so "no" is a healthy reply.
+   */
+  reachable(): Promise<void>;
 }
 
 const KEY = /^tenants\/([0-9a-f-]{36})\/[a-z_]+\/[0-9]{4}\/[0-9]{2}\/[0-9a-f-]{36}\.[a-z0-9]{2,5}$/;
@@ -51,6 +56,15 @@ export function s3Storage(options: S3Options): FileStorage {
   };
 
   return {
+    async reachable() {
+      const response = await s3Request(
+        { ...options, timeoutMs: 2500 },
+        { method: 'GET', key: 'tenants/ready' },
+      );
+      await response.body?.cancel();
+      if (response.status >= 500) throw new StorageError('object storage is not well');
+    },
+
     async put(object) {
       pathOf(object);
       const response = await s3Request(options, {

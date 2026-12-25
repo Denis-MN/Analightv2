@@ -3,10 +3,12 @@
 // Tests call buildApp() with fakes for the session and membership answers.
 import rateLimit from '@fastify/rate-limit';
 import Fastify, { LogController, type FastifyInstance } from 'fastify';
+import { API_PREFIX } from '@labflow/contracts';
 import type { Database } from '@labflow/db';
 import type { FileStorage } from './files/storage.js';
 import { AppError, installErrorHandlers } from './http/errors.js';
 import type { Authenticator, MembershipSource } from './http/guards.js';
+import { readiness } from './http/ready.js';
 import { loggerOptions } from './http/logging.js';
 import { addRoute, ROUTE_MARK } from './http/routes.js';
 import { installSecurity, requestId } from './http/security.js';
@@ -25,6 +27,8 @@ export interface AppOptions {
   /** Who may use which lab. Default: memberships in the database (P0-08). Unit tests pass a fake. */
   readonly memberships?: MembershipSource;
   readonly webOrigins: readonly string[];
+  /** Addresses whose X-Forwarded-For we believe. Default: nobody's (config.ts). */
+  readonly trustedProxies?: readonly string[];
   /** pino level, or 'silent'. */
   readonly logLevel: string;
   /** Requests per minute from one client address. Default RATE_LIMIT_PER_MINUTE. */
@@ -38,13 +42,15 @@ export const BODY_LIMIT = 1_048_576;
 /**
  * A ceiling per client address, high because many staff can share one office
  * IP (SEC-B-08). Signed-in users also have a per-user limit (identity/sessions.ts).
- * Behind a load balancer this needs trustProxy set to it, or every client
- * shares one address (staging task, D-76).
+ * Behind a web server or load balancer, trustedProxies must name it, or every
+ * client shares one address (P0-13).
  */
 export const RATE_LIMIT_PER_MINUTE = 600;
 
 export function buildApp(options: AppOptions): FastifyInstance {
   const app = Fastify({
+    // Whose X-Forwarded-For we believe. Nobody's unless named (security/14).
+    trustProxy: options.trustedProxies?.length ? [...options.trustedProxies] : false,
     logger: loggerOptions(options.logLevel, options.logStream),
     genReqId: requestId,
     requestIdHeader: false,
@@ -83,7 +89,9 @@ export function buildApp(options: AppOptions): FastifyInstance {
   installErrorHandlers(app);
 
   app.addHook('onResponse', async (request, reply) => {
-    request.log.info(
+    // The platform asks every few seconds. Only a "no" is worth a line.
+    const quiet = request.routeOptions.url === `${API_PREFIX}/ready` && reply.statusCode === 200;
+    request.log[quiet ? 'debug' : 'info'](
       {
         route: request.routeOptions.url ?? 'unmatched',
         method: request.method,
@@ -115,6 +123,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
       },
       options.identity,
       options.storage,
+      readiness([() => options.database.verifyLogin(), () => options.storage.reachable()]),
     );
     done();
   });

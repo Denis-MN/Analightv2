@@ -37,6 +37,8 @@ export interface WorkerOptions extends Omit<WorkerConfig, 'mail'> {
   readonly log: Logger;
   /** Seconds between looks at the outbox and the queue. */
   readonly pollSeconds?: number;
+  /** Called after each look at the outbox that worked (heartbeat.ts). */
+  readonly onPass?: () => void;
 }
 
 export interface RunningWorker {
@@ -123,7 +125,13 @@ export async function startWorker(options: WorkerOptions): Promise<RunningWorker
     throw error;
   }
 
-  const relay = startRelay(() => relayOnce(boss, queue, log), log, pollSeconds * 1000);
+  const relay = startRelay(
+    () => relayOnce(boss, queue, log),
+    log,
+    pollSeconds * 1000,
+    'relay.failed',
+    options.onPass,
+  );
   const clock = startRelay(
     upkeepClock(upkeep, log, new Set(notSetUp)),
     log,

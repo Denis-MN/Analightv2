@@ -63,7 +63,7 @@ jobs:
               tests/*|packages/*/test/*|vitest*.config.ts|turbo.json|tsconfig.json|\
               apps/*/package.json|packages/*/package.json|\
               apps/*/tsconfig*.json|packages/*/tsconfig*.json|\
-              docker/*|docker-compose.yml|.env.example|scripts/*|\
+              docker/*|docker-compose*.yml|.dockerignore|playwright.config.ts|.env.example|scripts/*|\
               .github/*|pnpm-workspace.yaml|pnpm-lock.yaml|package.json|.npmrc|CLAUDE.md)
                 sensitive="$sensitive $f" ;;
             esac

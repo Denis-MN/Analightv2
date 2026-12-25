@@ -1,0 +1,19 @@
+# Only what the production images need (P0-13). Everything else stays out, so
+# settings, tests, laptop output and secrets can't end up in a layer.
+*
+!apps
+!packages
+!scripts/check-web-budget.mjs
+!scripts/web-server-config.mjs
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!.npmrc
+**/node_modules
+**/dist
+**/test
+**/*.test.ts
+**/*.test.tsx
+**/.env*
+**/.turbo
+**/*.tsbuildinfo
