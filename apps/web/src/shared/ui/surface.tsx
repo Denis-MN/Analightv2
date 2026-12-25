@@ -78,11 +78,13 @@ export function Badge({
   tone,
   children,
 }: {
-  readonly tone: 'red' | 'blue' | 'neutral';
+  readonly tone: 'red' | 'amber' | 'green' | 'blue' | 'neutral';
   readonly children: ReactNode;
 }) {
   const tones = {
     red: 'bg-badge-red-bg text-badge-red-fg',
+    amber: 'bg-badge-amber-bg text-badge-amber-fg',
+    green: 'bg-badge-green-bg text-badge-green-fg',
     blue: 'bg-badge-blue-bg text-badge-blue-fg',
     neutral: 'bg-badge-neutral-bg text-badge-neutral-fg',
   } as const;
@@ -90,6 +92,22 @@ export function Badge({
     <span className={`text-small inline-block rounded-full px-2 py-1 ${tones[tone]}`}>
       {children}
     </span>
+  );
+}
+
+/** A white card on a workspace page. */
+export function Card({
+  title,
+  children,
+}: {
+  readonly title: string;
+  readonly children: ReactNode;
+}) {
+  return (
+    <section className="flex flex-col gap-5 rounded-lg border border-line bg-surface p-6 shadow-sm">
+      <h2 className="text-h3">{title}</h2>
+      {children}
+    </section>
   );
 }
 

@@ -4,6 +4,7 @@ import type { ComponentProps } from 'react';
 const VARIANTS = {
   primary: 'bg-primary text-on-primary not-disabled:hover:bg-primary-hover',
   secondary: 'border border-line-strong bg-surface text-ink not-disabled:hover:bg-sunken',
+  danger: 'bg-danger text-on-primary',
 } as const;
 
 const SHAPE =
@@ -45,11 +46,16 @@ export function Button({
   );
 }
 
-export function LinkButton({ className = '', type = 'button', ...rest }: ComponentProps<'button'>) {
+export function LinkButton({
+  className = '',
+  type = 'button',
+  danger = false,
+  ...rest
+}: ComponentProps<'button'> & { readonly danger?: boolean }) {
   return (
     <button
       type={type}
-      className={`rounded-sm font-medium text-primary underline-offset-2 hover:underline ${className}`}
+      className={`rounded-sm font-medium underline-offset-2 not-disabled:hover:underline disabled:opacity-60 ${danger ? 'text-danger' : 'text-primary'} ${className}`}
       {...rest}
     />
   );

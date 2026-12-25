@@ -30,6 +30,8 @@
   --color-on-accent: var(--on-accent);
   --color-danger: var(--danger);
   --color-success: var(--success);
+  --color-badge-amber-bg: var(--badge-amber-bg);
+  --color-badge-amber-fg: var(--badge-amber-fg);
   --color-badge-green-bg: var(--badge-green-bg);
   --color-badge-green-fg: var(--badge-green-fg);
   --color-badge-red-bg: var(--badge-red-bg);
@@ -59,7 +61,7 @@
     color: var(--text);
     font: 400 14px/20px var(--font-sans);
   }
-  :where(a, button, input, [tabindex]):focus-visible {
+  :where(a, button, input, select, [tabindex]):focus-visible {
     outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
   }
