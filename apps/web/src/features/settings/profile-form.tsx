@@ -20,6 +20,7 @@ const FIELDS = {
 type Name = keyof typeof FIELDS;
 const NAMES = Object.keys(FIELDS) as Name[];
 const OPTIONAL: Name = 'poBox';
+const EMPTIED = "This field can't be emptied once set. Change it instead.";
 
 export function ProfileForm({ settings, readOnly, onSaved }: FormProps) {
   const saved = (name: Name): string => settings[name] ?? '';
@@ -51,7 +52,7 @@ export function ProfileForm({ settings, readOnly, onSaved }: FormProps) {
       maxLength={FIELDS[name].max}
       disabled={readOnly}
       value={values[name]}
-      error={wrong.has(name) ? FIELDS[name].wrong : null}
+      error={wrong.has(name) ? (values[name].trim() ? FIELDS[name].wrong : EMPTIED) : null}
       onChange={(e) => {
         setValues({ ...values, [name]: e.target.value });
         setWrong(new Set([...wrong].filter((n) => n !== name)));

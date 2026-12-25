@@ -240,7 +240,7 @@ describe('staff (W-19)', () => {
     staff([admin]);
     await openStaff();
     expect(screen.getByText('No one else here yet. Invite your team.')).toBeTruthy();
-    await click('Invite people');
+    await click('Invite');
     await click('Send 1 invite');
     expect(screen.getByText('Enter an email address.')).toBeTruthy();
     expect(screen.getByText('Add at least one role.')).toBeTruthy();
@@ -514,7 +514,9 @@ describe('lab settings (W-20, W-25)', () => {
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(true);
     await user.clear(screen.getByLabelText('City'));
     await click('Save');
-    expect(screen.getByText('Enter the city.')).toBeTruthy();
+    expect(
+      screen.getByText("This field can't be emptied once set. Change it instead."),
+    ).toBeTruthy();
     expect(api.calls(route)).toHaveLength(0);
     await user.type(screen.getByLabelText('City'), 'New City');
     await user.clear(screen.getByLabelText('Licence number'));

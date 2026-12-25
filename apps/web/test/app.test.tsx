@@ -3,7 +3,7 @@
 // REQ-TEN-02, ACC-04, ACC-05, ACC-12, ACC-14, ACC-15, ACC-18.
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router';
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeClient } from '../src/app/client.js';
@@ -254,6 +254,33 @@ describe('inside a lab (S-01, S-02)', () => {
     for (const button of screen.getAllByRole('button')) {
       expect(button.getAttribute('aria-label') ?? button.textContent).not.toBe('');
     }
+  });
+
+  it('names an icon on a long press, without going there', async () => {
+    withLabs(api, labA);
+    signedIn();
+    const router = open('/l/test-lab-a/settings/profile');
+    const nav = await screen.findByRole('navigation', { name: 'Main' });
+    const link = within(nav).getByRole('link', { name: 'Dashboard' });
+    const at = router.state.location.pathname;
+
+    fireEvent.pointerDown(link, { pointerType: 'touch' });
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    expect((await screen.findByRole('tooltip')).textContent).toBe('Dashboard');
+    expect(fireEvent.contextMenu(link)).toBe(false);
+    fireEvent.pointerUp(link, { pointerType: 'touch' });
+    fireEvent.click(link);
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    expect(router.state.location.pathname).toBe(at);
+
+    // A short tap goes there as always, and a mouse keeps its own menu.
+    expect(fireEvent.contextMenu(link)).toBe(true);
+    fireEvent.pointerDown(link, { pointerType: 'touch' });
+    fireEvent.pointerUp(link, { pointerType: 'touch' });
+    fireEvent.click(link);
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/l/test-lab-a/dashboard');
+    });
   });
 });
 

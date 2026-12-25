@@ -100,7 +100,18 @@ export function StaffPage({ active }: { readonly active: ActiveLab }) {
           ))}
         </Table>
         {members.length === 1 && invitations.length === 0 && (
-          <p className="text-muted">No one else here yet. Invite your team.</p>
+          <div className="flex flex-col items-start gap-3">
+            <p className="text-muted">No one else here yet. Invite your team.</p>
+            {canInvite && (
+              <Button
+                onClick={() => {
+                  setInviting(true);
+                }}
+              >
+                Invite
+              </Button>
+            )}
+          </div>
         )}
       </Card>
       {invitations.length > 0 && (
