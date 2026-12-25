@@ -1,11 +1,10 @@
 // The route tree and its guards (architecture/07 section 3, REQ-TEN-02).
 // Guards decide what to show. The API decides what is allowed.
-import type { QueryClient } from '@tanstack/react-query';
+import { useQuery, type QueryClient } from '@tanstack/react-query';
 import {
   createRootRouteWithContext,
   createRoute,
   createRouter,
-  Link,
   Outlet,
   redirect,
   useRouter,
@@ -14,16 +13,22 @@ import {
 } from '@tanstack/react-router';
 import { LabPickerPage } from '../features/lab-select/lab-picker-page.js';
 import { DashboardPage } from '../features/dashboard/dashboard-page.js';
+import { ForgotPasswordPage } from '../features/auth/forgot-password-page.js';
+import { InvitePage } from '../features/auth/invite-page.js';
 import { MfaSetupPage } from '../features/auth/mfa-setup-page.js';
+import { ResetPasswordPage } from '../features/auth/reset-password-page.js';
 import { SignInPage } from '../features/auth/sign-in-page.js';
+import { VerifyEmailPage } from '../features/auth/verify-email-page.js';
 import { labContextQuery, LabProvider, useLab } from '../features/workspace/lab.js';
 import { Shell } from '../features/workspace/shell.js';
 import { isApiError } from '../shared/lib/api.js';
+import { emailLink, takeToken, type LinkPage } from '../shared/lib/email-link.js';
 import { rememberLab } from '../shared/lib/last-lab.js';
 import { safeReturnTo } from '../shared/lib/return-to.js';
 import { locked, meQuery, myLabsQuery } from '../shared/lib/session.js';
+import { useStore } from '../shared/lib/store.js';
 import { Button } from '../shared/ui/button.js';
-import { CardPage } from '../shared/ui/surface.js';
+import { ButtonLink, CardPage } from '../shared/ui/surface.js';
 import { Root } from './root.js';
 
 interface RouterContext {
@@ -40,15 +45,16 @@ const withReturnTo = (search: Record<string, unknown>): ReturnSearch => {
 };
 
 function NotFound() {
+  const signedOut = useQuery(meQuery).data === null;
   return (
     <CardPage>
       <h1 className="text-h2">We can't find that page</h1>
-      <p className="text-muted">
-        The address may be wrong, or you may not have access to that lab.
-      </p>
-      <Link to="/labs" className="font-medium text-primary hover:underline">
-        Go to my labs
-      </Link>
+      <p className="text-muted">Check the address, or go to your dashboard.</p>
+      {signedOut ? (
+        <ButtonLink to="/login">Sign in</ButtonLink>
+      ) : (
+        <ButtonLink to="/labs">Go to dashboard</ButtonLink>
+      )}
     </CardPage>
   );
 }
@@ -96,6 +102,73 @@ const loginRoute = createRoute({
     const { waitingForCode } = loginRoute.useRouteContext();
     const { returnTo } = loginRoute.useSearch();
     return <SignInPage waitingForCode={waitingForCode} returnTo={returnTo} />;
+  },
+});
+
+const forgotRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/forgot-password',
+  validateSearch: (search): { link?: 'expired' } =>
+    search['link'] === 'expired' ? { link: 'expired' } : {},
+  component: function Forgot() {
+    return <ForgotPasswordPage badLink={forgotRoute.useSearch().link === 'expired'} />;
+  },
+});
+
+/** Moves the token out of the address bar before anything is drawn (SEC-B-06). */
+const cleanAddress = (page: LinkPage, hash: string): void => {
+  if (hash === '') return;
+  takeToken(page, hash);
+  redirect({ throw: true, to: page, replace: true });
+};
+
+/** The page is new for each link, so nothing typed for one is sent with another. */
+const useLinkToken = (page: LinkPage): string | null => {
+  const link = useStore(emailLink);
+  return link?.page === page ? link.token : null;
+};
+
+const resetRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/reset-password',
+  beforeLoad: ({ location }) => {
+    cleanAddress('/reset-password', location.hash);
+    if (emailLink.get()?.page !== '/reset-password') {
+      redirect({
+        throw: true,
+        to: '/forgot-password',
+        search: { link: 'expired' },
+        replace: true,
+      });
+    }
+  },
+  component: function Reset() {
+    const token = useLinkToken('/reset-password');
+    return token === null ? null : <ResetPasswordPage key={token} token={token} />;
+  },
+});
+
+const verifyRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/verify-email',
+  beforeLoad: ({ location }) => {
+    cleanAddress('/verify-email', location.hash);
+  },
+  component: function Verify() {
+    const token = useLinkToken('/verify-email');
+    return <VerifyEmailPage key={token} token={token} />;
+  },
+});
+
+const inviteRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/invite',
+  beforeLoad: ({ location }) => {
+    cleanAddress('/invite', location.hash);
+  },
+  component: function Invite() {
+    const token = useLinkToken('/invite');
+    return <InvitePage key={token} token={token} />;
   },
 });
 
@@ -213,6 +286,10 @@ const dashboardRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   homeRoute,
   loginRoute,
+  forgotRoute,
+  resetRoute,
+  verifyRoute,
+  inviteRoute,
   signedInRoute.addChildren([
     labsRoute,
     mfaRoute,

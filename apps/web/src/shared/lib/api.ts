@@ -13,6 +13,7 @@ import {
   ProblemSchema,
   type AnswerOf,
   type ErrorCode,
+  type FieldError,
   type ParamsOf,
   type RouteContract,
   type SentBodyOf,
@@ -28,6 +29,8 @@ export class ApiError extends Error {
     readonly retryAfter: number | null = null,
     readonly captchaRequired = false,
     readonly requestId: string | null = null,
+    /** Which fields were wrong, and why. */
+    readonly fields: readonly FieldError[] = [],
   ) {
     super(message);
   }
@@ -96,6 +99,7 @@ async function problemFrom(response: Response): Promise<ApiError> {
     retryAfter,
     p.captchaRequired ?? false,
     p.requestId,
+    p.errors ?? [],
   );
 }
 

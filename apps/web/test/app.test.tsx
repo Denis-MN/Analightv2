@@ -404,7 +404,7 @@ describe('signing out', () => {
     await user.click(await screen.findByRole('button', { name: 'Your account, Test User' }));
     api.on('POST /auth/logout', problem('INTERNAL_ERROR'));
     await user.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
-    expect(await screen.findByText(/You could not be signed out/)).toBeTruthy();
+    expect(await screen.findByText(/We couldn't sign you out/)).toBeTruthy();
     expect(router.state.location.pathname).toBe('/l/test-lab-a/dashboard');
   });
 });

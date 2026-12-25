@@ -3,19 +3,29 @@ import { useId, useState, type ComponentProps, type ReactNode } from 'react';
 
 interface FieldProps extends Omit<ComponentProps<'input'>, 'id'> {
   readonly label: string;
+  /** On the label row, at the right. */
+  readonly labelEnd?: ReactNode;
   readonly error?: string | null | undefined;
   readonly hint?: ReactNode;
   /** Drawn inside the input, on the right. */
   readonly adornment?: ReactNode;
 }
 
-export function Field({ label, error, hint, adornment, className = '', ...input }: FieldProps) {
+export function Field({
+  label,
+  labelEnd,
+  error,
+  hint,
+  adornment,
+  className = '',
+  ...input
+}: FieldProps) {
   const id = useId();
   const describedBy = [error ? `${id}-error` : null, hint ? `${id}-hint` : null]
     .filter(Boolean)
     .join(' ');
   return (
-    <div className="flex flex-col gap-1">
+    <div className="relative flex flex-col gap-1">
       <label htmlFor={id} className="font-medium text-muted">
         {label}
       </label>
@@ -24,7 +34,7 @@ export function Field({ label, error, hint, adornment, className = '', ...input 
           id={id}
           aria-invalid={error ? true : undefined}
           aria-describedby={describedBy || undefined}
-          className={`h-(--control-height) w-full rounded-sm border bg-surface px-3 pointer-coarse:h-(--control-height-touch) ${error ? 'border-danger' : 'border-line-strong'} ${adornment ? 'pr-12' : ''} ${className}`}
+          className={`h-(--control-height) w-full rounded-sm border bg-surface px-3 disabled:bg-sunken disabled:text-muted pointer-coarse:h-(--control-height-touch) ${error ? 'border-danger' : 'border-line-strong'} ${adornment ? 'pr-12' : ''} ${className}`}
           {...input}
         />
         {adornment && (
@@ -43,6 +53,8 @@ export function Field({ label, error, hint, adornment, className = '', ...input 
           {hint}
         </p>
       )}
+      {/* Last, so Tab goes from one field to the next before it gets here. */}
+      {labelEnd && <span className="absolute top-0 right-0">{labelEnd}</span>}
     </div>
   );
 }

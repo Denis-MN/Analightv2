@@ -29,6 +29,9 @@
   --color-accent-strong: var(--accent-strong);
   --color-on-accent: var(--on-accent);
   --color-danger: var(--danger);
+  --color-success: var(--success);
+  --color-badge-green-bg: var(--badge-green-bg);
+  --color-badge-green-fg: var(--badge-green-fg);
   --color-badge-red-bg: var(--badge-red-bg);
   --color-badge-red-fg: var(--badge-red-fg);
   --color-badge-blue-bg: var(--badge-blue-bg);

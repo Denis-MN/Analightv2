@@ -4,6 +4,7 @@ export type TabEvent =
   | { readonly kind: 'activity'; readonly at: number }
   | { readonly kind: 'locked' }
   | { readonly kind: 'unlocked' }
+  | { readonly kind: 'signed_in' }
   | { readonly kind: 'signed_out' };
 
 const channel =

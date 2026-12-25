@@ -71,7 +71,8 @@ function TurnOn({ onCodes }: { readonly onCodes: (codes: readonly string[]) => v
       <div>
         <h1 className="text-h2">Turn on two-step sign in</h1>
         <p className="text-muted">
-          Lab Admins and Auditors need it to open a working lab. Everyone else can turn it on too.
+          Lab Admins and Auditors need it to open a working lab. Doctors set it up before their
+          first approval. Everyone else can turn it on too.
         </p>
       </div>
       {setup.error && (

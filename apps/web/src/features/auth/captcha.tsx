@@ -29,7 +29,7 @@ export function Captcha({ onSolved }: { readonly onSolved: (answer: string) => v
   const hints = {
     idle: undefined,
     working: 'Checking…',
-    done: 'Done. You can sign in.',
+    done: 'Done.',
     failed: "That didn't work. Tick the box to try again.",
   } as const;
   const hint = hints[state];

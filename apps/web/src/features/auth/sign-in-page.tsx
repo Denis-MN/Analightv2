@@ -1,7 +1,7 @@
 // P-06: sign in, then a two-step code when it is on. REQ-ACC-12, 14, 15, 18.
 import { login, mfaVerify } from '@labflow/contracts';
 import { useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { useEffect, useRef, useState, type SyntheticEvent } from 'react';
 import { call, isApiError, setCsrfToken } from '../../shared/lib/api.js';
 import { useTitle, useWait, waitLabel } from '../../shared/lib/hooks.js';
@@ -15,7 +15,7 @@ import {
 import { useStore } from '../../shared/lib/store.js';
 import { Button, LinkButton } from '../../shared/ui/button.js';
 import { Checkbox, Field, PasswordField } from '../../shared/ui/field.js';
-import { CardPage, ErrorNote } from '../../shared/ui/surface.js';
+import { CardPage, ErrorNote, GoodNote, textLink } from '../../shared/ui/surface.js';
 import { Captcha } from './captcha.js';
 
 const WRONG = "That email and password don't match.";
@@ -111,7 +111,13 @@ function PasswordStep({ onNext }: { readonly onNext: (next: 'mfa' | 'done') => v
         <h1 className="text-h1">Sign in</h1>
         <p className="text-muted">Use the email your lab invited you with.</p>
       </div>
-      {(error ?? notice) && <ErrorNote>{error ?? notice}</ErrorNote>}
+      {error !== null ? (
+        <ErrorNote>{error}</ErrorNote>
+      ) : notice?.tone === 'good' ? (
+        <GoodNote>{notice.text}</GoodNote>
+      ) : (
+        notice && <ErrorNote>{notice.text}</ErrorNote>
+      )}
       <form className="flex flex-col gap-5" noValidate onSubmit={(e) => void submit(e)}>
         <Field
           label="Email"
@@ -126,6 +132,11 @@ function PasswordStep({ onNext }: { readonly onNext: (next: 'mfa' | 'done') => v
         />
         <PasswordField
           label="Password"
+          labelEnd={
+            <Link to="/forgot-password" className={textLink}>
+              Forgot password?
+            </Link>
+          }
           name="password"
           autoComplete="current-password"
           required

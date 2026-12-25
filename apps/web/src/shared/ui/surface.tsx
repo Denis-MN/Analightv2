@@ -1,6 +1,27 @@
+import { Link } from '@tanstack/react-router';
 import { FlaskConical } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { initials } from '../lib/labels.js';
+import { buttonClass } from './button.js';
+
+export const textLink = 'rounded-sm font-medium text-primary underline-offset-2 hover:underline';
+
+/** A link that looks like a button, for when it only goes somewhere. */
+export function ButtonLink({
+  to,
+  variant = 'primary',
+  children,
+}: {
+  readonly to: '/labs' | '/login';
+  readonly variant?: 'primary' | 'secondary';
+  readonly children: ReactNode;
+}) {
+  return (
+    <Link to={to} replace className={buttonClass(variant)}>
+      {children}
+    </Link>
+  );
+}
 
 export function Logo() {
   return (
@@ -40,6 +61,14 @@ export function CardPage({
 export function ErrorNote({ children }: { readonly children: ReactNode }) {
   return (
     <p role="alert" className="rounded-sm bg-badge-red-bg px-3 py-2 text-badge-red-fg">
+      {children}
+    </p>
+  );
+}
+
+export function GoodNote({ children }: { readonly children: ReactNode }) {
+  return (
+    <p role="status" className="rounded-sm bg-badge-green-bg px-3 py-2 text-badge-green-fg">
       {children}
     </p>
   );
