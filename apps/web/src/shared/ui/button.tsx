@@ -2,9 +2,15 @@ import { LoaderCircle } from 'lucide-react';
 import type { ComponentProps } from 'react';
 
 const VARIANTS = {
-  primary: 'bg-primary text-on-primary hover:enabled:bg-primary-hover',
-  secondary: 'border border-line-strong bg-surface text-ink hover:enabled:bg-sunken',
+  primary: 'bg-primary text-on-primary not-disabled:hover:bg-primary-hover',
+  secondary: 'border border-line-strong bg-surface text-ink not-disabled:hover:bg-sunken',
 } as const;
+
+const SHAPE =
+  'inline-flex h-(--control-height) items-center justify-center gap-2 rounded-sm px-4 font-medium pointer-coarse:h-(--control-height-touch)';
+
+export const buttonClass = (variant: keyof typeof VARIANTS): string =>
+  `${SHAPE} ${VARIANTS[variant]}`;
 
 export interface ButtonProps extends ComponentProps<'button'> {
   readonly variant?: keyof typeof VARIANTS;
@@ -26,7 +32,7 @@ export function Button({
       type={type}
       disabled={disabled === true || busy}
       aria-busy={busy || undefined}
-      className={`relative inline-flex h-(--control-height) items-center justify-center gap-2 rounded-sm px-4 font-medium disabled:opacity-60 pointer-coarse:h-(--control-height-touch) ${VARIANTS[variant]} ${className}`}
+      className={`relative disabled:opacity-60 ${buttonClass(variant)} ${className}`}
       {...rest}
     >
       <span className={busy ? 'opacity-0' : undefined}>{children}</span>

@@ -54,9 +54,20 @@ function useSessionEvents(): void {
 export function Root() {
   useSessionEvents();
   const isLocked = useStore(locked);
+  const client = useQueryClient();
   const [portal, setPortal] = useState<HTMLElement | null>(null);
   const me = useQuery({ ...meQuery, enabled: false }).data;
   const labs = useQuery({ ...myLabsQuery, enabled: false }).data;
+  const shared = me?.session.sharedComputer === true;
+  useEffect(() => {
+    if (!isLocked || !shared) return;
+    // Someone else may sit down here next, so lab data leaves memory (SEC-C-42).
+    // What was being typed stays: it lives in the page, not in the cache.
+    const filters = { queryKey: ['lab'] };
+    void client.cancelQueries(filters).then(() => {
+      client.removeQueries(filters);
+    });
+  }, [client, isLocked, shared]);
   const path = useRouterState({ select: (s) => s.location.pathname });
   const labName = labs?.find((l) => path.startsWith(`/l/${l.slug}/`))?.name ?? null;
   return (

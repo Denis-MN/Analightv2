@@ -105,7 +105,7 @@ describe('idle clock', () => {
 });
 
 describe('return address', () => {
-  it.each(['/l/test-lab-a/dashboard', '/account/security/mfa', '/l/test-lab-a'])(
+  it.each(['/l/test-lab-a/dashboard', '/account/security/mfa', '/l/test-lab-a', '/invite'])(
     'allows %s',
     (path) => {
       expect(safeReturnTo(path)).toBe(path);
@@ -116,6 +116,9 @@ describe('return address', () => {
     '//example.test',
     '/\\example.test',
     '/login',
+    '/invite/x',
+    '/invite#t=x',
+    '/invited',
     '/l/x/../../login',
     '/l/x?next=//example.test',
     'javascript:alert(1)',

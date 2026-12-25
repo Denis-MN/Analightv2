@@ -3,6 +3,7 @@
 import { lock as lockRoute, logout, me, myLabs } from '@labflow/contracts';
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import { call, isApiError, setCsrfToken } from './api.js';
+import { emailLink } from './email-link.js';
 import { createStore } from './store.js';
 import { tellOtherTabs } from './tabs.js';
 
@@ -31,7 +32,10 @@ export type MyLab = Awaited<ReturnType<NonNullable<typeof myLabsQuery.queryFn>>>
 /** The lock screen covers everything while this is true. */
 export const locked = createStore(false);
 /** One line for the sign in page, for example after too many wrong tries. */
-export const signInNotice = createStore<string | null>(null);
+export const signInNotice = createStore<{
+  readonly tone: 'good' | 'bad';
+  readonly text: string;
+} | null>(null);
 
 /** Drops everything held for a lab or a person (REQ-ACC-05). */
 export function forgetData(client: QueryClient): void {
@@ -47,8 +51,10 @@ export function forgetData(client: QueryClient): void {
 /** Clears this tab after the session ended, here or in another tab. */
 export function endLocally(client: QueryClient, notice: string | null = null): void {
   setCsrfToken(null);
+  // An invite survives: signing out is part of accepting it as someone else.
+  if (emailLink.get()?.page !== '/invite') emailLink.set(null);
   forgetData(client);
-  signInNotice.set(notice);
+  signInNotice.set(notice === null ? null : { tone: 'bad', text: notice });
   locked.set(false);
 }
 
@@ -64,16 +70,39 @@ export async function signOut(client: QueryClient): Promise<void> {
   tellOtherTabs({ kind: 'signed_out' });
 }
 
-/**
- * Covers the screen first, then tells the API. If the API can't be reached the
- * screen stays covered, and the API still locks the session when it goes idle.
- */
-export async function lockNow(): Promise<void> {
-  locked.set(true);
-  tellOtherTabs({ kind: 'locked' });
+const LOCK_AGAIN_MS = 30_000;
+let lockTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Asks until the API says the session is locked, or the screen opens (SEC-C-41). */
+async function tellApiToLock(): Promise<void> {
+  clearTimeout(lockTimer);
+  lockTimer = undefined;
   try {
     await call(lockRoute, { quiet: true });
   } catch (error) {
     if (!isApiError(error)) throw error;
+    // Locked already, or no session left to lock.
+    if (isApiError(error, 'SESSION_LOCKED', 'UNAUTHENTICATED')) return;
+    if (locked.get()) lockTimer = setTimeout(() => void tellApiToLock(), LOCK_AGAIN_MS);
   }
+}
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => {
+    if (lockTimer !== undefined) void tellApiToLock();
+  });
+}
+locked.subscribe(() => {
+  if (locked.get()) return;
+  clearTimeout(lockTimer);
+  lockTimer = undefined;
+});
+
+/**
+ * Covers the screen first, then tells the API. If the API can't be reached the
+ * screen stays covered, and we keep trying.
+ */
+export async function lockNow(): Promise<void> {
+  locked.set(true);
+  tellOtherTabs({ kind: 'locked' });
+  await tellApiToLock();
 }

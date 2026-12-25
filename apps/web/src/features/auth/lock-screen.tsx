@@ -106,7 +106,7 @@ export function LockScreen({ labName }: { readonly labName: string | null }) {
           className="w-full"
           onClick={() => {
             signOut(client).then(toSignIn, () => {
-              setError('You could not be signed out. Check your connection and try again.');
+              setError("We couldn't sign you out. Check your connection and try again.");
             });
           }}
         >

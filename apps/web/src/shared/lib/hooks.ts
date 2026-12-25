@@ -30,5 +30,7 @@ export function useWait(): readonly [secondsLeft: number, wait: (seconds: number
   ];
 }
 
-export const waitLabel = (seconds: number): string =>
-  `Try again in ${String(seconds)} ${seconds === 1 ? 'second' : 'seconds'}`;
+export function waitLabel(seconds: number): string {
+  if (seconds > 90) return `Try again in ${String(Math.ceil(seconds / 60))} minutes`;
+  return `Try again in ${String(seconds)} ${seconds === 1 ? 'second' : 'seconds'}`;
+}

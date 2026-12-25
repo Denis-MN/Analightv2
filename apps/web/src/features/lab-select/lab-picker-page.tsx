@@ -29,7 +29,7 @@ function SignOutButton() {
         signOut(client).then(
           () => void navigate({ to: '/login', replace: true }),
           () => {
-            toast('You could not be signed out. Check your connection and try again.');
+            toast("We couldn't sign you out. Check your connection and try again.");
           },
         );
       }}
