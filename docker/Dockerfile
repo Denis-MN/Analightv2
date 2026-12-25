@@ -68,7 +68,11 @@ CMD ["apps/api/dist/main.js"]
 
 FROM nginxinc/nginx-unprivileged:stable-alpine-slim@sha256:5d8bb9437d74a600ec5dbf90c035451c724dc33eac8d3a71078f6f8612c345f6 AS web
 USER root
-RUN apk upgrade --no-cache
+# The base image locks an older nginx with known holes. This one comes from nginx's
+# own packages, signed with the key the base image already has. The CI scan says when
+# it is time for the next version.
+RUN apk add --no-cache -X https://nginx.org/packages/alpine/v3.24/main nginx=1.30.9-r1 \
+ && apk upgrade --no-cache && rm -f /etc/nginx/nginx.conf.apk-new
 RUN rm -rf /usr/share/nginx/html/* /etc/nginx/conf.d/*
 COPY --from=build-web /app/web.conf.template /etc/nginx/templates/labflow.conf.template
 COPY --from=build-web /app/apps/web/dist /usr/share/nginx/html

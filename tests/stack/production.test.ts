@@ -175,7 +175,7 @@ describe('docker/Dockerfile', () => {
   it('takes the security fixes of the base system in both images', () => {
     for (const image of ['app', 'web']) {
       const stage = dockerfile.split(new RegExp(`^FROM \\S+ AS ${image}$`, 'm'))[1] ?? '';
-      expect(stage.split(/^FROM /m)[0]).toContain('RUN apk upgrade --no-cache\n');
+      expect(stage.split(/^FROM /m)[0]).toMatch(/^(RUN| &&) apk upgrade --no-cache/m);
     }
   });
 
