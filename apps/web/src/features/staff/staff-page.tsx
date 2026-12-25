@@ -153,7 +153,7 @@ function Table({
 }) {
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[640px] border-collapse text-left">
+      <table className="w-full min-w-[560px] border-collapse text-left">
         <thead>
           <tr className="border-b border-line">
             {head.map((name) => (

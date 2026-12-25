@@ -121,7 +121,7 @@ export function AccountMenu({
     <DropdownMenu.Root modal={false}>
       <DropdownMenu.Trigger
         aria-label={`Your account, ${fullName}`}
-        className="flex w-full items-center gap-3 rounded-md p-2 text-left hover:bg-sunken"
+        className="flex w-full shrink-0 items-center gap-3 rounded-md p-2 text-left hover:bg-sunken max-md:w-auto"
       >
         <InitialsTile name={fullName} round />
         <span className="min-w-0 flex-1 max-lg:hidden">

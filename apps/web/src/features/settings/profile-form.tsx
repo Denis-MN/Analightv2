@@ -32,7 +32,8 @@ export function ProfileForm({ settings, readOnly, onSaved }: FormProps) {
   const submit = async (event: SyntheticEvent): Promise<void> => {
     event.preventDefault();
     if (busy || readOnly) return;
-    const missing = NAMES.filter((n) => n !== OPTIONAL && !values[n].trim());
+    // Emptied by mistake. A field that never had a value can wait.
+    const missing = changed.filter((n) => n !== OPTIONAL && !values[n].trim());
     setWrong(new Set(missing));
     if (missing.length > 0) return;
     const fields = await save(

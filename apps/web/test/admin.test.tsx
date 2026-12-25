@@ -563,6 +563,17 @@ describe('lab settings (W-20, W-25)', () => {
     });
   });
 
+  it('saves one field of a lab that has not filled in the rest yet', async () => {
+    inLabAs(['lab_admin']);
+    const empty = { licenceNumber: null, phone: null, email: null, address: null, city: null };
+    await openSettings('', { ...settings, ...empty });
+    await user.type(screen.getByLabelText('City'), 'New City');
+    api.on(route, { body: { ...settings, ...empty, city: 'New City', version: 4 } });
+    await click('Save');
+    expect(await screen.findByText('Settings saved')).toBeTruthy();
+    expect(api.calls(route)[0]?.body).toEqual({ version: 3, city: 'New City' });
+  });
+
   it('asks before unsaved changes are lost', async () => {
     inLabAs(['lab_admin']);
     const router = await openSettings();
