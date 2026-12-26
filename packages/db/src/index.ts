@@ -69,6 +69,7 @@ export * as labSettings from './settings/store.js';
 export { nextNumber, type NumberKind } from './settings/numbers.js';
 export type { PageState, PaymentValues, SecurityValues } from './settings/store.js';
 export { recordRead, type ReadEvent } from './audit/store.js';
+export * as bookings from './bookings/store.js';
 export * as catalog from './catalog/store.js';
 export * as patients from './patients/store.js';
 export * as files from './files/store.js';

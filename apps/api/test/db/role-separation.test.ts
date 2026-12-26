@@ -51,6 +51,7 @@ const NOT_RESULT_DATA = ['reference_ranges'];
 interface Sample {
   readonly params?: Readonly<Record<string, string>>;
   readonly body?: object;
+  readonly query?: string;
   /** What these roles get. Default: 2xx. */
   readonly status?: number;
 }
@@ -85,6 +86,23 @@ const SAMPLES: Readonly<Record<string, () => readonly Sample[]>> = {
   getCatalogItem: () => [{ params: { itemId } }],
   // The extra permission is for prices. A stale version changes none.
   setCatalogPrice: () => [{ params: { itemId }, body: { version: 99, price: '1' }, status: 409 }],
+  // Every booking stays scheduled, because the next role is asked the same things.
+  listBookings: () => [{ query: '?from=2030-01-01&to=2030-01-07' }],
+  listPatientBookings: () => [{ params: { patientId } }],
+  createBooking: () => [
+    { body: { patientId, date: '2030-01-02', time: '09:30', tests: [itemId], notes: null } },
+  ],
+  updateBooking: () => [
+    {
+      params: { bookingId },
+      body: { version: 99, date: '2030-01-02', time: '09:30', tests: [], notes: null },
+      status: 409,
+    },
+  ],
+  arriveBooking: () => [{ params: { bookingId: randomUUID() }, body: {}, status: 404 }],
+  cancelBooking: () => [
+    { params: { bookingId: randomUUID() }, body: { reason: 'Synthetic reason' }, status: 404 },
+  ],
   downloadFile: () => [
     // The report holds results, so to these roles it doesn't exist.
     { params: { fileId: reportFile }, status: 404 },
@@ -111,6 +129,7 @@ const storage = new MemoryStorage();
 const lab = randomUUID();
 let patientId = '';
 let itemId = '';
+let bookingId = '';
 let reportFile = '';
 let invoiceFile = '';
 
@@ -210,6 +229,16 @@ beforeAll(async () => {
   );
   itemId = String(i?.['id']);
   await asOwner(
+    sql`INSERT INTO app.catalog_prices (tenant_id, catalog_item_id, number, amount, set_by)
+        VALUES (${lab}, ${itemId}, 1, 100, ${lab})`,
+  );
+  const [b] = await asOwner(
+    sql`INSERT INTO app.bookings (tenant_id, patient_id, scheduled_at, notes, booked_by)
+        VALUES (${lab}, ${patientId}, '2030-01-02T06:00:00Z', 'Synthetic note', ${lab})
+        RETURNING id`,
+  );
+  bookingId = String(b?.['id']);
+  await asOwner(
     sql`INSERT INTO app.reference_ranges
           (tenant_id, catalog_item_id, from_months, low, high, decimals, sort_order)
         VALUES (${lab}, ${itemId}, 0, 1, 2, 0, 1)`,
@@ -284,13 +313,13 @@ describe('roles that never see results', () => {
     for (const route of reachable) {
       const samples = SAMPLES[route.id];
       if (!samples) throw new Error(`${route.id}: say in SAMPLES how these roles call it`);
-      for (const { params = {}, body, status } of samples()) {
+      for (const { params = {}, body, query = '', status } of samples()) {
         const path = route.path.replace(/:([A-Za-z]+)/g, (_, p: string) =>
           p === 'labId' ? lab : (params[p] ?? ''),
         );
         const r = await send(app, {
           method: route.method,
-          url: `/api/v1${path}`,
+          url: `/api/v1${path}${query}`,
           user,
           ...(body ? { payload: body } : {}),
           headers: {
