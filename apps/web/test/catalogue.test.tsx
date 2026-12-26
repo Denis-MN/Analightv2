@@ -2,8 +2,10 @@
 // The catalogue (W-17) and its categories (W-18) against a fake API. REQ-CAT-01
 // to 05, REQ-ACC-24, D-36, D-64, D-105. Made-up tests only (D-73).
 import {
+  checkCatalogImport,
   getCatalog,
   getCatalogItem,
+  importCatalog,
   labContext,
   permissionsOf,
   USUAL_NAMES,
@@ -37,6 +39,7 @@ import {
   type Row,
 } from '../src/shared/data/catalogue.js';
 import { check, emptyTest, formOf, newRange } from '../src/features/catalogue/form.js';
+import { fileProblem, plainName } from '../src/features/catalogue/import-sheet.js';
 import { moveTo } from '../src/features/catalogue/order.js';
 import { setCsrfToken } from '../src/shared/lib/api.js';
 import { locked } from '../src/shared/lib/session.js';
@@ -472,6 +475,145 @@ describe('the editor (W-17)', () => {
     await click('Cancel');
     await click('Leave');
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('importing a CSV file (REQ-CAT-06)', () => {
+  const CHECK = `POST ${URL_}/import/check`;
+  const IMPORT = `POST ${URL_}/import`;
+  const FILE = new File(['synthetic'], 'synthetic.csv', { type: 'text/csv' });
+  const line = (n: number, status: 'new' | 'update' | 'error' = 'new', message = '') => ({
+    row: n + 1,
+    code: `NEW-${String(n)}`,
+    name: `Synthetic new ${String(n)}`,
+    category: 'Synthetic A',
+    price: '100',
+    status,
+    problems: message ? [{ column: 'price' as const, message }] : [],
+  });
+  const answers = (rows: ReturnType<typeof line>[]) => {
+    const n = (status: string) => rows.filter((r) => r.status === status).length;
+    api.answer(
+      checkCatalogImport,
+      { added: n('new'), updated: n('update'), wrong: n('error'), rows },
+      `${URL_}/import/check`,
+    );
+  };
+  const start = async () => {
+    inLabAs('lab_admin');
+    has();
+    open();
+    await click('Import CSV');
+    return within(await screen.findByRole('dialog', { name: 'Import CSV' }));
+  };
+  const rowsShown = () =>
+    within(screen.getByRole('table', { name: 'Rows of the file' }))
+      .getAllByRole('row')
+      .slice(1)
+      .map((r) => within(r).getAllByRole('cell')[1]?.textContent);
+
+  it('checks, asks for a fresh code, imports, and shows what came in', async () => {
+    const me = meAs();
+    api.on('GET /me', { body: { ...me, user: { ...me.user, mfaEnabled: true } } });
+    const sheet = await start();
+    expect(sheet.getByRole('link', { name: 'Download the template' }).getAttribute('href')).toMatch(
+      /^data:text\/csv/,
+    );
+    await click('Check file');
+    expect(sheet.getByRole('alert').textContent).toBe('Choose a CSV file first.');
+    await user.upload(sheet.getByLabelText('CSV file'), FILE);
+    expect(await sheet.findByText('synthetic.csv')).toBeTruthy();
+    await user.click(sheet.getByLabelText('Update tests whose code already exists'));
+    answers([line(1), line(2, 'update')]);
+    // The API wants a fresh code first.
+    api.on(IMPORT, problem('MFA_REQUIRED'));
+    await click('Check file');
+    await click('Import 2 tests');
+    const file = btoa('synthetic');
+    expect(api.calls(CHECK)[0]?.body).toEqual({ file, update: true });
+    const code = within(await screen.findByRole('dialog', { name: "Confirm it's you" }));
+    api.on('POST /auth/step-up', () => {
+      api.answer(importCatalog, { added: 1, updated: 1, ids: [id(1), id(3)] }, `${URL_}/import`);
+      return { body: { codesLeft: 8 } };
+    });
+    await user.type(code.getByLabelText('Code'), '123456');
+    await user.click(code.getByRole('button', { name: 'Confirm' }));
+    expect(await screen.findByText('1 test added, 1 updated.')).toBeTruthy();
+    expect(api.calls(IMPORT).at(-1)?.body).toEqual({
+      file,
+      fileName: 'synthetic.csv',
+      update: true,
+      added: 1,
+      updated: 1,
+    });
+
+    await click('See them');
+    expect(await screen.findByText('Only the tests you just imported.')).toBeTruthy();
+    // The inactive one too.
+    expect(screen.getByText('Showing 2 of 2 tests')).toBeTruthy();
+    await click('Show all tests');
+    expect(await screen.findByText('Showing 3 of 3 tests')).toBeTruthy();
+  });
+
+  it('imports nothing while a row is wrong, and puts those first', async () => {
+    const sheet = await start();
+    await user.upload(sheet.getByLabelText('CSV file'), FILE);
+    await sheet.findByText('synthetic.csv');
+    answers([line(1), line(2, 'error', 'Price must be a number, like 1200'), line(3, 'update')]);
+    await click('Check file');
+    expect((await sheet.findByRole('alert')).textContent).toBe(
+      'Fix the row with errors in your file, then choose it again. Nothing was saved.',
+    );
+    expect(sheet.getByText('Price must be a number, like 1200')).toBeTruthy();
+    expect(rowsShown()).toEqual(['NEW-2', 'NEW-1', 'NEW-3']);
+    expect(sheet.queryByRole('button', { name: /^Import/ })).toBeNull();
+    await user.click(sheet.getByLabelText('Only rows with errors'));
+    expect(rowsShown()).toEqual(['NEW-2']);
+    await click('Choose another file');
+    expect(await sheet.findByText('Drop a CSV file, or choose one.')).toBeTruthy();
+  });
+
+  it('says what is wrong with the file, and checks again when the catalogue changed', async () => {
+    const sheet = await start();
+    await user.upload(sheet.getByLabelText('CSV file'), FILE);
+    await sheet.findByText('synthetic.csv');
+    const message = 'The file is not saved as UTF-8.';
+    const errors = [{ pointer: '/body/file', code: 'not_utf8', message }];
+    api.on(CHECK, problem('VALIDATION_FAILED', { errors }));
+    await click('Check file');
+    expect((await sheet.findByRole('alert')).textContent).toBe(message);
+    answers([line(1)]);
+    api.on(IMPORT, problem('CATALOG_IMPORT_CHANGED'));
+    await click('Check file');
+    await click('Import 1 test');
+    expect((await sheet.findByRole('alert')).textContent).toMatch(/Check it again/);
+    // The file is still there.
+    expect(sheet.getByText('synthetic.csv')).toBeTruthy();
+    expect(sheet.getByRole('button', { name: 'Check file' })).toBeTruthy();
+  });
+
+  it('looks at the file before it is sent', () => {
+    expect(fileProblem({ name: 'a.xlsx', size: 5 })).toMatch(/\.csv/);
+    expect(fileProblem({ name: 'a.csv', size: 0 })).toMatch(/empty/);
+    expect(fileProblem({ name: 'A.CSV', size: 1024 * 1024 + 1 })).toMatch(/1 MB/);
+    expect(fileProblem({ name: 'A.CSV', size: 1024 * 1024 })).toBeNull();
+    expect(plainName('a\u202eb\n.csv')).toBe('ab.csv');
+    expect(plainName('\u200b')).toBe('file.csv');
+    expect(plainName(`${'x'.repeat(200)}.csv`)).toHaveLength(120);
+  });
+
+  it.each([
+    ['a Receptionist', 'receptionist', 'active', 1440],
+    ['a Lab Manager', 'lab_manager', 'active', 1440],
+    ['a suspended lab', 'lab_admin', 'suspended', 1440],
+    ['a phone (D-36)', 'lab_admin', 'active', 375],
+  ] as const)('is not there for %s', async (_, role, status, width) => {
+    screenOf(width);
+    inLabAs(role, [], status);
+    has();
+    open();
+    expect(await screen.findByText('Synthetic test 1')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Import CSV' })).toBeNull();
   });
 });
 

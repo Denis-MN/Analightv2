@@ -3,6 +3,7 @@
 //
 // One story in order, so each step can use what the last one made. It never
 // ticks "I'm not a robot": that box is for people, and has its own tests.
+import { readFile } from 'node:fs/promises';
 import {
   expect,
   test,
@@ -383,6 +384,44 @@ test('the admin sets up the catalogue: categories, a test and a package', async 
   await panel.getByRole('button', { name: 'Close' }).click();
   await adminPage.setViewportSize({ width: 1280, height: 720 });
   await adminPage.getByRole('link', { name: 'Lab settings' }).click();
+});
+
+test('the admin imports tests from a CSV file, all or none', async () => {
+  await adminPage.getByRole('link', { name: 'Catalogue' }).click();
+  await adminPage.getByRole('button', { name: 'Import CSV' }).click();
+  const sheet = adminPage.getByRole('dialog', { name: 'Import CSV' });
+  const [download] = await Promise.all([
+    adminPage.waitForEvent('download'),
+    sheet.getByRole('link', { name: 'Download the template' }).click(),
+  ]);
+  expect(download.suggestedFilename()).toBe('tests-template.csv');
+  const head = (await readFile(await download.path(), 'utf8')).split('\r\n')[0] ?? '';
+  expect(head).toMatch(/^code,name,category,/);
+
+  const choose = (...lines: string[]) =>
+    sheet.getByLabel('CSV file').setInputFiles({
+      name: 'synthetic.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from([head, ...lines].join('\r\n')),
+    });
+  const good = 'CSV-1,Synthetic import,Synthetic A,Synthetic sub,250,text,,Urine,24,"One, two"';
+  await choose(good, 'CSV-2,=1+1,Synthetic A,,lots,text,,,,');
+  await sheet.getByRole('button', { name: 'Check file' }).click();
+  await expect(sheet.getByText(/^Fix the row with errors/)).toBeVisible();
+  await expect(sheet.getByText("Cells can't start with =, +, - or @")).toBeVisible();
+  // Not on phones (D-36). On a tablet it is a dialog, and the page doesn't scroll sideways.
+  await adminPage.setViewportSize({ width: 800, height: 760 });
+  expect(await adminPage.evaluate<number>('document.documentElement.scrollWidth')).toBe(800);
+  await adminPage.setViewportSize({ width: 1280, height: 720 });
+  await sheet.getByRole('button', { name: 'Choose another file' }).click();
+  await choose(good);
+  await sheet.getByRole('button', { name: 'Check file' }).click();
+  await sheet.getByRole('button', { name: 'Import 1 test' }).click();
+  await expect(sheet.getByText('1 test added, 0 updated.')).toBeVisible();
+  await sheet.getByRole('button', { name: 'See them' }).click();
+  await expect(adminPage.getByText('Showing 1 of 1 test')).toBeVisible();
+  await expect(adminPage.getByText('KES 250')).toBeVisible();
+  await adminPage.getByRole('button', { name: 'Show all tests' }).click();
 });
 
 test('the admin can ask for the pages another lab is refused below', async () => {

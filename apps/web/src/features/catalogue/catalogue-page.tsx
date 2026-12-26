@@ -20,6 +20,7 @@ import {
   type Row,
 } from '../../shared/data/catalogue.js';
 import { Editor } from './editor.js';
+import { ImportSheet } from './import-sheet.js';
 
 const ROWS = 100;
 const NEW = 'new';
@@ -37,6 +38,9 @@ export function CataloguePage({ active }: { readonly active: ActiveLab }) {
   const [next, setNext] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
   const [categoryId, setCategoryId] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
+  /** After an import: only the tests it added or changed. */
+  const [only, setOnly] = useState<ReadonlySet<string> | null>(null);
 
   const changes = wide && lab.status !== 'suspended';
   const canEdit = changes && permissions.includes('catalog.edit');
@@ -62,7 +66,19 @@ export function CataloguePage({ active }: { readonly active: ActiveLab }) {
           <h1 className="text-h1">Catalogue</h1>
           <p className="text-muted">Your tests, packages and prices.</p>
         </div>
-        {canEdit && catalogue && catalogue.categories.length > 0 && add}
+        {canEdit && catalogue && catalogue.categories.length > 0 && (
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setImporting(true);
+              }}
+            >
+              Import CSV
+            </Button>
+            {add}
+          </div>
+        )}
       </div>
       {error && !catalogue && (
         <>
@@ -98,9 +114,15 @@ export function CataloguePage({ active }: { readonly active: ActiveLab }) {
       {catalogue && catalogue.categories.length > 0 && (
         <div className="flex items-start gap-5">
           <Tests
+            // New for each import, so an old search can't hide what came in.
+            key={only ? [...only].join() : 'all'}
             lab={lab}
             wide={wide}
             catalogue={catalogue}
+            only={only}
+            onAll={() => {
+              setOnly(null);
+            }}
             canEdit={canEdit}
             open={open}
             categoryId={categoryId}
@@ -125,6 +147,19 @@ export function CataloguePage({ active }: { readonly active: ActiveLab }) {
           )}
         </div>
       )}
+      {importing && canEdit && (
+        <ImportSheet
+          lab={lab}
+          onSee={(ids) => {
+            setOnly(new Set(ids));
+            setCategoryId(null);
+            setImporting(false);
+          }}
+          onClose={() => {
+            setImporting(false);
+          }}
+        />
+      )}
       {next !== null && (
         <LeaveDialog
           onLeave={() => {
@@ -144,6 +179,8 @@ function Tests({
   lab,
   wide,
   catalogue,
+  only,
+  onAll,
   canEdit,
   open,
   categoryId,
@@ -153,6 +190,8 @@ function Tests({
   readonly lab: ActiveLab['lab'];
   readonly wide: boolean;
   readonly catalogue: Catalogue;
+  readonly only: ReadonlySet<string> | null;
+  readonly onAll: () => void;
   readonly canEdit: boolean;
   readonly open: string | null;
   readonly categoryId: string | null;
@@ -160,10 +199,11 @@ function Tests({
   readonly onOpen: (id: string) => void;
 }) {
   const [typed, setTyped] = useState('');
-  const [inactive, setInactive] = useState(false);
+  const [inactive, setInactive] = useState(only !== null);
   const [shown, setShown] = useState(ROWS);
   const words = useDeferredValue(typed);
-  const matching = find(catalogue.items, words, null, inactive);
+  const items = only ? catalogue.items.filter((i) => only.has(i.id)) : catalogue.items;
+  const matching = find(items, words, null, inactive);
   const found = find(matching, '', categoryId, true);
   const chips = [
     { id: null, name: 'All tests', count: matching.length },
@@ -244,6 +284,14 @@ function Tests({
         aria-label="Tests"
         className="flex flex-col gap-4 rounded-lg border border-line bg-surface p-6 shadow-sm"
       >
+        {only && (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="font-medium">Only the tests you just imported.</p>
+            <Button variant="secondary" onClick={onAll}>
+              Show all tests
+            </Button>
+          </div>
+        )}
         {rows.length > 0 && <List rows={rows} under={under} open={open} onOpen={onOpen} />}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p role="status" className="break-words text-muted">

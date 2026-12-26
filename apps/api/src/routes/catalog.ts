@@ -1,13 +1,16 @@
 // The lab's catalogue (P1-04a). REQ-CAT-01 to 05, REQ-ACC-24.
+import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import {
   CATALOG_LIMITS,
+  checkCatalogImport,
   createCatalogItem,
   createCategory,
   createSubcategory,
   deactivateCatalogItem,
   getCatalog,
   getCatalogItem,
+  importCatalog,
   orderCategories,
   rangeProblems,
   reactivateCatalogItem,
@@ -22,6 +25,7 @@ import {
   type ResponseOf,
 } from '@labflow/contracts';
 import { catalog, type TenantDb } from '@labflow/db';
+import { ImportFileError, planImport, readImport, type ImportPlan } from '../catalog-import.js';
 import { AppError } from '../http/errors.js';
 import type { addRoute, RouteDeps } from '../http/routes.js';
 
@@ -186,6 +190,56 @@ export function registerCatalogRoutes(
     );
     if (now.tests.some((t) => !active.has(t.id))) throw new AppError('PACKAGE_TEST_INACTIVE');
     return now;
+  });
+
+  // Import from a file (REQ-CAT-06) -------------------------------------------------------------
+  const plan = async (
+    db: TenantDb,
+    body: { readonly file: string; readonly update: boolean },
+  ): Promise<ImportPlan> => {
+    const refuse = (code: string, message: string) =>
+      new AppError('VALIDATION_FAILED', [{ pointer: '/body/file', code, message }]);
+    let rows: ReturnType<typeof readImport>;
+    try {
+      rows = readImport(Buffer.from(body.file, 'base64'));
+    } catch (error) {
+      if (error instanceof ImportFileError) throw refuse(error.code, error.message);
+      throw error;
+    }
+    const items = await catalog.importTargets(db);
+    const made = planImport(rows, body.update, {
+      items,
+      categories: await catalog.getCategories(db),
+      specimens: specimenList(items.map((i) => i.specimen)),
+    });
+    if (items.length + made.adds.length > CATALOG_LIMITS.items) {
+      throw refuse(
+        'full',
+        `Your catalogue holds ${String(items.length)} tests and packages, and can hold ${CATALOG_LIMITS.items.toLocaleString('en-GB')}. This file has too many new ones.`,
+      );
+    }
+    return made;
+  };
+  add(app, deps, checkCatalogImport, async ({ db, body }) => (await plan(db, body)).answer);
+  add(app, deps, importCatalog, async ({ db, body }) => {
+    const { answer, adds, updates } = await plan(db, body);
+    const { added, updated, wrong } = answer;
+    // Only what the person was shown is saved, and never a part of it.
+    if (wrong > 0 || added !== body.added || updated !== body.updated) {
+      throw new AppError('CATALOG_IMPORT_CHANGED');
+    }
+    const fresh = adds.map((item) => ({ ...item, id: randomUUID() }));
+    let saved: boolean;
+    try {
+      saved = await catalog.importItems(db, fresh, updates);
+    } catch (error) {
+      // Someone added a test with one of these codes at the same moment.
+      if (catalog.catalogRefusal(error) === null) throw error;
+      saved = false;
+    }
+    if (!saved) throw new AppError('CATALOG_IMPORT_CHANGED');
+    await catalog.recordImport(db, { fileName: body.fileName, added, updated });
+    return { added, updated, ids: [...fresh, ...updates].map((i) => i.id) };
   });
 
   // Categories (W-18) ----------------------------------------------------------------------------

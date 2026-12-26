@@ -4,8 +4,8 @@ import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 import { sql, type SQL } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { type RoleKey } from '@labflow/contracts';
-import { createDatabase, type Database } from '@labflow/db';
+import { IMPORT_COLUMNS, type RoleKey } from '@labflow/contracts';
+import { catalog, createDatabase, type Database } from '@labflow/db';
 import { buildApp } from '../../src/app.js';
 import { specimenList } from '../../src/routes/catalog.js';
 import {
@@ -338,6 +338,176 @@ describe('categories (REQ-CAT-03)', () => {
       ],
     ]) {
       expect(code(await order(bad))).toBe('VERSION_CONFLICT');
+    }
+  });
+});
+
+describe('importing a CSV file (REQ-CAT-06, D-110)', () => {
+  const csv = (...lines: string[]): string =>
+    Buffer.from([IMPORT_COLUMNS.join(','), ...lines].join('\r\n')).toString('base64');
+  const line = (code: string, price = '100', name = 'Synthetic test') =>
+    `${code},${name},Synthetic A,,${price},number,units/L,Serum,24,`;
+  async function importing() {
+    const lab = await setUp();
+    const check = (file: string, update = false, as = lab.admin) =>
+      call(as, 'POST', `${lab.url}/import/check`, { file, update });
+    const save = (file: string, body: object = {}, as = lab.admin) =>
+      call(as, 'POST', `${lab.url}/import`, {
+        file,
+        update: false,
+        fileName: 'synthetic.csv',
+        added: 1,
+        updated: 0,
+        ...body,
+      });
+    const codes = async () =>
+      (await call(lab.admin, 'GET', lab.url))
+        .json<{ items: { code: string; price: string | null }[] }>()
+        .items.map((i) => `${i.code} ${i.price ?? '-'}`);
+    return { ...lab, check, save, codes };
+  }
+
+  it('checks without saving, then saves every row with one entry for the import', async () => {
+    const { lab, admin, add, one, check, save, codes } = await importing();
+    const old = await add({ explanation: 'Synthetic words' });
+    const file = csv(line('tst-1', '250'), line('TST-2'), line('TST-3', ''));
+    const seen = await check(file, true);
+    expect(seen.statusCode, seen.body).toBe(200);
+    expect(seen.json()).toMatchObject({ added: 2, updated: 1, wrong: 0 });
+    expect(await codes()).toEqual(['TST-1 1500.00']);
+
+    const r = await save(file, { update: true, added: 2, updated: 1 });
+    expect(r.statusCode, r.body).toBe(200);
+    expect(r.json()).toMatchObject({ added: 2, updated: 1 });
+    expect(r.json<{ ids: string[] }>().ids).toContain(old.id);
+    expect(await codes()).toEqual(['tst-1 250.00', 'TST-2 100.00', 'TST-3 -']);
+    // What the file can't hold stays, and the price has its history.
+    expect(await one(old.id)).toMatchObject({
+      version: 2,
+      ranges: [RANGE],
+      explanation: 'Synthetic words',
+      priceSet: { by: 'Test User 1' },
+    });
+    expect(
+      await asOwner(
+        lab,
+        sql`SELECT number, amount::text FROM app.catalog_prices
+             WHERE catalog_item_id = ${old.id} ORDER BY 1`,
+      ),
+    ).toEqual([
+      { number: 1, amount: '1500.00' },
+      { number: 2, amount: '250.00' },
+    ]);
+    const entries = await asOwner(
+      lab,
+      sql`SELECT action, actor_user_id AS who, changes::text AS said FROM audit.audit_events
+           WHERE entity_type = 'catalog_imports'`,
+    );
+    expect(entries).toEqual([
+      { action: 'insert', who: admin, said: expect.stringContaining('synthetic.csv') as string },
+    ]);
+  });
+
+  it('saves nothing when one row is wrong, and names it', async () => {
+    const { check, save, codes } = await importing();
+    const file = csv(line('TST-1'), line('TST-2', 'lots'), line('TST-3', '5', '=1+1'));
+    const seen = (await check(file)).json<{
+      wrong: number;
+      rows: { row: number; status: string }[];
+    }>();
+    expect(seen.wrong).toBe(2);
+    expect(seen.rows.map((r) => [r.row, r.status])).toEqual([
+      [2, 'new'],
+      [3, 'error'],
+      [4, 'error'],
+    ]);
+    expect(code(await save(file))).toBe('CATALOG_IMPORT_CHANGED');
+    expect(await codes()).toEqual([]);
+  });
+
+  it('refuses a file it cannot read, and says why', async () => {
+    const { check } = await importing();
+    const r = await check(Buffer.from([0xff, 0xfe, 0x41]).toString('base64'));
+    expect(r.statusCode).toBe(400);
+    expect(pointers(r)).toEqual(['/body/file not_utf8']);
+    expect((await check('not base64!')).statusCode).toBe(400);
+    const big = Buffer.alloc(1024 * 1024 + 1, 97).toString('base64');
+    expect((await check(big)).statusCode).toBe(400);
+    expect((await check(Buffer.alloc(2_000_000, 97).toString('base64'))).statusCode).toBe(413);
+  });
+
+  it('saves nothing when the catalogue changed since the check', async () => {
+    const { admin, lab, url, add, save, codes } = await importing();
+    const file = csv(line('TST-1'), line('TST-2'));
+    // Someone added one of them by hand meanwhile.
+    await add();
+    for (const update of [false, true]) {
+      expect(code(await save(file, { update, added: 2 }))).toBe('CATALOG_IMPORT_CHANGED');
+    }
+    expect(await codes()).toEqual(['TST-1 1500.00']);
+    // Two at once with the same codes: one of them, whole.
+    const twice = csv(line('TST-7'), line('TST-8'));
+    const both = await Promise.all([save(twice, { added: 2 }), save(twice, { added: 2 })]);
+    expect(both.map((r) => r.statusCode).sort()).toEqual([200, 409]);
+    expect(await codes()).toHaveLength(3);
+    // A change saved between reading a test and writing it isn't lost.
+    const [item] = (await call(admin, 'GET', url)).json<{ items: Item[] }>().items;
+    const lost = await db.withTenant(
+      { tenantId: lab, userId: admin, requestId: 'test-stale' },
+      async (tx) => {
+        const target = (await catalog.importTargets(tx)).find((t) => t.id === item?.id);
+        return target && catalog.importItems(tx, [], [{ ...target, version: 99 }]);
+      },
+    );
+    expect(lost).toBe(false);
+  });
+
+  it('takes a full file in one go, and no more than the catalogue holds', async () => {
+    const { check, save, codes } = await importing();
+    const many = (from: number, n: number) =>
+      csv(...Array.from({ length: n }, (_, i) => line(`T-${String(from + i)}`)));
+    const began = Date.now();
+    expect((await save(many(0, 1999), { added: 1999 })).statusCode).toBe(200);
+    expect(Date.now() - began).toBeLessThan(10_000);
+    expect(await codes()).toHaveLength(1999);
+    expect(pointers(await check(many(5000, 2)))).toEqual(['/body/file full']);
+    expect((await check(many(5000, 1))).statusCode).toBe(200);
+  });
+
+  it('is for a Lab Admin with a fresh code, in a lab that can be changed', async () => {
+    const { lab, admin, url, check, save } = await importing();
+    const file = csv(line('TST-1'));
+    for (const role of ['lab_manager', 'receptionist', 'finance_officer', 'auditor'] as const) {
+      const who = await join(lab, role);
+      expect(code(await check(file, false, who)), role).toBe('FORBIDDEN');
+      expect(code(await save(file, {}, who)), role).toBe('FORBIDDEN');
+    }
+    const body = { file, update: false, fileName: 'x.csv', added: 1, updated: 0 };
+    const old = await send(app, {
+      method: 'POST',
+      url: `/api/v1${url}/import`,
+      user: admin,
+      payload: body,
+      headers: { [MFA_AGE_HEADER]: '3600' },
+    });
+    expect(code(old)).toBe('MFA_REQUIRED');
+    await asOwner(lab, sql`UPDATE app.tenants SET status = 'suspended' WHERE id = ${lab}`);
+    expect(code(await check(file))).toBe('LAB_READ_ONLY');
+    expect(code(await save(file))).toBe('LAB_READ_ONLY');
+  });
+
+  it('keeps the record of an import as it was', async () => {
+    const { lab, admin, save } = await importing();
+    expect((await save(csv(line('TST-1')))).statusCode).toBe(200);
+    for (const change of [
+      sql`UPDATE app.catalog_imports SET added = 5`,
+      sql`DELETE FROM app.catalog_imports`,
+    ]) {
+      await expect(
+        db.withTenant({ tenantId: lab, userId: admin, requestId: 'test-rules' }, (tx) =>
+          tx.execute(change),
+        ),
+      ).rejects.toThrow();
     }
   });
 });

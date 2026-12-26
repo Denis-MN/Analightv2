@@ -316,6 +316,91 @@ export async function addItem(tx: TenantDb, d: ItemDetails): Promise<string> {
   return id;
 }
 
+// Import from a file (P1-04d, migration 0026) --------------------------------------------------
+
+/** A test or package as an import needs to know it. */
+export interface ImportTarget extends Shared {
+  readonly id: string;
+  readonly explanation: string | null;
+  readonly hasRanges: boolean;
+  readonly version: number;
+}
+export async function importTargets(tx: TenantDb): Promise<ImportTarget[]> {
+  const found = await rows(
+    tx,
+    sql`SELECT i.*, pr.price,
+               EXISTS (SELECT 1 FROM app.reference_ranges r
+                        WHERE r.tenant_id = i.tenant_id AND r.catalog_item_id = i.id
+                          AND r.ended_at IS NULL) AS has_ranges
+          FROM app.catalog_items i ${PRICE_NOW} ORDER BY upper(i.code)`,
+  );
+  return found.map((r) => ({
+    id: r['id'] as string,
+    ...shared(r),
+    explanation: r['explanation'] as string | null,
+    hasRanges: r['has_ranges'] === true,
+    version: r['version'] as number,
+  }));
+}
+
+export type ImportDetails = Shared & Pick<ItemDetails, 'explanation'>;
+
+/**
+ * Adds and changes tests in a few statements, however many there are. false: one
+ * of them changed since it was read, so the caller must undo everything.
+ */
+export async function importItems(
+  tx: TenantDb,
+  adds: readonly (ImportDetails & { readonly id: string })[],
+  updates: readonly (ImportDetails & { readonly id: string; readonly version: number })[],
+): Promise<boolean> {
+  const list = (items: readonly object[]): SQL =>
+    sql`jsonb_to_recordset(${JSON.stringify(items)}::jsonb) AS r (id uuid, code text, name text,
+          kind text, "categoryId" uuid, "subcategoryId" uuid, unit text, specimen text,
+          explanation text, "turnaroundHours" integer, price numeric, version integer)`;
+  await tx.execute(
+    sql`INSERT INTO app.catalog_items (id, tenant_id, code, name, kind, category_id,
+          subcategory_id, unit, specimen, explanation, turnaround_hours, created_by)
+        SELECT r.id, app.current_tenant_id(), r.code, r.name, r.kind, r."categoryId",
+               r."subcategoryId", r.unit, r.specimen, r.explanation, r."turnaroundHours",
+               app.current_user_id()
+          FROM ${list(adds)}`,
+  );
+  const changed = await tx.execute(
+    sql`UPDATE app.catalog_items i
+           SET code = r.code, name = r.name, kind = r.kind, category_id = r."categoryId",
+               subcategory_id = r."subcategoryId", unit = r.unit, specimen = r.specimen,
+               explanation = r.explanation, turnaround_hours = r."turnaroundHours",
+               version = i.version + 1, updated_at = now()
+          FROM ${list(updates)}
+         WHERE i.id = r.id AND i.version = r.version`,
+  );
+  if (changed.rowCount !== updates.length) return false;
+  // As setPrice(): only where it is another price than now.
+  await tx.execute(
+    sql`INSERT INTO app.catalog_prices (tenant_id, catalog_item_id, number, amount, set_by)
+        SELECT app.current_tenant_id(), r.id, coalesce(now.number, 0) + 1, r.price,
+               app.current_user_id()
+          FROM ${list([...adds, ...updates])}
+          LEFT JOIN LATERAL (SELECT p.number, p.amount FROM app.catalog_prices p
+                              WHERE p.catalog_item_id = r.id
+                              ORDER BY p.number DESC LIMIT 1) now ON true
+         WHERE now.amount IS DISTINCT FROM r.price`,
+  );
+  return true;
+}
+
+/** That it happened. Also its one entry in the audit log. */
+export const recordImport = (
+  tx: TenantDb,
+  o: { readonly fileName: string; readonly added: number; readonly updated: number },
+) =>
+  tx.execute(
+    sql`INSERT INTO app.catalog_imports (tenant_id, file_name, added, updated, imported_by)
+        VALUES (app.current_tenant_id(), ${o.fileName}, ${o.added}, ${o.updated},
+                app.current_user_id())`,
+  );
+
 /** Takes the row first, so two saves come one after the other. False: it changed since. */
 async function nextVersion(
   tx: TenantDb,

@@ -16,6 +16,9 @@ const PLACES = {
   wide: 'top-1/2 left-1/2 max-h-[calc(100vh-32px)] w-[640px] -translate-x-1/2 -translate-y-1/2 rounded-lg',
   form: 'top-1/2 left-1/2 max-h-[calc(100vh-32px)] w-[680px] -translate-x-1/2 -translate-y-1/2 rounded-lg',
   side: 'inset-y-0 right-0 w-[480px]',
+  // Wide enough for a table. A dialog where there is no room beside it.
+  sheet:
+    'w-[760px] min-[1280px]:inset-y-0 min-[1280px]:right-0 max-[1279px]:top-1/2 max-[1279px]:left-1/2 max-[1279px]:max-h-[calc(100vh-32px)] max-[1279px]:-translate-x-1/2 max-[1279px]:-translate-y-1/2 max-[1279px]:rounded-lg',
   // The menu on phones.
   bottom: 'inset-x-0 bottom-0 max-h-[85vh] w-full max-w-none! rounded-t-lg',
 } as const;
