@@ -838,6 +838,51 @@ describe('invitations (REQ-ACC-06, D-38, SEC-B-32, SEC-B-35)', () => {
     expect(ctx.json<{ roles: string[] }>().roles).toEqual(['auditor']);
   });
 
+  it('ends the invitations of someone who is removed, suspended, leaves or can no longer invite (SEC-C-58)', async () => {
+    const { lab, admin } = await labWithAdmin();
+    const ways: ((id: string, who: Person) => Promise<LightMyRequestResponse>)[] = [
+      (id) => call('POST', `/labs/${lab}/members/${id}/remove`, {}, { as: admin }),
+      (id) => call('POST', `/labs/${lab}/members/${id}/suspend`, {}, { as: admin }),
+      (_id, who) => call('POST', `/labs/${lab}/me/leave`, {}, { as: who }),
+      (id) =>
+        call('PUT', `/labs/${lab}/members/${id}/roles`, { roles: ['receptionist'] }, { as: admin }),
+    ];
+    const kept = await invite(lab, admin, (await newPerson()).email);
+    for (const way of ways) {
+      const inviter = await newPerson();
+      const id = await addMember(lab, inviter, ['lab_admin']);
+      const second = await newPerson();
+      const sent = await invite(lab, inviter, second.email, ['lab_admin']);
+      expect((await way(id, inviter)).statusCode).toBeLessThan(300);
+      const r = await call('POST', '/invitations/accept', { token: sent.token }, { as: second });
+      expect(code(r)).toBe('INVITATION_INACTIVE');
+      const list = await call('GET', `/labs/${lab}/invitations`, undefined, { as: admin });
+      const statuses = new Map(
+        list
+          .json<{ data: { id: string; status: string }[] }>()
+          .data.map((i) => [i.id, i.status] as const),
+      );
+      expect(statuses.get(sent.id)).toBe('revoked');
+      expect(statuses.get(kept.id)).toBe('pending');
+    }
+  });
+
+  it('refuses an invitation left over from before that rule (SEC-C-58)', async () => {
+    const { lab, admin } = await labWithAdmin();
+    const inviter = await newPerson();
+    const id = await addMember(lab, inviter, ['lab_admin']);
+    const invitee = await newPerson();
+    const { token } = await invite(lab, inviter, invitee.email);
+    await asOwner(
+      lab,
+      sql`UPDATE app.memberships SET status = 'removed', removed_at = now() WHERE id = ${id}`,
+    );
+    expect(code(await call('POST', '/invitations/accept', { token }, { as: invitee }))).toBe(
+      'INVITATION_INACTIVE',
+    );
+    expect(admin.id).not.toBe(inviter.id);
+  });
+
   it('works only for the invited, verified address', async () => {
     const { lab, admin } = await labWithAdmin();
     const invitee = await newPerson(false);

@@ -182,6 +182,16 @@ export const logoutEverywhere = defineRoute({
   response: z.null(),
 });
 
+export const logoutOthers = defineRoute({
+  id: 'logoutOthers',
+  method: 'POST',
+  path: '/auth/logout-others',
+  summary: 'Ends every other session of this person. This one stays.',
+  access: { kind: 'user' },
+  status: 204,
+  response: z.null(),
+});
+
 export const forgotPassword = defineRoute({
   id: 'forgotPassword',
   method: 'POST',
@@ -220,6 +230,7 @@ export const me = defineRoute({
       fullName: z.string(),
       phone: z.string().nullable(),
       mfaEnabled: z.boolean(),
+      mfaEnabledAt: z.iso.datetime().nullable(),
       emailVerified: z.boolean(),
       backupCodesLeft: z.number().int(),
     }),
@@ -255,11 +266,48 @@ export const newBackupCodes = defineRoute({
   response: z.strictObject({ backupCodes: z.array(z.string()) }),
 });
 
+export const moveMfa = defineRoute({
+  id: 'moveMfa',
+  method: 'POST',
+  path: '/me/mfa/move',
+  summary:
+    'Starts moving two-step sign in to a new phone. The old one works until the move is confirmed, within 15 minutes. Needs a fresh code (REQ-ACC-16, ACC-17).',
+  access: { kind: 'user' },
+  response: z.strictObject({
+    /** A data: URL for an <img>. Never insert it as markup. */
+    qrImage: z.string(),
+    key: z.string(),
+  }),
+});
+
+export const confirmMoveMfa = defineRoute({
+  id: 'confirmMoveMfa',
+  method: 'POST',
+  path: '/me/mfa/move/confirm',
+  summary:
+    'Finishes the move with a code from the new phone. The old phone and old backup codes stop, and every other session ends.',
+  access: { kind: 'user' },
+  body: z.strictObject({ code: totpCode }),
+  response: z.strictObject({ backupCodes: z.array(z.string()).length(8) }),
+});
+
+export const turnOffMfa = defineRoute({
+  id: 'turnOffMfa',
+  method: 'POST',
+  path: '/me/mfa/turn-off',
+  summary:
+    'Turns two-step sign in off. Needs a fresh code and the password, which must be long enough to stand alone. Refused for roles that need it (REQ-ACC-12, ACC-15).',
+  access: { kind: 'user' },
+  body: z.strictObject({ currentPassword: password }),
+  status: 204,
+  response: z.null(),
+});
+
 export const mySessions = defineRoute({
   id: 'mySessions',
   method: 'GET',
   path: '/me/sessions',
-  summary: 'This person’s signed-in devices.',
+  summary: 'This person’s signed-in devices. The lab is named only while they belong to it.',
   access: { kind: 'user' },
   response: z.strictObject({
     sessions: z.array(
@@ -270,7 +318,7 @@ export const mySessions = defineRoute({
         lastActiveAt: z.iso.datetime(),
         sharedComputer: z.boolean(),
         userAgent: z.string().nullable(),
-        ip: z.string().nullable(),
+        lastLab: z.string().nullable(),
       }),
     ),
   }),
@@ -344,11 +392,15 @@ export const AUTH_ROUTES = [
   unlock,
   logout,
   logoutEverywhere,
+  logoutOthers,
   forgotPassword,
   resetPassword,
   me,
   updateMe,
   newBackupCodes,
+  moveMfa,
+  confirmMoveMfa,
+  turnOffMfa,
   mySessions,
   endMySession,
   changePassword,

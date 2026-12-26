@@ -242,17 +242,22 @@ describe('sessions', () => {
 });
 
 describe('own profile (P1-01b, REQ-ACC-19)', () => {
+  const FROM = { sessionId: null, ip: null, userAgent: null };
   it('changes only what is sent, for that person only', async () => {
     const [me, other] = [await newUser(), await newUser()];
     const before = await run((s) => s.userProfile(other.userId));
-    expect(await run((s) => s.updateProfile(me.userId, { phone: '+254 700 000 000' }))).toBe(true);
-    expect(await run((s) => s.updateProfile(me.userId, { fullName: 'Test User 9' }))).toBe(true);
+    expect(await run((s) => s.updateProfile(me.userId, { phone: '+254 700 000 000' }, FROM))).toBe(
+      true,
+    );
+    expect(await run((s) => s.updateProfile(me.userId, { fullName: 'Test User 9' }, FROM))).toBe(
+      true,
+    );
     expect(await run((s) => s.userProfile(me.userId))).toMatchObject({
       fullName: 'Test User 9',
       phone: '+254 700 000 000',
       email: me.email,
     });
-    await run((s) => s.updateProfile(me.userId, { phone: null }));
+    await run((s) => s.updateProfile(me.userId, { phone: null }, FROM));
     expect((await run((s) => s.userProfile(me.userId)))?.phone).toBeNull();
     expect(await run((s) => s.userProfile(other.userId))).toEqual(before);
   });
@@ -261,7 +266,7 @@ describe('own profile (P1-01b, REQ-ACC-19)', () => {
     const { userId } = await newUser();
     await owner.query("UPDATE identity.users SET status = 'disabled' WHERE id = $1", [userId]);
     for (const id of [userId, randomUUID()]) {
-      expect(await run((s) => s.updateProfile(id, { fullName: 'Test User 9' }))).toBe(false);
+      expect(await run((s) => s.updateProfile(id, { fullName: 'Test User 9' }, FROM))).toBe(false);
     }
   });
 });
@@ -437,12 +442,13 @@ describe('email changes (P1-01a, SEC-B-01)', () => {
 
   it('confirm and cancel at the same moment end on the old address', async () => {
     const { userId, email } = await newUser();
-    const c = await start(userId, address());
+    const to = address();
+    const c = await start(userId, to);
     const [, cancelled] = await Promise.all([
       run((s) => s.confirmEmailChange(userId, c.confirmHash)),
       run((s) => s.cancelEmailChange(c.cancelHash)),
     ]);
-    expect(cancelled).toBe(true);
+    expect(cancelled).toEqual([to]);
     expect((await run((s) => s.userProfile(userId)))?.email).toBe(email);
   });
 

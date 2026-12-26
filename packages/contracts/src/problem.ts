@@ -82,12 +82,17 @@ export const ERRORS = {
   MFA_ALREADY_ENABLED: {
     status: 409,
     title: 'Conflict',
-    detail: 'Two-step sign in is already on. Contact LabFlow support to replace it.',
+    detail: 'Two-step sign in is already on. To use another phone, move it from Your account.',
   },
   MFA_NOT_STARTED: {
     status: 409,
     title: 'Conflict',
     detail: 'Start two-step sign in setup first.',
+  },
+  MFA_NEEDED_BY_ROLE: {
+    status: 409,
+    title: 'Conflict',
+    detail: "Your role needs two-step sign in, so you can't turn it off.",
   },
   // P0-08: tenancy core.
   LAB_SESSION_ENDED: {

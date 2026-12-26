@@ -219,13 +219,17 @@ export function registerTenancyRoutes(
     return { data };
   });
 
-  add(app, deps, labContext, async ({ db, lab: me }) => ({
-    lab: labSummary(await lab(db)),
-    membershipId: me.membershipId,
-    roles: [...me.roles].sort(),
-    permissions: [...me.permissions].sort(),
-    grantableRoles: grantableRoles(me.permissions),
-  }));
+  add(app, deps, labContext, async ({ db, lab: me, session }) => {
+    const current = labSummary(await lab(db));
+    await tenancy.rememberOpened(db, session.sessionId);
+    return {
+      lab: current,
+      membershipId: me.membershipId,
+      roles: [...me.roles].sort(),
+      permissions: [...me.permissions].sort(),
+      grantableRoles: grantableRoles(me.permissions),
+    };
+  });
 
   // Leaving is removing yourself: same rules, same record (REQ-ACC-10, 11, 19).
   add(app, deps, leaveLab, async ({ db, lab: me, body }) => {
@@ -277,6 +281,9 @@ export function registerTenancyRoutes(
     stepUpForAdmin(session, added);
     await checkLoss(db, target, wanted, body.confirmLastApprover);
     await tenancy.setMemberRoles(db, target.id, wanted);
+    if (!permissionsOf(wanted).has('members.invite')) {
+      await tenancy.revokeInvitationsFrom(db, target.id);
+    }
     return memberView(await member(db, target.id), me);
   });
 
@@ -460,6 +467,11 @@ export function registerTenancyRoutes(
         if (!pending) throw new AppError('INVITATION_INACTIVE');
         if (pending.expired) throw new AppError('INVITATION_EXPIRED');
         if (pending.email !== profile.email) throw new AppError('INVITATION_WRONG_EMAIL');
+        // Whoever sent it must still be able to give these roles (SEC-C-58).
+        const inviter = permissionsOf(roles(await tenancy.activeRolesOf(db, pending.invitedBy)));
+        if (!roles(pending.roles).every((r) => canGrant(inviter, r))) {
+          throw new AppError('INVITATION_INACTIVE');
+        }
         await tenancy.acceptInvitation(db, pending);
         return labSummary(current);
       },

@@ -14,30 +14,36 @@ import {
   captchaChallenge,
   changePassword,
   confirmEmailChange,
+  confirmMoveMfa,
   endMySession,
   forgotPassword,
   lock,
   login,
   logout,
   logoutEverywhere,
+  logoutOthers,
   me,
+  MFA_ROLES,
   mfaActivate,
   mfaEnroll,
   mfaVerify,
+  moveMfa,
   mySessions,
   newBackupCodes,
   register,
   requestEmailChange,
   resetPassword,
   stepUp,
+  TENANT_STATUSES,
+  turnOffMfa,
   unlock,
   updateMe,
   verifyEmail,
   type FieldError,
 } from '@labflow/contracts';
-import type { IdentityStore } from '@labflow/db';
+import { tenancy, type IdentityStore } from '@labflow/db';
 import { AppError } from '../http/errors.js';
-import { isMfaFresh, type Session } from '../http/guards.js';
+import { isMfaFresh, labAccess, type Session } from '../http/guards.js';
 import type { addRoute, RouteDeps } from '../http/routes.js';
 import { clearCsrfCookie } from '../http/security.js';
 import type { BreachedPasswords } from '../identity/breached.js';
@@ -193,6 +199,13 @@ export function registerAuthRoutes(
       next: mfaPending ? ('mfa' as const) : ('done' as const),
       csrfToken: sessions.csrfFor(started.sessionId),
     };
+  };
+
+  /** A new cookie value for the same session, which ends when it was going to. */
+  const keepCookie = (reply: FastifyReply, session: Session, token: string | null): void => {
+    if (!token) return;
+    const left = (session.expiresAt.getTime() - session.now.getTime()) / 1000;
+    sessions.setCookie(reply, token, session.sharedComputer ? null : left);
   };
 
   const link = (path: string, token: string): string => `${identity.webUrl}${path}#t=${token}`;
@@ -552,6 +565,14 @@ export function registerAuthRoutes(
     return null;
   });
 
+  add(app, deps, logoutOthers, async ({ session, request }) => {
+    await tx(request, async (s) => {
+      await s.revokeUserSessions(session.userId, session.sessionId, 'signed_out_others');
+      await event(s, request, session.userId, 'auth.logout_others', session.sessionId);
+    });
+    return null;
+  });
+
   // Forgotten and changed passwords ----------------------------------------------------------
   add(app, deps, forgotPassword, ({ body, request }) =>
     padded(async () => {
@@ -787,8 +808,13 @@ export function registerAuthRoutes(
       if (!(await idpCall(() => idp.setEmail(found.userId, found.oldEmail)))) {
         throw new AppError('SERVICE_UNAVAILABLE');
       }
+      // Whoever asked for the change knew the password. Nobody knows this one, so
+      // the next sign in has to go through "forgot password" (SEC-C-60).
+      await idpCall(() => idp.setPassword(found.userId, newToken()));
       const cancelled = await tx(request, async (s) => {
-        if (!(await s.cancelEmailChange(hash))) return false;
+        const told = await s.cancelEmailChange(hash);
+        if (!told) return false;
+        for (const to of told) await email.identity(s, { kind: 'email_change_undone', to });
         await event(s, request, found.userId, 'auth.email_change_cancelled');
         await email.identity(s, {
           kind: 'email_change_cancelled',
@@ -815,6 +841,7 @@ export function registerAuthRoutes(
         fullName: profile.fullName,
         phone: profile.phone,
         mfaEnabled: profile.mfaEnabled,
+        mfaEnabledAt: profile.mfaEnabledAt?.toISOString() ?? null,
         emailVerified: profile.emailVerified,
         backupCodesLeft: profile.codesLeft,
       },
@@ -829,8 +856,12 @@ export function registerAuthRoutes(
 
   add(app, deps, updateMe, async ({ body, session, request }) => {
     const profile = await tx(request, async (s) => {
-      if (!(await s.updateProfile(session.userId, body))) return null;
-      await event(s, request, session.userId, 'auth.profile_changed', session.sessionId);
+      const from = {
+        sessionId: session.sessionId,
+        ip: request.ip,
+        userAgent: userAgentOf(request),
+      };
+      if (!(await s.updateProfile(session.userId, body, from))) return null;
       return s.userProfile(session.userId);
     });
     if (!profile) throw new AppError('UNAUTHENTICATED');
@@ -859,8 +890,144 @@ export function registerAuthRoutes(
     return { backupCodes: codes };
   });
 
+  // Moving two-step sign in, or turning it off (P1-01b, REQ-ACC-15 to 17) ----------------------
+  add(app, deps, moveMfa, async ({ session, request }) => {
+    const secret = newTotpSecret();
+    const sealed = keys.encryptMfaSecret(secret);
+    const address = await tx(request, async (s) => {
+      const profile = await s.userProfile(session.userId);
+      if (!profile) throw new AppError('UNAUTHENTICATED');
+      if (!profile.mfaEnabled) throw new AppError('MFA_NOT_STARTED');
+      if (!isMfaFresh(session)) throw new AppError('MFA_REQUIRED');
+      if (!(await s.mfaMoveBegin(session.userId, sealed.secretEnc, sealed.keyId))) {
+        throw new AppError('MFA_NOT_STARTED');
+      }
+      await event(s, request, session.userId, 'auth.mfa_move_started', session.sessionId);
+      return profile.email;
+    });
+    return { qrImage: enrolmentQr(secret, address), key: groupedSecret(secret) };
+  });
+
+  add(app, deps, confirmMoveMfa, async ({ body, session, request, reply }) => {
+    if (!isMfaFresh(session)) throw new AppError('MFA_REQUIRED');
+    const codes = newRecoveryCodes();
+    const key = tk.accountMfa(session.userId);
+    const result = await tx(request, async (s) => {
+      const status = await s.throttleStatus(key, ACCOUNT_MFA.windowSeconds);
+      if (status.notBefore) return { kind: 'delayed' as const, status };
+      const waiting = await s.mfaMoveGet(session.userId);
+      const profile = await s.userProfile(session.userId);
+      if (!waiting || !profile) return { kind: 'not_started' as const };
+      const secret = keys.decryptMfaSecret(waiting.secretEnc, waiting.keyId);
+      const step = secret ? verifyTotp(secret, body.code, status.now.getTime(), 0) : null;
+      const moved =
+        step !== null &&
+        (await s.mfaMoveFinish(
+          session.userId,
+          waiting.secretEnc,
+          step,
+          codes.map((c) => recoveryCodeDigest(keys, c)),
+        ));
+      if (!moved) {
+        await s.throttleHit(key, ACCOUNT_MFA);
+        await event(s, request, session.userId, 'auth.mfa_failed', session.sessionId);
+        return { kind: 'wrong' as const };
+      }
+      await s.throttleClear(key);
+      await s.revokeUserSessions(session.userId, session.sessionId, 'mfa_moved');
+      await s.sessionMfaPassed(session.sessionId, lifetimeSeconds(session.sharedComputer));
+      await event(s, request, session.userId, 'auth.mfa_moved', session.sessionId);
+      await email.identity(s, {
+        kind: 'mfa_moved',
+        to: profile.email,
+        at: new Date().toISOString(),
+        resetLink: resetPage(identity.webUrl),
+      });
+      return { kind: 'ok' as const, token: await sessions.rotate(s, request) };
+    });
+    if (result.kind === 'delayed') throw tooSoon(result.status.notBefore, result.status.now);
+    if (result.kind === 'not_started') throw new AppError('MFA_NOT_STARTED');
+    if (result.kind === 'wrong') throw new AppError('MFA_CODE_INVALID');
+    keepCookie(reply, session, result.token);
+    return { backupCodes: codes };
+  });
+
+  /** True when a lab this person still belongs to gave them a role that needs MFA. */
+  const roleNeedsMfa = async (session: Session, request: FastifyRequest): Promise<boolean> => {
+    const labs = await tx(request, (s) => s.labsOfUser(session.userId));
+    for (const tenantId of labs) {
+      const own = await db.withTenant(
+        { tenantId, userId: session.userId, requestId: request.id },
+        (t) => tenancy.findOwnMembership(t),
+      );
+      if (own && own.status !== 'removed' && MFA_ROLES.some((r) => own.roles.includes(r))) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  add(app, deps, turnOffMfa, async ({ body, session, request, reply }) => {
+    const pre = await tx(request, async (s) => {
+      const profile = await s.userProfile(session.userId);
+      if (!profile) throw new AppError('UNAUTHENTICATED');
+      const login = await s.throttleStatus(
+        tk.accountLogin(profile.email),
+        ACCOUNT_LOGIN.windowSeconds,
+      );
+      return { profile, login };
+    });
+    const { profile, login: attempts } = pre;
+    if (!profile.mfaEnabled) throw new AppError('MFA_NOT_STARTED');
+    if (!isMfaFresh(session)) throw new AppError('MFA_REQUIRED');
+    if (await roleNeedsMfa(session, request)) throw new AppError('MFA_NEEDED_BY_ROLE');
+    if (attempts.notBefore) throw tooSoon(attempts.notBefore, attempts.now);
+    const userId = await idpCall(() => idp.checkPassword(profile.email, body.currentPassword));
+    if (userId !== session.userId) {
+      await tx(request, (s) => s.throttleHit(tk.accountLogin(profile.email), ACCOUNT_LOGIN));
+      throw new AppError('PASSWORD_REJECTED', [passwordError('currentPassword', 'wrong_password')]);
+    }
+    // 10 characters were enough with a second step. Alone, it needs 15 (REQ-ACC-12).
+    await checkNewPassword('currentPassword', body.currentPassword, {
+      mfaEnabled: false,
+      email: profile.email,
+      fullName: profile.fullName,
+    });
+    const token = await tx(request, async (s) => {
+      if (!(await s.mfaTurnOff(session.userId))) throw new AppError('MFA_NEEDED_BY_ROLE');
+      await s.revokeUserSessions(session.userId, session.sessionId, 'mfa_turned_off');
+      await event(s, request, session.userId, 'auth.mfa_turned_off', session.sessionId);
+      await email.identity(s, {
+        kind: 'mfa_turned_off',
+        to: profile.email,
+        at: new Date().toISOString(),
+        resetLink: resetPage(identity.webUrl),
+      });
+      return sessions.rotate(s, request);
+    });
+    keepCookie(reply, session, token);
+    return null;
+  });
+
+  /** The lab's name, while this person may still open it. */
+  const labName = async (session: Session, request: FastifyRequest, tenantId: string) => {
+    const found = await db.withTenant(
+      { tenantId, userId: session.userId, requestId: request.id },
+      async (t) => ({ own: await tenancy.findOwnMembership(t), lab: await tenancy.getLab(t) }),
+    );
+    const status = TENANT_STATUSES.find((k) => k === found.lab?.status);
+    if (found.own?.status !== 'active' || !status || labAccess(status, 'GET') === 'hidden') {
+      return null;
+    }
+    return found.lab?.name ?? null;
+  };
+
   add(app, deps, mySessions, async ({ session, request }) => {
     const list = await tx(request, (s) => s.sessionsOfUser(session.userId));
+    const names = new Map<string, string | null>();
+    for (const id of new Set(list.map((d) => d.lastLabId))) {
+      if (id) names.set(id, await labName(session, request, id));
+    }
     return {
       sessions: list.map((d) => ({
         id: d.sessionId,
@@ -869,7 +1036,7 @@ export function registerAuthRoutes(
         lastActiveAt: d.lastActivityAt.toISOString(),
         sharedComputer: d.sharedComputer,
         userAgent: d.userAgent,
-        ip: d.ip,
+        lastLab: d.lastLabId ? (names.get(d.lastLabId) ?? null) : null,
       })),
     };
   });
