@@ -442,6 +442,11 @@ const regionRoute = createRoute({
   component: () => <Settings page="region" />,
 });
 
+const brandingRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: '/branding',
+  component: () => <Settings page="branding" />,
+});
 const numberingRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: '/numbering',
@@ -483,6 +488,7 @@ const routeTree = rootRoute.addChildren([
       staffRoute,
       settingsRoute.addChildren([
         profileRoute,
+        brandingRoute,
         numberingRoute,
         regionRoute,
         paymentsRoute,

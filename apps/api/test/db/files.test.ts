@@ -97,6 +97,7 @@ beforeAll(async () => {
     identity,
     storage,
     pictures: {
+      ...testPictures,
       cleanSignature: (bytes) =>
         picturesDown
           ? Promise.reject(new PictureServiceError('synthetic'))

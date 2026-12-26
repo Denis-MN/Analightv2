@@ -67,8 +67,8 @@ ${secure}
 ${toApi}
   }
 
-  # A 1 MB signature picture is bigger than that in base64. This route only.
-  location ~ ^/api/v1/labs/[0-9a-f-]+/me/signature$ {
+  # A 1 MB picture is bigger than that in base64: a signature or a logo. Only there.
+  location ~ ^/api/v1/labs/[0-9a-f-]+/(me/signature|settings/branding)$ {
     client_max_body_size 2m;
 ${toApi}
   }

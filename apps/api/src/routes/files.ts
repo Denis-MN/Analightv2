@@ -11,7 +11,7 @@ import {
 } from '@labflow/contracts';
 import { files, tenancy, type TenantDb } from '@labflow/db';
 import { downloadLink, storeFile } from '../files/files.js';
-import { SignatureRefusedError, type Pictures } from '../pictures/client.js';
+import { PictureRefusedError, type PictureProblem, type Pictures } from '../pictures/client.js';
 import type { FileStorage } from '../files/storage.js';
 import type { EmailQueue } from '../identity/email.js';
 import { AppError } from '../http/errors.js';
@@ -21,11 +21,12 @@ import { type addRoute, type RouteDeps } from '../http/routes.js';
 /** Files are kept for ever, so one person can't fill the storage. */
 export const SIGNATURES_PER_DAY = 20;
 
-const SIGNATURE_MESSAGES = {
+const SIGNATURE_MESSAGES: Readonly<Record<PictureProblem, string>> = {
   too_big: 'Choose a PNG or JPG under 1 MB.',
   not_an_image: 'Choose a PNG or JPG under 1 MB.',
   blank: "We can't see a signature in this picture. Use dark ink on white.",
-} as const;
+  too_small: 'Choose a bigger picture.',
+};
 
 const isKind = (k: string): k is FileKind => (FILE_KINDS as readonly string[]).includes(k);
 
@@ -100,7 +101,7 @@ export function registerFileRoutes(
     try {
       bytes = await pictures.cleanSignature(Buffer.from(body.image, 'base64'));
     } catch (error) {
-      if (!(error instanceof SignatureRefusedError)) throw error;
+      if (!(error instanceof PictureRefusedError)) throw error;
       throw new AppError('VALIDATION_FAILED', [
         {
           pointer: '/body/image',

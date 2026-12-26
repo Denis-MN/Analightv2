@@ -173,6 +173,42 @@ describe('the suite itself', () => {
     expect(checks(failures)).toEqual(['app.zz_meta_c:cross-link']);
   });
 
+  // One row per lab: the second row is refused before the foreign key is looked at.
+  const onePerLab = (link: string, more = ''): string =>
+    `${goodTenantTable('zz_meta_p')}
+     CREATE TABLE app.zz_meta_one (
+       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+       tenant_id uuid NOT NULL UNIQUE REFERENCES app.tenants (id),
+       p_id uuid NOT NULL,
+       label text NOT NULL, UNIQUE (tenant_id, id), ${link});
+     SELECT platform.apply_tenant_rls('app.zz_meta_one');
+     ${more}`;
+  const COMPOSITE = 'FOREIGN KEY (tenant_id, p_id) REFERENCES app.zz_meta_p (tenant_id, id)';
+  it.each([
+    ['passes a composite key', onePerLab(COMPOSITE), null],
+    [
+      'catches a key that is not composite',
+      onePerLab('FOREIGN KEY (p_id) REFERENCES app.zz_meta_p (id)'),
+      'FK p_id linked to another lab',
+    ],
+    [
+      'does not take a missing right for the key refusing',
+      onePerLab(COMPOSITE, 'REVOKE UPDATE ON app.zz_meta_one FROM labflow_app;'),
+      'inconclusive: 42501',
+    ],
+  ])('one row per lab: %s', async (_name, ddl, detail) => {
+    const failures = await suiteWith(ddl, ['app.zz_meta_p', 'app.zz_meta_one'], {
+      'app.zz_meta_p': synthetic,
+      'app.zz_meta_one': synthetic,
+    });
+    expect([...new Set(checks(failures))]).toEqual(
+      detail === null ? [] : ['app.zz_meta_one:cross-link'],
+    );
+    if (detail !== null) {
+      expect(failures.every((f) => f.detail.startsWith(detail))).toBe(true);
+    }
+  });
+
   it('catches deleting another lab row by id', async () => {
     const failures = await suiteWith(
       `${goodTenantTable('zz_meta_del')}

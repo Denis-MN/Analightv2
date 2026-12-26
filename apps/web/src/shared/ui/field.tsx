@@ -59,6 +59,47 @@ export function Field({
   );
 }
 
+/** Plain text on more than one line. */
+export function TextArea({
+  label,
+  hint,
+  error,
+  ...area
+}: Omit<ComponentProps<'textarea'>, 'id'> & {
+  readonly label: string;
+  readonly hint?: string;
+  readonly error?: string | null | undefined;
+}) {
+  const id = useId();
+  const describedBy = [error ? `${id}-error` : null, hint ? `${id}-hint` : null]
+    .filter(Boolean)
+    .join(' ');
+  return (
+    <div className="flex flex-col gap-1">
+      <label htmlFor={id} className="font-medium text-muted">
+        {label}
+      </label>
+      <textarea
+        id={id}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={describedBy || undefined}
+        className={`w-full resize-y rounded-sm border bg-surface px-3 py-2 disabled:bg-sunken disabled:text-muted ${error ? 'border-danger' : 'border-line-strong'}`}
+        {...area}
+      />
+      {error && (
+        <p id={`${id}-error`} className="text-danger">
+          {error}
+        </p>
+      )}
+      {hint && (
+        <p id={`${id}-hint`} className="text-subtle">
+          {hint}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function PasswordField(props: Omit<FieldProps, 'type' | 'adornment'>) {
   const [shown, setShown] = useState(false);
   const Icon = shown ? EyeOff : Eye;

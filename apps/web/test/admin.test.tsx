@@ -3,6 +3,7 @@
 // end against a fake API. REQ-ACC-02, 06, 08 to 11, 16, SET-01, SET-06.
 import {
   getLabSettings,
+  getBrandingSettings,
   getNumberingSettings,
   getPaymentSettings,
   getSecuritySettings,
@@ -744,6 +745,121 @@ describe('payments (W-22, REQ-SET-03, SEC-B-27)', () => {
     );
     expect(screen.getByLabelText('Paybill').closest('fieldset')?.disabled).toBe(true);
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+  });
+});
+
+describe('branding (W-21, REQ-SET-02)', () => {
+  const url = `${LAB}/settings/branding`;
+  const route = `PUT ${url}`;
+  const PNG = 'data:image/png;base64,iVBORw0KGgo=';
+  const fresh: AnswerOf<typeof getBrandingSettings> = {
+    logo: null,
+    reportHeader: null,
+    reportFooter: 'Synthetic footer',
+    invoiceFooter: null,
+    letterhead: { name: 'Test Lab A', address: 'Test Street 1', contact: 'lab@example.test' },
+    version: 1,
+    changedAt: null,
+    changedBy: null,
+  };
+  const openBranding = async (values = fresh) => {
+    api.answer(getBrandingSettings, values, url);
+    open('/l/test-lab-a/settings/branding');
+    await screen.findByRole('heading', { name: 'Logo' });
+  };
+  const file = (type = 'image/png', size = 4) =>
+    new File([new Uint8Array(size)], 'synthetic', { type });
+  const report = () => within(screen.getByRole('figure', { name: 'Report' }));
+
+  it('shows what is typed and chosen on paper at once, and saves it with a code', async () => {
+    inLabAs(['lab_admin']);
+    await openBranding();
+    expect(report().getByText('Test Lab A')).toBeTruthy();
+    expect(report().getByText('Synthetic footer')).toBeTruthy();
+    await user.type(screen.getByLabelText('Report header'), 'One{Enter}<b>Two</b>');
+    await user.type(screen.getByLabelText('Invoice footer'), 'Synthetic thanks');
+    // Plain text: the tags are shown, not used (REQ-LAB-12).
+    expect(
+      report()
+        .getByText(/<b>Two<\/b>/)
+        .querySelector('b'),
+    ).toBeNull();
+    const invoice = within(screen.getByRole('figure', { name: 'Bottom of an invoice' }));
+    expect(invoice.getByText('Synthetic thanks')).toBeTruthy();
+    await user.upload(screen.getByLabelText('Logo file'), file());
+    const image = await report().findByAltText('Logo of Test Lab A');
+    expect(image.getAttribute('src')).toBe('data:image/png;base64,AAAAAA==');
+    needsCode(route, {
+      body: { ...fresh, logo: PNG, reportHeader: 'One\n<b>Two</b>', version: 2 },
+    });
+    await click('Save');
+    await typeCode();
+    expect(await screen.findByText('Settings saved')).toBeTruthy();
+    expect(api.calls(route).at(-1)?.body).toEqual({
+      version: 1,
+      logo: 'AAAAAA==',
+      reportHeader: 'One\n<b>Two</b>',
+      reportFooter: 'Synthetic footer',
+      invoiceFooter: 'Synthetic thanks',
+    });
+    expect(report().getByAltText('Logo of Test Lab A').getAttribute('src')).toBe(PNG);
+  });
+
+  it('leaves the logo out when it did not change, and can remove it', async () => {
+    inLabAs(['lab_admin']);
+    await openBranding({ ...fresh, logo: PNG });
+    api.on(route, { body: { ...fresh, logo: PNG, reportFooter: null, version: 2 } });
+    await user.clear(screen.getByLabelText('Report footer'));
+    await click('Save');
+    await screen.findByText('Settings saved');
+    expect(api.calls(route).at(-1)?.body).toEqual({
+      version: 1,
+      reportHeader: null,
+      reportFooter: null,
+      invoiceFooter: null,
+    });
+    await click('Remove');
+    expect(screen.getByText(/^No logo yet/)).toBeTruthy();
+    await click('Save');
+    await vi.waitFor(() => {
+      expect(api.calls(route).at(-1)?.body).toMatchObject({ version: 2, logo: null });
+    });
+  });
+
+  it('refuses a wrong file or too many lines here, and says what the API found', async () => {
+    inLabAs(['lab_admin']);
+    await openBranding();
+    const input = screen.getByLabelText<HTMLInputElement>('Logo file');
+    // Dropped files skip the picker's own filter, so this one does too.
+    const anyFile = userEvent.setup({ applyAccept: false });
+    for (const wrong of [file('image/gif'), file('image/png', 1_048_577)]) {
+      await anyFile.upload(input, wrong);
+      expect(await screen.findByText('Choose a PNG or JPG under 1 MB.')).toBeTruthy();
+    }
+    await user.type(screen.getByLabelText('Report header'), 'a{Enter}b{Enter}c');
+    await click('Save');
+    expect(screen.getByText('Use 2 lines at most.')).toBeTruthy();
+    expect(api.calls(route)).toHaveLength(0);
+    await user.clear(screen.getByLabelText('Report header'));
+    await user.upload(input, file());
+    await report().findByAltText('Logo of Test Lab A');
+    api.on(
+      route,
+      problem('VALIDATION_FAILED', {
+        errors: [{ pointer: '/body/logo', code: 'too_small', message: 'Synthetic: too small.' }],
+      }),
+    );
+    await click('Save');
+    expect(await screen.findByText('Synthetic: too small.')).toBeTruthy();
+  });
+
+  it('is read only for an Auditor', async () => {
+    inLabAs(['auditor']);
+    await openBranding({ ...fresh, logo: PNG });
+    expect(screen.getByLabelText<HTMLInputElement>('Report header').disabled).toBe(true);
+    for (const name of ['Save', 'Remove', 'Replace logo']) {
+      expect(screen.queryByRole('button', { name })).toBeNull();
+    }
   });
 });
 

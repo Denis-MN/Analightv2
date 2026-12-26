@@ -1,10 +1,13 @@
-// Lab settings pages with a record of their own (P1-02). REQ-SET-03, SET-04, SET-08,
+// Lab settings pages with a record of their own (P1-02). REQ-SET-02, SET-03, SET-04,
+// SET-08,
 // REQ-ACC-16, REQ-ACC-18, SEC-B-17, SEC-B-27.
 import type { FastifyInstance } from 'fastify';
 import {
+  getBrandingSettings,
   getNumberingSettings,
   getPaymentSettings,
   getSecuritySettings,
+  updateBrandingSettings,
   updateNumberingSettings,
   updatePaymentSettings,
   updateSecuritySettings,
@@ -12,15 +15,29 @@ import {
   type ResponseOf,
 } from '@labflow/contracts';
 import {
+  files,
   labSettings,
   tenancy,
   type PageState,
   type PaymentValues,
   type TenantDb,
 } from '@labflow/db';
+import { storeFile } from '../files/files.js';
+import type { FileStorage } from '../files/storage.js';
 import { AppError } from '../http/errors.js';
 import type { addRoute, RouteDeps } from '../http/routes.js';
 import type { EmailQueue } from '../identity/email.js';
+import { PictureRefusedError, type PictureProblem, type Pictures } from '../pictures/client.js';
+
+/** Files are kept for ever, so one lab can't fill the storage. */
+export const LOGOS_PER_DAY = 20;
+
+const LOGO_MESSAGES: Readonly<Record<PictureProblem, string>> = {
+  too_big: 'Choose a PNG or JPG under 1 MB.',
+  not_an_image: 'Choose a PNG or JPG under 1 MB.',
+  too_small: 'This logo is too small to print well. Choose one at least 600 pixels wide.',
+  blank: "We can't see this logo on white paper. Choose one with darker colours.",
+};
 
 const saved = (p: PageState) => ({
   version: p.version,
@@ -77,6 +94,8 @@ const same = (a: object, b: object): boolean => JSON.stringify(a) === JSON.strin
 export function registerLabSettingsRoutes(
   app: FastifyInstance,
   deps: RouteDeps,
+  storage: FileStorage,
+  pictures: Pictures,
   email: EmailQueue,
   add: typeof addRoute,
 ): void {
@@ -98,6 +117,65 @@ export function registerLabSettingsRoutes(
       throw new AppError('VERSION_CONFLICT');
     }
     return security(db);
+  });
+
+  const branding = async (
+    db: TenantDb,
+    tenantId: string,
+  ): Promise<ResponseOf<typeof getBrandingSettings>> => {
+    const now = await labSettings.getBranding(db);
+    const lab = await tenancy.getLab(db);
+    if (!lab) throw new AppError('LAB_NOT_FOUND');
+    const file = now.logoFileId === null ? null : await files.getFile(db, now.logoFileId);
+    const bytes = file ? await storage.get({ tenantId, key: file.storageKey }) : null;
+    const join = (parts: readonly (string | null)[]): string | null =>
+      parts.filter(Boolean).join(' · ') || null;
+    return {
+      logo: bytes ? `data:image/png;base64,${Buffer.from(bytes).toString('base64')}` : null,
+      reportHeader: now.reportHeader,
+      reportFooter: now.reportFooter,
+      invoiceFooter: now.invoiceFooter,
+      letterhead: {
+        name: lab.name,
+        address: join([lab.address, lab.poBox && `P.O. Box ${lab.poBox}`, lab.city]),
+        contact: join([lab.phone, lab.email]),
+      },
+      ...saved(now),
+    };
+  };
+  /** The new file's id. */
+  const newLogo = async (db: TenantDb, tenantId: string, image: string): Promise<string> => {
+    if ((await files.logosToday(db)) >= LOGOS_PER_DAY) {
+      throw new AppError('RATE_LIMITED', undefined, { retryAfter: 3600 });
+    }
+    let bytes: Uint8Array;
+    try {
+      bytes = await pictures.cleanLogo(Buffer.from(image, 'base64'));
+    } catch (error) {
+      if (!(error instanceof PictureRefusedError)) throw error;
+      const { problem } = error;
+      throw new AppError('VALIDATION_FAILED', [
+        { pointer: '/body/logo', code: problem, message: LOGO_MESSAGES[problem] },
+      ]);
+    }
+    return (await storeFile(db, storage, { tenantId, kind: 'logo', bytes })).id;
+  };
+  add(app, deps, getBrandingSettings, ({ db, lab }) => branding(db, lab.labId));
+  add(app, deps, updateBrandingSettings, async ({ db, lab, body }) => {
+    const { version, logo, ...text } = body;
+    const before = await labSettings.getBranding(db);
+    // Checked first, so a lost race costs no picture work.
+    if (before.version !== version) throw new AppError('VERSION_CONFLICT');
+    const logoFileId =
+      logo === undefined
+        ? before.logoFileId
+        : logo === null
+          ? null
+          : await newLogo(db, lab.labId, logo);
+    if (!(await labSettings.saveBranding(db, { logoFileId, ...text }, version))) {
+      throw new AppError('VERSION_CONFLICT');
+    }
+    return branding(db, lab.labId);
   });
 
   const numbering = async (db: TenantDb): Promise<ResponseOf<typeof getNumberingSettings>> => {

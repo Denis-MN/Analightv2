@@ -208,7 +208,7 @@ describe('the web server settings', () => {
   it('carry the whole header list in every block that answers by itself', () => {
     const config = webServerConfig();
     const blocks = [...config.matchAll(/^ {2}location ([^{]+) \{\n([\s\S]*?)^ {2}\}/gm)];
-    const picture = '~ ^/api/v1/labs/[0-9a-f-]+/me/signature$';
+    const picture = '~ ^/api/v1/labs/[0-9a-f-]+/(me/signature|settings/branding)$';
     expect(blocks.map((b) => b[1])).toEqual(['= /healthz', '= /api/v1/ready', '/api/', picture, '/assets/', '/']); // prettier-ignore
     const toApi = (name: string) => blocks.find((b) => b[1] === name)?.[2]?.replace(/^\s*client_max_body_size 2m;\n/, ''); // prettier-ignore
     // The bigger limit is the only difference: the same address and origin rules.

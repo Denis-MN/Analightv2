@@ -78,6 +78,8 @@ export const FIXTURES: Readonly<Record<string, FixtureEntry>> = {
   // P1-02a. One row per lab for each settings page.
   'app.lab_security_settings': () => ({ updated_by: '00000000-0000-4000-8000-000000000001' }),
   'app.lab_payment_settings': () => ({ updated_by: '00000000-0000-4000-8000-000000000001' }),
+  // P1-02c. The logo comes from the lab's own app.files row above.
+  'app.lab_branding_settings': () => ({ updated_by: '00000000-0000-4000-8000-000000000001' }),
   // P1-02b. The prefix is unique across labs. Counters: read only for the app role.
   'app.lab_numbering_settings': () => ({
     patient_prefix: Array.from({ length: 5 }, () => 'ABCDEFGHIJ'[randomInt(10)]).join(''),
