@@ -4,7 +4,7 @@ import { Link } from '@tanstack/react-router';
 import { useState, type SyntheticEvent } from 'react';
 import { call } from '../../shared/lib/api.js';
 import { withFreshCode } from '../../shared/lib/step-up.js';
-import { Checkbox, SelectField } from '../../shared/ui/field.js';
+import { SelectField, Switch } from '../../shared/ui/field.js';
 import { SaveRow } from '../../shared/ui/save-row.js';
 import { Card, textLink, WarnNote } from '../../shared/ui/surface.js';
 import { lastChanged, securityQuery, type SecuritySettings } from './data.js';
@@ -65,10 +65,9 @@ export function SecurityForm({
             setMinutes(choice(Number(e.target.value)));
           }}
         />
-        <Checkbox
-          role="switch"
+        <Switch
           label="Require two-step sign in for all staff"
-          hint="Lab Admins and Doctors always need it."
+          hint="Lab Admins, Doctors and Auditors always need it."
           disabled={readOnly}
           checked={everyone}
           onChange={(e) => {
