@@ -234,6 +234,24 @@ This is an automatic email. Nobody reads replies to it.
 "
 `;
 
+exports[`renderEmail() > payment_details_changed 1`] = `
+"Subject: Your lab's payment details were changed
+
+Hello,
+
+Test User 2 changed how patients pay Test Lab A. New invoices show the new details.
+
+When: 25 Dec 2026, 10:42 (East Africa Time)
+
+Every Lab Admin gets this email. If you did not expect the change, open Lab settings, then Payments, and check the numbers now.
+
+If they are wrong, correct them and talk to the person named above. If that person didn't make the change, they should set a new password at once.
+
+LabFlow, built by Analight
+This is an automatic email. Nobody reads replies to it.
+"
+`;
+
 exports[`renderEmail() > platform_owner_added 1`] = `
 "Subject: You are now a platform owner of LabFlow
 

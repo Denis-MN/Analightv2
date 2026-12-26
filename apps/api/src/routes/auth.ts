@@ -849,6 +849,7 @@ export function registerAuthRoutes(
         state: session.state,
         mfaFresh: isMfaFresh(session),
         sharedComputer: session.sharedComputer,
+        idleMinutes: session.idleMinutes,
         expiresAt: session.expiresAt.toISOString(),
       },
     };
@@ -952,15 +953,16 @@ export function registerAuthRoutes(
     return { backupCodes: codes };
   });
 
-  /** True when a lab this person still belongs to gave them a role that needs MFA. */
-  const roleNeedsMfa = async (session: Session, request: FastifyRequest): Promise<boolean> => {
+  /** True when a lab this person still belongs to asks for MFA, for their role or for everyone. */
+  const needsMfa = async (session: Session, request: FastifyRequest): Promise<boolean> => {
     const labs = await tx(request, (s) => s.labsOfUser(session.userId));
     for (const tenantId of labs) {
       const own = await db.withTenant(
         { tenantId, userId: session.userId, requestId: request.id },
         (t) => tenancy.findOwnMembership(t),
       );
-      if (own && own.status !== 'removed' && MFA_ROLES.some((r) => own.roles.includes(r))) {
+      if (!own || own.status === 'removed') continue;
+      if (own.labRequiresMfa || MFA_ROLES.some((r) => own.roles.includes(r))) {
         return true;
       }
     }
@@ -980,7 +982,7 @@ export function registerAuthRoutes(
     const { profile, login: attempts } = pre;
     if (!profile.mfaEnabled) throw new AppError('MFA_NOT_STARTED');
     if (!isMfaFresh(session)) throw new AppError('MFA_REQUIRED');
-    if (await roleNeedsMfa(session, request)) throw new AppError('MFA_NEEDED_BY_ROLE');
+    if (await needsMfa(session, request)) throw new AppError('MFA_NEEDED_BY_ROLE');
     if (attempts.notBefore) throw tooSoon(attempts.notBefore, attempts.now);
     const userId = await idpCall(() => idp.checkPassword(profile.email, body.currentPassword));
     if (userId !== session.userId) {

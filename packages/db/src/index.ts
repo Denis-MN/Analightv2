@@ -64,6 +64,8 @@ export type {
   NewInvitation,
   OwnMembership,
 } from './tenancy/store.js';
+export * as labSettings from './settings/store.js';
+export type { PageState, PaymentValues, SecurityValues } from './settings/store.js';
 export * as files from './files/store.js';
 export type { FileRecord } from './files/store.js';
 export { queueIdentityEmail, queueInvitationEmail } from './outbox/store.js';

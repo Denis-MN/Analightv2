@@ -3,7 +3,7 @@ import { useState, type SyntheticEvent } from 'react';
 import { SelectField } from '../../shared/ui/field.js';
 import { Card } from '../../shared/ui/surface.js';
 import { SaveRow } from '../../shared/ui/save-row.js';
-import { useSave, type FormProps } from './save.js';
+import { useSaveLab, type FormProps } from './save.js';
 
 const COUNTRIES = ['KE', 'UG', 'TZ', 'RW', 'BI', 'ET', 'SS', 'SO', 'CD'];
 const CURRENCIES = ['KES', 'UGX', 'TZS', 'RWF', 'BIF', 'ETB', 'SSP', 'SOS', 'CDF', 'USD'];
@@ -42,7 +42,7 @@ export function RegionForm({ settings, readOnly, onSaved }: FormProps) {
   };
   const [values, setValues] = useState(start);
   const [today] = useState(() => new Date());
-  const { save, busy, problem } = useSave({ settings, onSaved });
+  const { save, busy, problem } = useSaveLab({ settings, onSaved });
   const names = Object.keys(start) as (keyof typeof start)[];
   const changed = names.filter((n) => values[n] !== start[n]);
 

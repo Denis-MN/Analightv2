@@ -3,7 +3,7 @@ import { useState, type SyntheticEvent } from 'react';
 import { Field } from '../../shared/ui/field.js';
 import { Badge, Card } from '../../shared/ui/surface.js';
 import { SaveRow } from '../../shared/ui/save-row.js';
-import { useSave, type FormProps } from './save.js';
+import { useSaveLab, type FormProps } from './save.js';
 
 const FIELDS = {
   name: { label: 'Lab name', max: 120, wrong: 'Enter the lab name.' },
@@ -28,7 +28,7 @@ export function ProfileForm({ settings, readOnly, onSaved }: FormProps) {
   const start = () => Object.fromEntries(NAMES.map((n) => [n, saved(n)])) as Record<Name, string>;
   const [values, setValues] = useState(start);
   const [wrong, setWrong] = useState<ReadonlySet<Name>>(new Set());
-  const { save, busy, problem } = useSave({ settings, onSaved });
+  const { save, busy, problem } = useSaveLab({ settings, onSaved });
   const changed = NAMES.filter((n) => values[n].trim() !== saved(n));
 
   const submit = async (event: SyntheticEvent): Promise<void> => {

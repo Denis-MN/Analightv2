@@ -191,6 +191,15 @@ async function resetAndSignIn(email: string) {
 }
 
 /** A lab with this person in it. */
+/** What a Lab Admin saves under Lab settings, Security. */
+const setSecurity = (lab: string, minutes: number, requireMfa = false) =>
+  ownerDb.withTenant({ tenantId: lab, userId: randomUUID(), requestId: 'test-setup' }, (t) =>
+    t.execute(
+      sql`INSERT INTO app.lab_security_settings (tenant_id, idle_minutes, require_mfa, updated_by)
+          VALUES (${lab}, ${minutes}, ${requireMfa}, app.current_user_id())`,
+    ),
+  );
+
 async function labWith(userId: string, role: string, name = 'Test Lab A'): Promise<string> {
   const lab = randomUUID();
   const ctx = { tenantId: lab, userId, requestId: 'test-setup' };
@@ -230,7 +239,6 @@ beforeAll(async () => {
     identity,
     storage: new MemoryStorage(),
     pictures: testPictures,
-    memberships: noMemberships,
     webOrigins: [WEB_ORIGIN],
     logLevel: 'info',
     // Every test here calls from one address. The limit itself is tested in app.test.ts.
@@ -561,6 +569,54 @@ describe('rotation, reuse, idle and expiry (REQ-ACC-18, C8)', () => {
     const right = await b.call('POST', '/auth/unlock', { password: GOOD_PASSWORD });
     expect(right.statusCode).toBe(204);
     expect((await b.call('GET', '/me/sessions')).statusCode).toBe(200);
+  });
+
+  it('uses the shortest limit of the labs a session opened, on every route (REQ-SET-08)', async () => {
+    const { b, userId } = await signedUpUser();
+    const lab = async (minutes: number | null): Promise<string> => {
+      const id = await labWith(userId, 'receptionist');
+      if (minutes !== null) await setSecurity(id, minutes);
+      return id;
+    };
+    const limit = async (): Promise<number> =>
+      (await b.call('GET', '/me')).json<{ session: { idleMinutes: number } }>().session.idleMinutes;
+    const idleFor = (minutes: number) =>
+      asOwner(
+        sql`UPDATE identity.sessions SET last_activity_at = now() - make_interval(mins => ${minutes})
+             WHERE user_id = ${userId}`,
+      );
+    const open = async (id: string): Promise<number> =>
+      (await b.call('GET', `/labs/${id}/context`)).json<{ idleMinutes: number }>().idleMinutes;
+    const [long, short, usual] = [await lab(30), await lab(5), await lab(null)];
+
+    expect(await limit()).toBe(15);
+    expect(await open(long)).toBe(30);
+    await idleFor(20);
+    expect((await b.call('GET', '/me/sessions')).statusCode).toBe(200);
+    expect(await open(usual)).toBe(15);
+    expect(await open(short)).toBe(5);
+    // Opening a lab with a longer limit never lengthens it again.
+    expect(await open(long)).toBe(5);
+    expect(await limit()).toBe(5);
+
+    // A shorter limit reaches a session that has the lab open. A longer one doesn't.
+    const other = await signedUpUser();
+    const theirs = await labWith(other.userId, 'receptionist');
+    await other.b.call('GET', `/labs/${theirs}/context`);
+    await setSecurity(theirs, 10);
+    const theirLimit = async (): Promise<unknown> => (await other.b.call('GET', '/me')).json();
+    expect(await theirLimit()).toMatchObject({ session: { idleMinutes: 10 } });
+    await ownerDb.withTenant(
+      { tenantId: theirs, userId: randomUUID(), requestId: 'test-setup' },
+      (t) => t.execute(sql`UPDATE app.lab_security_settings SET idle_minutes = 30`),
+    );
+    expect(await theirLimit()).toMatchObject({ session: { idleMinutes: 10 } });
+    // And nobody else's session changed.
+    expect(await limit()).toBe(5);
+
+    await idleFor(6);
+    // Not a lab route, and still locked: a reload can't get round the lab's rule.
+    expect((await b.call('GET', '/me/sessions')).json()).toMatchObject({ code: 'SESSION_LOCKED' });
   });
 
   it('5 wrong unlock passwords end the session (security/15 answer 5)', async () => {
@@ -1423,6 +1479,15 @@ describe('moving two-step sign in, or turning it off (P1-01b, REQ-ACC-15 to ACC-
     await asOwner(sql`INSERT INTO platform.owners (user_id) VALUES (${idOf(email)})`);
     expect((await turnOff(b)).json()).toMatchObject({ code: 'MFA_NEEDED_BY_ROLE' });
     await asOwner(sql`DELETE FROM platform.owners WHERE user_id = ${idOf(email)}`);
+    const strict = await labWith(idOf(email), 'receptionist');
+    await setSecurity(strict, 15, true);
+    expect((await turnOff(b)).json(), 'a lab that asks everyone').toMatchObject({
+      code: 'MFA_NEEDED_BY_ROLE',
+    });
+    await ownerDb.withTenant(
+      { tenantId: strict, userId: randomUUID(), requestId: 'test-setup' },
+      (t) => t.execute(sql`UPDATE app.lab_security_settings SET require_mfa = false`),
+    );
     expect((await turnOff(b)).statusCode).toBe(204);
   });
 });

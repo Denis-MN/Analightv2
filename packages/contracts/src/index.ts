@@ -13,3 +13,4 @@ export * from './routes.js';
 export * from './tenancy.js';
 export { personName } from './text.js';
 export * from './files.js';
+export * from './lab-settings.js';

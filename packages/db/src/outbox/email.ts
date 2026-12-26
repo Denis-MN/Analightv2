@@ -26,6 +26,14 @@ export type IdentityEmail =
       labName: string;
       change: 'added' | 'replaced' | 'removed';
     }
+  /** To every Lab Admin: how patients pay the lab was changed (SEC-B-27). */
+  | {
+      kind: 'payment_details_changed';
+      to: string;
+      at: string;
+      labName: string;
+      changedBy: string;
+    }
   /** To each of the first two platform owners (P1-01d). */
   | { kind: 'platform_owner_added'; to: string; resetLink: string }
   | { kind: 'failed_sign_ins'; to: string; at: string; resetLink: string }

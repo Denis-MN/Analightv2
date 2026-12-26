@@ -1,12 +1,13 @@
 // W-19: the lab's members and invitations. REQ-ACC-02, 06, 08 to 11, 16.
 import { resendInvitation, revokeInvitation } from '@labflow/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { useState, type ReactNode } from 'react';
 import { call } from '../../shared/lib/api.js';
 import { useKept, useTitle, useWide } from '../../shared/lib/hooks.js';
 import { actionError, withFreshCode } from '../../shared/lib/step-up.js';
 import { Button, LinkButton } from '../../shared/ui/button.js';
-import { Badge, Card, ErrorNote } from '../../shared/ui/surface.js';
+import { Badge, Card, ErrorNote, textLink } from '../../shared/ui/surface.js';
 import { toast } from '../../shared/ui/toast.js';
 import {
   expiryText,
@@ -23,7 +24,14 @@ import { RoleChips } from './roles.js';
 
 const count = (n: number, one: string): string => `${String(n)} ${n === 1 ? one : `${one}s`}`;
 
-export function StaffPage({ active }: { readonly active: ActiveLab }) {
+export function StaffPage({
+  active,
+  withoutTwoStep,
+}: {
+  readonly active: ActiveLab;
+  /** Show only active members who have not set up two-step sign in (W-26). */
+  readonly withoutTwoStep: boolean;
+}) {
   useTitle('Staff');
   const { lab, permissions } = active;
   const client = useQueryClient();
@@ -62,6 +70,9 @@ export function StaffPage({ active }: { readonly active: ActiveLab }) {
   }
 
   const pending = invitations.filter((i) => i.status === 'pending').length;
+  const shown = withoutTwoStep
+    ? members.filter((m) => m.status === 'active' && !m.mfaEnabled)
+    : members;
   const selected = members.find((m) => m.id === managing);
   const invite = canInvite && (
     <Button
@@ -84,8 +95,16 @@ export function StaffPage({ active }: { readonly active: ActiveLab }) {
         {invite}
       </div>
       <Card title="Members">
+        {withoutTwoStep && (
+          <p className="text-muted">
+            Only people without two-step sign in.{' '}
+            <Link to="/l/$labSlug/staff" params={{ labSlug: lab.slug }} className={textLink}>
+              Show everyone
+            </Link>
+          </p>
+        )}
         <Table head={['Name', 'Email', 'Roles', 'Status', ...(canManage ? [''] : [])]}>
-          {members.map((m) => (
+          {shown.map((m) => (
             <MemberRow
               key={m.id}
               member={m}

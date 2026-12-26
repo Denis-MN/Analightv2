@@ -16,6 +16,8 @@ export interface OwnMembership {
   readonly labSignoutAt: Date | null;
   readonly joinedAt: Date;
   readonly tenantStatus: string;
+  /** This lab asks everyone for two-step sign in (REQ-SET-08). */
+  readonly labRequiresMfa: boolean;
   readonly roles: readonly string[];
 }
 
@@ -111,9 +113,11 @@ export async function findOwnMembership(tx: TenantDb): Promise<OwnMembership | n
   const [r] = await rows(
     tx,
     sql`SELECT m.id, m.status, m.lab_signout_at, m.joined_at, t.status AS tenant_status,
+               coalesce(bool_or(s.require_mfa), false) AS lab_requires_mfa,
                coalesce(array_agg(r.role::text ORDER BY r.role) FILTER (WHERE r.id IS NOT NULL), '{}') AS roles
           FROM app.memberships m
           JOIN app.tenants t ON t.id = m.tenant_id
+          LEFT JOIN app.lab_security_settings s ON s.tenant_id = m.tenant_id
           LEFT JOIN app.membership_roles r
             ON r.tenant_id = m.tenant_id AND r.membership_id = m.id AND r.revoked_at IS NULL
          WHERE m.user_id = app.current_user_id()
@@ -126,13 +130,19 @@ export async function findOwnMembership(tx: TenantDb): Promise<OwnMembership | n
     labSignoutAt: atOrNull(r['lab_signout_at']),
     joinedAt: at(r['joined_at']),
     tenantStatus: str(r['tenant_status']),
+    labRequiresMfa: r['lab_requires_mfa'] === true,
     roles: list(r['roles']),
   };
 }
 
-/** Notes on the caller's session that it opened this lab, for their device list (A-01). */
-export async function rememberOpened(tx: TenantDb, sessionId: string): Promise<void> {
-  await tx.execute(sql`SELECT identity.session_opened_lab(${sessionId})`);
+/**
+ * Notes on the caller's session that it opened this lab, for their device list
+ * (A-01). The session takes on the lab's idle limit if that is shorter than what
+ * it has. Returns the minutes that now apply (REQ-SET-08).
+ */
+export async function rememberOpened(tx: TenantDb, sessionId: string): Promise<number> {
+  const [r] = await rows(tx, sql`SELECT identity.session_opened_lab(${sessionId}) AS minutes`);
+  return Number(r?.['minutes']);
 }
 
 /** True when the calling user is the one active Lab Admin of the current lab (REQ-ACC-10). */

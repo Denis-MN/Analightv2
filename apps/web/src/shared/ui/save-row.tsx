@@ -7,10 +7,13 @@ export function SaveRow({
   dirty,
   busy,
   onCancel,
+  note,
 }: {
   readonly dirty: boolean;
   readonly busy: boolean;
   readonly onCancel: () => void;
+  /** At the left, for example who changed the page last. */
+  readonly note?: string | null;
 }) {
   // A session that ended goes to sign in without a question: nothing can be saved.
   const leaving = useBlocker({
@@ -20,7 +23,8 @@ export function SaveRow({
   });
   return (
     <>
-      <div className="flex justify-end gap-2">
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {note && <p className="mr-auto text-subtle">{note}</p>}
         <Button variant="secondary" disabled={!dirty || busy} onClick={onCancel}>
           Cancel
         </Button>

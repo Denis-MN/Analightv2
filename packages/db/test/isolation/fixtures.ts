@@ -75,6 +75,9 @@ export const FIXTURES: Readonly<Record<string, FixtureEntry>> = {
     size_bytes: 1,
     sha256: '0'.repeat(64),
   }),
+  // P1-02a. One row per lab for each settings page.
+  'app.lab_security_settings': () => ({ updated_by: '00000000-0000-4000-8000-000000000001' }),
+  'app.lab_payment_settings': () => ({ updated_by: '00000000-0000-4000-8000-000000000001' }),
   // P0-10a. Work a lab's change asks for. sealed is opaque to the database.
   'app.outbox': () => ({
     topic: 'email.invitation',

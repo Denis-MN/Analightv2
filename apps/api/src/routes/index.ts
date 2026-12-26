@@ -9,6 +9,7 @@ import { registerAuthRoutes, type IdentityDeps } from './auth.js';
 import type { FileStorage } from '../files/storage.js';
 import type { Pictures } from '../pictures/client.js';
 import { registerFileRoutes } from './files.js';
+import { registerLabSettingsRoutes } from './lab-settings.js';
 import { registerTenancyRoutes } from './tenancy.js';
 
 export function registerRoutes(
@@ -42,6 +43,7 @@ export function registerRoutes(
   });
   registerAuthRoutes(app, deps, identity, add);
   registerTenancyRoutes(app, deps, identity, add);
+  registerLabSettingsRoutes(app, deps, identity.email, add);
   registerFileRoutes(app, deps, storage, pictures, identity.email, add);
 
   const missing = API_ROUTES.filter((r) => !served.includes(r)).map((r) => r.id);

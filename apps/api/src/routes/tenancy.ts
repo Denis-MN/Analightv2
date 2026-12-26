@@ -221,13 +221,14 @@ export function registerTenancyRoutes(
 
   add(app, deps, labContext, async ({ db, lab: me, session }) => {
     const current = labSummary(await lab(db));
-    await tenancy.rememberOpened(db, session.sessionId);
+    const idleMinutes = await tenancy.rememberOpened(db, session.sessionId);
     return {
       lab: current,
       membershipId: me.membershipId,
       roles: [...me.roles].sort(),
       permissions: [...me.permissions].sort(),
       grantableRoles: grantableRoles(me.permissions),
+      idleMinutes,
     };
   });
 

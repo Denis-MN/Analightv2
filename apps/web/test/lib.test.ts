@@ -9,7 +9,7 @@ import { WEB_SECURITY_HEADERS } from '../security-headers.js';
 import { solveCaptcha } from '../src/features/auth/captcha.js';
 import { NAV_ITEMS, visibleItems } from '../src/features/workspace/navigation.js';
 import { ApiError, call, handleSessionProblems, setCsrfToken } from '../src/shared/lib/api.js';
-import { clock, idlePhase, IDLE_LIMIT_MS } from '../src/shared/lib/idle.js';
+import { clock, idlePhase, keepAliveMs } from '../src/shared/lib/idle.js';
 import { initials, roleNames } from '../src/shared/lib/labels.js';
 import { safeReturnTo } from '../src/shared/lib/return-to.js';
 import { lock } from '@labflow/contracts';
@@ -94,11 +94,16 @@ describe('captcha', () => {
 });
 
 describe('idle clock', () => {
-  it('warns at 13 minutes and expires at 15, also after a long sleep', () => {
-    expect(idlePhase(0, 12.9 * 60_000).kind).toBe('active');
-    expect(idlePhase(0, 13 * 60_000)).toEqual({ kind: 'warning', secondsLeft: 120 });
-    expect(idlePhase(0, IDLE_LIMIT_MS).kind).toBe('expired');
-    expect(idlePhase(0, 8 * 3_600_000).kind).toBe('expired');
+  const MINUTE = 60_000;
+  it('warns 2 minutes before the limit the lab chose, also after a long sleep', () => {
+    expect(idlePhase(0, 12.9 * MINUTE, 15 * MINUTE).kind).toBe('active');
+    expect(idlePhase(0, 13 * MINUTE, 15 * MINUTE)).toEqual({ kind: 'warning', secondsLeft: 120 });
+    expect(idlePhase(0, 15 * MINUTE, 15 * MINUTE).kind).toBe('expired');
+    expect(idlePhase(0, 8 * 60 * MINUTE, 15 * MINUTE).kind).toBe('expired');
+    expect(idlePhase(0, 3 * MINUTE, 5 * MINUTE).kind).toBe('warning');
+    expect(idlePhase(0, 27 * MINUTE, 30 * MINUTE).kind).toBe('active');
+    expect(keepAliveMs(5 * MINUTE)).toBe(MINUTE);
+    expect(keepAliveMs(30 * MINUTE)).toBe(4 * MINUTE);
     expect(clock(112)).toBe('1:52');
     expect(clock(5)).toBe('0:05');
   });

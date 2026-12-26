@@ -51,6 +51,8 @@ export interface SessionRecord {
   readonly rotatedAt: Date;
   /** The cookie held the value from before the last rotation. */
   readonly matchedPrevious: boolean;
+  /** The shortest idle limit of the labs it opened. null before the first one. */
+  readonly idleMinutes: number | null;
   /** The database clock, so every time comparison uses one clock. */
   readonly now: Date;
 }
@@ -268,6 +270,7 @@ type Column =
   | 'key_id'
   | 'last_activity_at'
   | 'last_lab_id'
+  | 'idle_minutes'
   | 'last_step'
   | 'matched_previous'
   | 'mfa_enabled'
@@ -385,6 +388,7 @@ function storeFor(client: PoolClient): IdentityStore {
         lastActivityAt: date(r.last_activity_at),
         rotatedAt: date(r.rotated_at),
         matchedPrevious: r.matched_previous === true,
+        idleMinutes: typeof r.idle_minutes === 'number' ? r.idle_minutes : null,
         now: date(r.now),
       };
     },

@@ -95,7 +95,13 @@ export const meAs = (state: Me['session']['state'] = 'active', sharedComputer = 
     emailVerified: true,
     backupCodesLeft: 0,
   },
-  session: { state, mfaFresh: false, sharedComputer, expiresAt: '2030-01-01T00:00:00.000Z' },
+  session: {
+    state,
+    mfaFresh: false,
+    sharedComputer,
+    idleMinutes: 15,
+    expiresAt: '2030-01-01T00:00:00.000Z',
+  },
 });
 
 export const labA: Lab = {
@@ -129,6 +135,7 @@ export function withLabs(api: FakeApi, ...labs: Lab[]): FakeApi {
         roles,
         permissions: ['profile.self'],
         grantableRoles: [],
+        idleMinutes: 15,
       },
       `/labs/${lab.id}/context`,
     );

@@ -6,7 +6,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { AlertDialog } from 'radix-ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { call } from '../../shared/lib/api.js';
-import { clock, idlePhase, KEEP_ALIVE_MS } from '../../shared/lib/idle.js';
+import { clock, idlePhase, keepAliveMs } from '../../shared/lib/idle.js';
 import { locked, lockNow, meQuery } from '../../shared/lib/session.js';
 import { onOtherTab, tellOtherTabs } from '../../shared/lib/tabs.js';
 import { Button } from '../../shared/ui/button.js';
@@ -14,7 +14,7 @@ import { usePortal } from '../../shared/ui/portal.js';
 
 const ACTIVITY = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart'] as const;
 
-export function IdleGuard() {
+export function IdleGuard({ limitMs }: { readonly limitMs: number }) {
   const client = useQueryClient();
   const portal = usePortal();
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
@@ -38,19 +38,21 @@ export function IdleGuard() {
   useEffect(() => {
     last.current = Date.now();
     lastTold.current = Date.now();
+  }, []);
+  useEffect(() => {
     const active = (): void => {
       // Once the warning shows, only its buttons count.
       if (warning.current || locked.get()) return;
       const now = Date.now();
       // The clock may have jumped (a laptop that slept): don't let the first
       // touch hide that the time ran out.
-      if (idlePhase(last.current, now).kind !== 'active') return;
+      if (idlePhase(last.current, now, limitMs).kind !== 'active') return;
       last.current = now;
-      if (now - lastTold.current > KEEP_ALIVE_MS) void keepAlive();
+      if (now - lastTold.current > keepAliveMs(limitMs)) void keepAlive();
     };
     const tick = (): void => {
       if (locked.get()) return;
-      const phase = idlePhase(last.current, Date.now());
+      const phase = idlePhase(last.current, Date.now(), limitMs);
       warning.current = phase.kind === 'warning';
       setSecondsLeft(phase.kind === 'warning' ? phase.secondsLeft : null);
       if (phase.kind === 'expired') void lockNow();
@@ -72,7 +74,7 @@ export function IdleGuard() {
       stop();
       unlocked();
     };
-  }, [keepAlive]);
+  }, [keepAlive, limitMs]);
 
   const stay = (): void => {
     warning.current = false;

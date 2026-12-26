@@ -61,6 +61,7 @@ export const headerSessions: Authenticator = {
         typeof mfaAge === 'string' ? new Date(now.getTime() - Number(mfaAge) * 1000) : null,
       sharedComputer: false,
       expiresAt: new Date(now.getTime() + 3600_000),
+      idleMinutes: 15,
       now,
     };
     return Promise.resolve(session);
@@ -181,7 +182,11 @@ export class FakeMemberships implements MembershipSource {
     labId: string,
     permissions: readonly Permission[] = PERMISSIONS,
     tenantStatus: TenantStatus = 'active',
-    extra: { roles?: readonly RoleKey[]; labSignoutAt?: Date | null } = {},
+    extra: {
+      roles?: readonly RoleKey[];
+      labSignoutAt?: Date | null;
+      labRequiresMfa?: boolean;
+    } = {},
   ): void {
     this.rows.set(`${userId}/${labId}`, {
       membershipId: randomUUID(),
@@ -189,6 +194,7 @@ export class FakeMemberships implements MembershipSource {
       roles: new Set(extra.roles ?? []),
       permissions: new Set(permissions),
       labSignoutAt: extra.labSignoutAt ?? null,
+      labRequiresMfa: extra.labRequiresMfa ?? false,
     });
   }
   find(q: { userId: string; labId: string }): Promise<Membership | null> {

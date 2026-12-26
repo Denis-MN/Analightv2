@@ -3,6 +3,8 @@
 // end against a fake API. REQ-ACC-02, 06, 08 to 11, 16, SET-01, SET-06.
 import {
   getLabSettings,
+  getPaymentSettings,
+  getSecuritySettings,
   grantableRoles,
   labContext,
   listInvitations,
@@ -99,6 +101,7 @@ function inLabAs(roles: RoleKey[], status: 'active' | 'suspended' = 'active'): v
       roles,
       permissions: [...permissions],
       grantableRoles: grantableRoles(permissions),
+      idleMinutes: 15,
     },
     `${LAB}/context`,
   );
@@ -189,6 +192,7 @@ describe('staff (W-19)', () => {
         roles: ['lab_admin'],
         permissions: [...permissions],
         grantableRoles: grantableRoles(permissions),
+        idleMinutes: 15,
       },
       `/labs/${LAB_B}/context`,
     );
@@ -643,5 +647,171 @@ describe('lab settings (W-20, W-25)', () => {
       expect(api.calls(`GET ${LAB}/settings`)).toHaveLength(2);
     });
     expect(value('P.O. Box')).toBe('42');
+  });
+});
+
+describe('payments (W-22, REQ-SET-03, SEC-B-27)', () => {
+  const url = `${LAB}/settings/payments`;
+  const route = `PUT ${url}`;
+  type Payments = AnswerOf<typeof getPaymentSettings>;
+  const none: Payments = {
+    mpesa: { kind: 'none' },
+    bank: null,
+    version: 0,
+    changedAt: null,
+    changedBy: null,
+  };
+  const openPayments = async (values = none) => {
+    api.answer(getPaymentSettings, values, url);
+    open('/l/test-lab-a/settings/payments');
+    await screen.findByRole('heading', { name: 'M-Pesa' });
+  };
+
+  it('sets a Paybill with a fixed account, asks for a code, and shows the invoice line', async () => {
+    inLabAs(['lab_admin']);
+    await openPayments();
+    expect(screen.getByText(/^No payment details yet/)).toBeTruthy();
+    expect(screen.getByText(/every Lab Admin gets an email/)).toBeTruthy();
+    await click('Paybill', 'radio');
+    await user.type(screen.getByLabelText('Paybill number'), '12');
+    await user.selectOptions(screen.getByLabelText('Account number on invoices'), 'fixed');
+    await click('Save');
+    expect(screen.getByText('Enter the Paybill number, 5 to 8 digits.')).toBeTruthy();
+    expect(screen.getByText(/^Enter the account number\./)).toBeTruthy();
+    expect(api.calls(route)).toHaveLength(0);
+    await user.clear(screen.getByLabelText('Paybill number'));
+    await user.type(screen.getByLabelText('Paybill number'), '000000');
+    await user.type(screen.getByLabelText('Account number'), 'TEST 1');
+    expect(screen.getByText('M-Pesa Paybill 000000. Account number: TEST 1.')).toBeTruthy();
+    const mpesa = {
+      kind: 'paybill' as const,
+      number: '000000',
+      reference: { kind: 'fixed' as const, account: 'TEST 1' },
+    };
+    needsCode(route, {
+      body: {
+        mpesa,
+        bank: null,
+        version: 1,
+        changedAt: '2026-12-26T09:00:00.000Z',
+        changedBy: 'Test User 1',
+      },
+    });
+    await click('Save');
+    await typeCode();
+    expect(await screen.findByText('Settings saved')).toBeTruthy();
+    expect(screen.getByText('Last changed 26 Dec 2026 by Test User 1')).toBeTruthy();
+    expect(api.calls(route).at(-1)?.body).toEqual({ version: 0, mpesa, bank: null });
+  });
+
+  it('wants all the bank details or none, and marks what the API refuses', async () => {
+    inLabAs(['lab_admin']);
+    await openPayments({ ...none, mpesa: { kind: 'till', number: '00000' }, version: 2 });
+    await user.type(screen.getByLabelText('Bank'), 'Test Bank');
+    await click('Save');
+    expect(screen.getAllByText('Fill in this field, or empty all the bank fields.')).toHaveLength(
+      2,
+    );
+    await user.type(screen.getByLabelText('Account name'), 'Test Lab A');
+    await user.type(screen.getByLabelText('Bank account number'), '000-000');
+    api.on(
+      route,
+      problem('VALIDATION_FAILED', {
+        errors: [{ pointer: '/body/bank/accountName', code: 'invalid', message: 'x' }],
+      }),
+    );
+    await click('Save');
+    expect(await screen.findByText('Check this field.')).toBeTruthy();
+    expect(screen.getByLabelText('Account name').getAttribute('aria-invalid')).toBe('true');
+    expect(api.calls(route)[0]?.body).toEqual({
+      version: 2,
+      mpesa: { kind: 'till', number: '00000' },
+      bank: {
+        name: 'Test Bank',
+        branch: null,
+        accountName: 'Test Lab A',
+        accountNumber: '000-000',
+      },
+    });
+  });
+
+  it('is read only for an Auditor', async () => {
+    inLabAs(['auditor']);
+    await openPayments({ ...none, mpesa: { kind: 'till', number: '00000' }, version: 1 });
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Till number' }).disabled).toBe(
+      true,
+    );
+    expect(screen.getByLabelText('Paybill').closest('fieldset')?.disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+  });
+});
+
+describe('security (W-26, REQ-SET-08)', () => {
+  const url = `${LAB}/settings/security`;
+  const route = `PUT ${url}`;
+  const saved: AnswerOf<typeof getSecuritySettings> = {
+    idleMinutes: 15,
+    requireMfa: false,
+    staff: 3,
+    withoutMfa: 2,
+    version: 0,
+    changedAt: null,
+    changedBy: null,
+  };
+  const openSecurity = async () => {
+    api.answer(getSecuritySettings, saved, url);
+    open('/l/test-lab-a/settings/security');
+    await screen.findByRole('heading', { name: 'Security' });
+  };
+
+  it('changes both settings with a code, and the shorter lock applies here at once', async () => {
+    inLabAs(['lab_admin']);
+    await openSecurity();
+    expect(screen.getByText(/2 of 3 staff haven't set up two-step sign in/)).toBeTruthy();
+    await user.selectOptions(screen.getByLabelText('Lock after inactivity'), '5 minutes');
+    await click('Require two-step sign in for all staff', 'switch');
+    needsCode(route, () => {
+      const permissions = permissionsOf(['lab_admin']);
+      api.answer(
+        labContext,
+        {
+          lab: { id: LAB_A, slug: labA.slug, name: labA.name, status: 'active' },
+          membershipId: admin.id,
+          roles: ['lab_admin'],
+          permissions: [...permissions],
+          grantableRoles: grantableRoles(permissions),
+          idleMinutes: 5,
+        },
+        `${LAB}/context`,
+      );
+      return { body: { ...saved, idleMinutes: 5, requireMfa: true, version: 1 } };
+    });
+    await click('Save');
+    await typeCode();
+    expect(await screen.findByText('Settings saved')).toBeTruthy();
+    expect(api.calls(route).at(-1)?.body).toEqual({
+      version: 0,
+      idleMinutes: 5,
+      requireMfa: true,
+    });
+    const later = Date.now() + 3 * 60_000 + 2_000;
+    vi.spyOn(Date, 'now').mockReturnValue(later);
+    expect(
+      await screen.findByRole('alertdialog', { name: 'Still there?' }, { timeout: 3_000 }),
+    ).toBeTruthy();
+    vi.mocked(Date.now).mockRestore();
+  });
+
+  it('lists who has not set it up', async () => {
+    inLabAs(['lab_admin']);
+    staff([person(1, { mfaEnabled: true }), person(2), person(3, { status: 'suspended' })]);
+    await openSecurity();
+    await click('See who', 'link');
+    await screen.findByRole('heading', { name: 'Members' });
+    expect(screen.getByText('Test User 2')).toBeTruthy();
+    expect(screen.queryByText('Test User 1')).toBeNull();
+    expect(screen.queryByText('Test User 3')).toBeNull();
+    await click('Show everyone', 'link');
+    expect(await screen.findByText('Test User 1')).toBeTruthy();
   });
 });

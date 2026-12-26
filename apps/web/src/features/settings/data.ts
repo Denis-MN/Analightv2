@@ -1,11 +1,42 @@
-import { getLabSettings, type AnswerOf } from '@labflow/contracts';
+import {
+  getLabSettings,
+  getPaymentSettings,
+  getSecuritySettings,
+  type AnswerOf,
+} from '@labflow/contracts';
 import { queryOptions } from '@tanstack/react-query';
 import { call } from '../../shared/lib/api.js';
 
 export type LabSettings = AnswerOf<typeof getLabSettings>;
+export type PaymentSettings = AnswerOf<typeof getPaymentSettings>;
+export type SecuritySettings = AnswerOf<typeof getSecuritySettings>;
 
 export const settingsQuery = (labId: string) =>
   queryOptions({
     queryKey: ['lab', labId, 'settings'],
     queryFn: () => call(getLabSettings, { params: { labId } }),
   });
+
+export const paymentsQuery = (labId: string) =>
+  queryOptions({
+    queryKey: ['lab', labId, 'settings', 'payments'],
+    queryFn: () => call(getPaymentSettings, { params: { labId } }),
+  });
+
+export const securityQuery = (labId: string) =>
+  queryOptions({
+    queryKey: ['lab', labId, 'settings', 'security'],
+    queryFn: () => call(getSecuritySettings, { params: { labId } }),
+  });
+
+const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+
+/** "Last changed 26 Dec 2026 by Test User 1". Nothing before the first save. */
+export function lastChanged(page: {
+  readonly changedAt: string | null;
+  readonly changedBy: string | null;
+}): string | null {
+  if (page.changedAt === null) return null;
+  const by = page.changedBy === null ? '' : ` by ${page.changedBy}`;
+  return `Last changed ${day.format(new Date(page.changedAt))}${by}`;
+}
