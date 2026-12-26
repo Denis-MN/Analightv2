@@ -131,6 +131,16 @@ export const ERRORS = {
     title: 'Conflict',
     detail: 'Your catalogue has as many entries as it can hold. Contact support.',
   },
+  PATIENT_DEACTIVATED: {
+    status: 409,
+    title: 'Conflict',
+    detail: 'This patient is deactivated. A Lab Admin can bring them back.',
+  },
+  BOOKING_STATE_CONFLICT: {
+    status: 409,
+    title: 'Conflict',
+    detail: 'This booking has already arrived or been cancelled. Reload to see it as it is now.',
+  },
   PATIENT_STATE_CONFLICT: {
     status: 409,
     title: 'Conflict',

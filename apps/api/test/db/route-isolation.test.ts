@@ -127,6 +127,7 @@ const TEST = {
   ranges: [],
   tests: [],
 };
+const BOOKED = { date: '2099-01-31', time: '09:30', tests: [], notes: null };
 async function addCategory(lab: string): Promise<string> {
   const r = await ask('POST', `/labs/${lab}/catalog/categories`, {
     name: `Synthetic ${randomUUID()}`,
@@ -175,6 +176,12 @@ const RECORDS: Readonly<Record<string, (lab: string, route: string) => Promise<s
     }
     return id;
   },
+  bookingId: async (lab) => {
+    const body = { ...BOOKED, patientId: await addPatient(lab) };
+    const r = await ask('POST', `/labs/${lab}/bookings`, body, true);
+    expect(r.statusCode, r.body).toBe(201);
+    return r.json<{ id: string }>().id;
+  },
   categoryId: (lab) => addCategory(lab),
   subcategoryId: async (lab) => {
     const category = await addCategory(lab);
@@ -201,6 +208,9 @@ const BODIES: Record<string, object> = {
   updatePatient: { version: 1, residence: 'Another Town' },
   deactivatePatient: { reason: 'mistake' },
   reactivatePatient: {},
+  updateBooking: { ...BOOKED, version: 1, notes: 'Synthetic note' },
+  arriveBooking: {},
+  cancelBooking: { reason: 'Synthetic reason' },
   setCatalogPrice: { version: 1, price: '1' },
   deactivateCatalogItem: {},
   reactivateCatalogItem: {},
@@ -240,6 +250,8 @@ async function everythingIn(lab: string): Promise<unknown> {
     'app.panel_components',
     'app.reference_ranges',
     'app.catalog_prices',
+    'app.bookings',
+    'app.booking_items',
     'audit.audit_events',
   ]) {
     const [name, relation] = table.split('.') as [string, string];

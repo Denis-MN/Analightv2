@@ -134,6 +134,12 @@ export const FIXTURES: Readonly<Record<string, FixtureEntry>> = {
     amount: 1,
     set_by: '00000000-0000-4000-8000-000000000001',
   }),
+  // P1-06a. The patient and the test come from the lab's own rows above.
+  'app.bookings': () => ({
+    scheduled_at: new Date(Date.now() + 86_400_000).toISOString(),
+    booked_by: '00000000-0000-4000-8000-000000000001',
+  }),
+  'app.booking_items': () => ({}),
   'app.tenant_counters': () => ({ kind: 'patient', period: 0, last_value: 1 }),
   // P0-10a. Work a lab's change asks for. sealed is opaque to the database.
   'app.outbox': () => ({

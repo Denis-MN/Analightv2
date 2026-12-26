@@ -8,6 +8,7 @@ import { issueCsrfToken } from '../http/security.js';
 import { registerAuthRoutes, type IdentityDeps } from './auth.js';
 import type { FileStorage } from '../files/storage.js';
 import type { Pictures } from '../pictures/client.js';
+import { registerBookingRoutes } from './bookings.js';
 import { registerCatalogRoutes } from './catalog.js';
 import { registerFileRoutes } from './files.js';
 import { registerLabSettingsRoutes } from './lab-settings.js';
@@ -48,6 +49,7 @@ export function registerRoutes(
   registerLabSettingsRoutes(app, deps, storage, pictures, identity.email, add);
   registerPatientRoutes(app, deps, add);
   registerCatalogRoutes(app, deps, add);
+  registerBookingRoutes(app, deps, add);
   registerFileRoutes(app, deps, storage, pictures, identity.email, add);
 
   const missing = API_ROUTES.filter((r) => !served.includes(r)).map((r) => r.id);
