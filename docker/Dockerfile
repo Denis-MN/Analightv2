@@ -1,15 +1,16 @@
 # The production images (P0-13, D-76, NFR-07, ADR-014).
 #
-#   app   API, worker and migrations. One image, three commands:
+#   app   API, worker and migrations. One image, four commands:
 #           node apps/api/dist/main.js            the API
 #           node apps/worker/dist/main.js         the worker
 #           node packages/db/dist/client/migrate-cli.js   migrations, as the owner
+#           node apps/api/dist/platform/first-owners-cli.js   once, as the owner
 #   web   the built web app, served by nginx, which also passes /api to the API
 #
 # Base images are pinned by digest (SEC-C-07). Alpine's own security fixes come out
 # faster than new base images, so both images take them when they are built. Alpine
 # signs them, and the SBOM says which versions went in. No secrets, no source, no tests, no
-# dev dependencies and nothing that makes accounts (SEC-C-44). tests/prod checks it.
+# dev dependencies and nothing that makes test accounts (SEC-C-44). tests/prod checks it.
 #
 #   docker build -f docker/Dockerfile --target app -t labflow-app .
 

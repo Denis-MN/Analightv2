@@ -97,6 +97,11 @@ export class FakeIdp implements IdentityProvider {
     }
     return Promise.resolve(true);
   }
+  deleteUser(userId: string): Promise<void> {
+    const found = [...this.users].find(([, u]) => u.id === userId);
+    if (found) this.users.delete(found[0]);
+    return Promise.resolve();
+  }
 }
 
 /** The real outbox writer, which also remembers what it was asked to send. */

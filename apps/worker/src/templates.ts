@@ -104,6 +104,17 @@ function words(email: Email): { subject: string; body: string[] } {
           NOT_YOU,
         ],
       };
+    case 'platform_owner_added':
+      return {
+        subject: `You are now a platform owner of ${PRODUCT_NAME}`,
+        body: [
+          `You are one of the first two platform owners of ${PRODUCT_NAME}. An account was made for this address.`,
+          'Set your password here. Type this email address and we send you a link:',
+          email.resetLink,
+          'Turn on two-step sign in as soon as you are in. The platform tools will need it.',
+          "If you didn't expect this, don't set a password, and tell the person who runs the platform.",
+        ],
+      };
     case 'failed_sign_ins':
       return {
         subject: 'Failed attempts to sign in',

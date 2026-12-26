@@ -23,6 +23,11 @@ const ALL: Email[] = [
   },
   { kind: 'reset_password', to, link },
   { kind: 'password_changed', to, at: '2026-12-25T07:42:00.000Z' },
+  {
+    kind: 'platform_owner_added',
+    to,
+    resetLink: 'https://app.example.test/forgot-password',
+  },
   { kind: 'backup_codes_replaced', to, at: '2026-12-25T07:42:00.000Z' },
   {
     kind: 'failed_sign_ins',

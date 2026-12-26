@@ -19,13 +19,14 @@ describe('the app image', () => {
     own = files.filter((f) => !f.includes('/node_modules/'));
   });
 
-  it('holds what the three commands need', () => {
+  it('holds what the four commands need', () => {
     for (const file of [
       '/app/apps/api/dist/main.js',
       '/app/apps/api/dist/healthcheck.js',
       '/app/apps/api/assets/breached-passwords.bin',
       '/app/apps/worker/dist/main.js',
       '/app/apps/worker/dist/healthcheck.js',
+      '/app/apps/api/dist/platform/first-owners-cli.js',
       '/app/packages/db/dist/client/migrate-cli.js',
       '/app/packages/db/migrations/0000_foundations.sql',
     ]) {
@@ -33,7 +34,7 @@ describe('the app image', () => {
     }
   });
 
-  it('has nothing that makes accounts, labs or buckets (SEC-C-44)', () => {
+  it('has nothing that makes test accounts, labs or buckets (SEC-C-44)', () => {
     const bad = own.filter(
       (f) => f.includes('/dev/') || /seed-(cli|people)|seed\/data|local-bucket/.test(f),
     );

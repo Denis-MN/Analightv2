@@ -184,6 +184,26 @@ This is an automatic email. Nobody reads replies to it.
 "
 `;
 
+exports[`renderEmail() > platform_owner_added 1`] = `
+"Subject: You are now a platform owner of LabFlow
+
+Hello,
+
+You are one of the first two platform owners of LabFlow. An account was made for this address.
+
+Set your password here. Type this email address and we send you a link:
+
+https://app.example.test/forgot-password
+
+Turn on two-step sign in as soon as you are in. The platform tools will need it.
+
+If you didn't expect this, don't set a password, and tell the person who runs the platform.
+
+LabFlow, built by Analight
+This is an automatic email. Nobody reads replies to it.
+"
+`;
+
 exports[`renderEmail() > reset_password 1`] = `
 "Subject: Reset your password
 

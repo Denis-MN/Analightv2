@@ -15,6 +15,8 @@ export interface IdentityProvider {
    * nothing. False when another user of the login service has it.
    */
   setEmail(userId: string, email: string): Promise<boolean>;
+  /** Takes back an account that was just made. Never for an account in use. */
+  deleteUser(userId: string): Promise<void>;
 }
 
 export class IdentityProviderError extends Error {
@@ -119,6 +121,12 @@ export function goTrue(options: GoTrueOptions): IdentityProvider {
       if (r.status !== 200)
         throw new IdentityProviderError(`set email failed (${String(r.status)})`);
       return true;
+    },
+    async deleteUser(userId) {
+      if (!UUID.test(userId)) throw new IdentityProviderError('bad user id');
+      const r = await admin(`/admin/users/${userId}`, 'DELETE', { should_soft_delete: false });
+      if (r.status !== 200)
+        throw new IdentityProviderError(`delete user failed (${String(r.status)})`);
     },
   };
 }

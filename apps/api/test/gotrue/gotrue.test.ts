@@ -63,6 +63,17 @@ describe('GoTrue adapter, real service', () => {
     expect(await idp.checkPassword(before, PASSWORD)).toBe(id);
   });
 
+  it('takes back an account, so the address is free again (P1-01d)', async () => {
+    const idp = goTrue({ url: URL_, adminToken: adminToken() });
+    const address = email();
+    const id = await idp.createUser(address, PASSWORD);
+    await expect(idp.createUser(address, PASSWORD)).rejects.toThrow(IdentityProviderError);
+    await idp.deleteUser(id);
+    expect(await idp.checkPassword(address, PASSWORD)).toBeNull();
+    expect(await idp.createUser(address, PASSWORD)).not.toBe(id);
+    await expect(idp.deleteUser(randomUUID())).rejects.toThrow(IdentityProviderError);
+  });
+
   it('revokes the password-grant session straight away', async () => {
     const seen: string[] = [];
     const spy: typeof fetch = async (input, init) => {
