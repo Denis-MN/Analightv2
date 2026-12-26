@@ -173,7 +173,7 @@ exports[`renderEmail() > invoice_footer_changed 1`] = `
 
 Hello,
 
-Test User 2 changed the text at the bottom of invoices of Test Lab A. New invoices show the new text.
+Test User 2 changed the text at the bottom of Test Lab A's invoices. New invoices show the new text.
 
 When: 25 Dec 2026, 10:42 (East Africa Time)
 
@@ -251,7 +251,7 @@ When: 25 Dec 2026, 10:42 (East Africa Time)
 
 Every Lab Admin gets this email, and so does the person it is about.
 
-If you did not expect this, talk to the person who did it. If you are still a Lab Admin, open Staff and Lab settings and check what else changed. If that person didn't make the change, they should set a new password at once.
+If you did not expect this, ask Test User 3. If they didn't leave, they should set a new password at once, and you should open Staff and Lab settings and check what else changed.
 
 LabFlow, built by Analight
 This is an automatic email. Nobody reads replies to it.

@@ -5,8 +5,8 @@ import { randomInt, randomUUID } from 'node:crypto';
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 import { sql, type SQL } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { HEADERS, type RoleKey } from '@labflow/contracts';
-import { createDatabase, type Database } from '@labflow/db';
+import { HEADERS, PATIENTS_SHOWN_PER_HOUR, type RoleKey } from '@labflow/contracts';
+import { createDatabase, patients, type Database } from '@labflow/db';
 import { buildApp } from '../../src/app.js';
 import { initialsOf } from '../../src/routes/patients.js';
 import {
@@ -499,25 +499,54 @@ describe('who sees patients, and what is recorded (REQ-CMP-01, SEC-B-15)', () =>
     );
   });
 
-  it('records every look at a record, and an Auditor also when searching', async () => {
+  it('records every look and every search, with counts and never the words (SEC-C-71)', async () => {
     const { lab, desk, add, one, search } = await setUp();
     const { id } = await add();
-    await search({ term: 'Test' });
-    expect(await reads(lab)).toEqual([]);
+    await search({ term: 'Synthetic nobody' });
     await one(id);
     const auditor = await join(lab, 'auditor');
-    await search({ term: 'Synthetic words' }, auditor);
+    await search({ term: 'Test' }, auditor);
     const look = { entity_type: 'patient', entity_id: id, changes: null };
+    const searched = { action: 'read.search_patients', entity_type: 'lab', entity_id: lab };
     expect(await reads(lab)).toEqual([
+      { ...searched, actor_user_id: desk, changes: { shown: 0, total: 0 } },
       { ...look, action: 'read.get_patient', actor_user_id: desk },
-      {
-        action: 'read.search_patients',
-        entity_type: 'lab',
-        entity_id: lab,
-        actor_user_id: auditor,
-        changes: null,
-      },
+      { ...searched, actor_user_id: auditor, changes: { shown: 1, total: 1 } },
     ]);
+  });
+
+  it('pauses the searches of one person who was shown 3,000 patients in an hour (SEC-C-71)', async () => {
+    const { lab, desk, add, search } = await setUp();
+    await add();
+    // What 119 full pages and one of 24 leave in the log.
+    const past = (user: string, shown: number) =>
+      db.withTenant({ tenantId: lab, userId: user, requestId: 'test-setup' }, (tx) =>
+        patients.recordSearch(tx, lab, shown, 5000),
+      );
+    await past(desk, PATIENTS_SHOWN_PER_HOUR - 1);
+    const again = () => call(desk, 'POST', `/labs/${lab}/patients/search`, {});
+    // Several at once: only the one there is room for.
+    const answers = await Promise.all([again(), again(), again()]);
+    expect(answers.map((r) => r.statusCode).sort()).toEqual([200, 429, 429]);
+    const refused = await again();
+    expect(code(refused)).toBe('PATIENT_SEARCH_LIMIT');
+    const wait = Number(refused.headers['retry-after']);
+    expect(wait).toBeGreaterThan(3500);
+    expect(wait).toBeLessThanOrEqual(3600);
+    // A colleague goes on, and so does the same person in another lab.
+    expect((await search({}, await join(lab, 'receptionist'))).total).toBe(1);
+    const elsewhere = await setUp();
+    const [m] = await asOwner(
+      elsewhere.lab,
+      sql`INSERT INTO app.memberships (tenant_id, user_id)
+          VALUES (${elsewhere.lab}, ${desk}) RETURNING id`,
+    );
+    await asOwner(
+      elsewhere.lab,
+      sql`INSERT INTO app.membership_roles (tenant_id, membership_id, role)
+          VALUES (${elsewhere.lab}, ${String(m?.['id'])}, 'receptionist')`,
+    );
+    expect((await elsewhere.search({}, desk)).total).toBe(0);
   });
 
   it('can still search while the lab is suspended, but not change anything', async () => {

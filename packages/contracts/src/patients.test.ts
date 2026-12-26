@@ -51,6 +51,9 @@ describe('contracts that read by POST or record a look', () => {
     expect(() => defineRoute({ ...base, method: 'POST', reads: true, idempotent: true })).toThrow(
       /reads/,
     );
+    expect(() => defineRoute({ ...base, method: 'POST', recordsItself: true })).toThrow(
+      /recordsItself/,
+    );
     expect(() => defineRoute({ ...base, method: 'POST', recordsView: true })).toThrow(
       /recordsView/,
     );
