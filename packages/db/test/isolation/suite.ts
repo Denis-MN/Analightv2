@@ -445,7 +445,25 @@ export async function runIsolationSuite(input: SuiteInput): Promise<SuiteResult>
       for (const fk of t.fks) {
         const linked = valuesFor(t, me, { fk, lab: other });
         if (typeof linked === 'string') continue;
-        const r = await attempt(db, ctx(me), insertSql(t, linked));
+        let r = await attempt(db, ctx(me), insertSql(t, linked));
+        // A table with one row per lab turns any second row away first, which
+        // proves nothing about the key. So link the row the lab already has.
+        // Only the key's own refusal passes, as above.
+        const mine = rowId.get(`${t.name}:${me}`);
+        if (!r.ok && r.code === '23505' && mine) {
+          const links = fk.source
+            .filter((c) => c !== 'tenant_id')
+            .map((c) => sql`${sql.identifier(c)} = ${linked[c]}`);
+          r = await attempt(
+            db,
+            ctx(me),
+            sql`UPDATE ${ident(t)} SET ${sql.join(links, sql`, `)} WHERE ${idCol}::text = ${mine}`,
+          );
+          if (r.ok && r.rowCount !== 1) {
+            fail(t.name, 'cross-link', 'inconclusive: the update found no row');
+            continue;
+          }
+        }
         if (r.ok) {
           fail(t.name, 'cross-link', `FK ${fk.source.join(',')} linked to another lab`);
         } else if (r.code !== '23503') {
