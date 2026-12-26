@@ -614,6 +614,12 @@ describe('members (REQ-ACC-08 to 11, SEC-B-01)', () => {
     expect(list.json<{ data: { id: string }[] }>().data.map((m) => m.id)).not.toContain(techId);
     const [row] = await asOwner(lab, sql`SELECT status FROM app.memberships WHERE id = ${techId}`);
     expect(row?.['status']).toBe('removed');
+    // Their roles ended with it, by the admin who removed them. The history stays.
+    const roles = await asOwner(
+      lab,
+      sql`SELECT role, revoked_by FROM app.membership_roles WHERE membership_id = ${techId}`,
+    );
+    expect(roles).toEqual([{ role: 'lab_technician', revoked_by: admin.id }]);
     const again = await call('POST', `/labs/${lab}/members/${techId}/reactivate`, undefined, {
       as: admin,
     });
@@ -716,6 +722,39 @@ describe('invitations (REQ-ACC-06, D-38, SEC-B-32, SEC-B-35)', () => {
     expect(after.json<{ state: string }>().state).toBe('used');
     const list = await call('GET', `/labs/${lab}/invitations`, undefined, { as: admin });
     expect(list.json<{ data: { status: string }[] }>().data[0]?.status).toBe('accepted');
+  });
+
+  it('gives a removed person who comes back only the roles of the new invite (REQ-ACC-09, ACC-11)', async () => {
+    const { lab, admin } = await labWithAdmin();
+    const back = await newPerson();
+    const id = await addMember(lab, back, ['lab_admin', 'pathologist']);
+    const gone = await call(
+      'POST',
+      `/labs/${lab}/members/${id}/remove`,
+      { confirmLastApprover: true },
+      { as: admin },
+    );
+    expect(gone.statusCode).toBe(204);
+    const { token } = await invite(lab, admin, back.email, ['receptionist']);
+    expect((await call('POST', '/invitations/accept', { token }, { as: back })).statusCode).toBe(
+      200,
+    );
+    const ctx = await call('GET', `/labs/${lab}/context`, undefined, { as: back });
+    expect(ctx.json<{ roles: string[] }>().roles).toEqual(['receptionist']);
+  });
+
+  it('ends roles left over from a removal before that rule (REQ-ACC-09)', async () => {
+    const { lab, admin } = await labWithAdmin();
+    const back = await newPerson();
+    const id = await addMember(lab, back, ['lab_admin']);
+    await asOwner(
+      lab,
+      sql`UPDATE app.memberships SET status = 'removed', removed_at = now() WHERE id = ${id}`,
+    );
+    const { token } = await invite(lab, admin, back.email, ['auditor']);
+    await call('POST', '/invitations/accept', { token }, { as: back });
+    const ctx = await call('GET', `/labs/${lab}/context`, undefined, { as: back });
+    expect(ctx.json<{ roles: string[] }>().roles).toEqual(['auditor']);
   });
 
   it('works only for the invited, verified address', async () => {

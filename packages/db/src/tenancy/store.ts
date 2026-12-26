@@ -306,7 +306,22 @@ export async function setMemberStatus(
                version = version + 1, updated_at = now()
          WHERE id = ${membershipId} AND status = ANY (${allowed})`,
   );
-  return (r.rowCount ?? 0) === 1;
+  if ((r.rowCount ?? 0) !== 1) return false;
+  if (to === 'removed') await revokeAllRoles(tx, membershipId);
+  return true;
+}
+
+/**
+ * Ends every role the member holds and keeps the history. A removed person
+ * holds none, so coming back gives them only what the new invitation says
+ * (REQ-ACC-09, ACC-11).
+ */
+async function revokeAllRoles(tx: TenantDb, membershipId: string): Promise<void> {
+  await tx.execute(
+    sql`UPDATE app.membership_roles
+           SET revoked_at = now(), revoked_by = app.current_user_id(), updated_at = now()
+         WHERE membership_id = ${membershipId} AND revoked_at IS NULL`,
+  );
 }
 
 /** Ends access to this lab for the member's current sessions (SEC-B-12). */
@@ -442,6 +457,8 @@ export async function acceptInvitation(tx: TenantDb, invitation: Invitation): Pr
      RETURNING id`,
   );
   let membershipId = m ? str(m['id']) : null;
+  // Someone removed before removal ended roles may still hold old ones.
+  if (membershipId) await revokeAllRoles(tx, membershipId);
   if (!membershipId) {
     // Already a member (active or suspended): add the roles only.
     const [e] = await rows(
