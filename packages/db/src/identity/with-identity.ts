@@ -34,6 +34,7 @@ export interface UserProfile {
   readonly mfaEnabled: boolean;
   readonly emailVerified: boolean;
   readonly codesLeft: number;
+  readonly phone: string | null;
 }
 
 export interface SessionRecord {
@@ -120,6 +121,11 @@ export interface IdentityStore {
     phone: string | null;
   }): Promise<boolean>;
   userProfile(userId: string): Promise<UserProfile | null>;
+  /** Fields left out stay as they are. A null phone takes it off. */
+  updateProfile(
+    userId: string,
+    changes: { fullName?: string | undefined; phone?: string | null | undefined },
+  ): Promise<boolean>;
   markEmailVerified(userId: string): Promise<void>;
 
   createSession(session: NewSession): Promise<string | null>;
@@ -140,6 +146,8 @@ export interface IdentityStore {
   mfaEnable(userId: string, step: number, codeHashes: readonly string[]): Promise<boolean>;
   mfaAcceptStep(userId: string, step: number): Promise<boolean>;
   useRecoveryCode(userId: string, codeHash: string): Promise<boolean>;
+  /** Every old code stops. False when two-step sign in is off. */
+  replaceRecoveryCodes(userId: string, codeHashes: readonly string[]): Promise<boolean>;
 
   issueToken(token: {
     purpose: TokenPurpose;
@@ -250,6 +258,7 @@ type Column =
   | 'now'
   | 'ok'
   | 'old_email'
+  | 'phone'
   | 'rotated_at'
   | 'secret_enc'
   | 'session_id'
@@ -305,7 +314,16 @@ function storeFor(client: PoolClient): IdentityStore {
         mfaEnabled: r.mfa_enabled === true,
         emailVerified: r.email_verified === true,
         codesLeft: Number(r.codes_left),
+        phone: textOrNull(r.phone),
       };
+    },
+    updateProfile(userId, changes) {
+      return flag('SELECT identity.profile_update($1, $2, $3, $4) AS ok', [
+        uuid(userId),
+        changes.fullName ?? null,
+        changes.phone !== undefined,
+        changes.phone ?? null,
+      ]);
     },
     async markEmailVerified(userId) {
       await client.query('SELECT identity.mark_email_verified($1)', [uuid(userId)]);
@@ -431,6 +449,12 @@ function storeFor(client: PoolClient): IdentityStore {
       return flag('SELECT identity.recovery_code_use($1, $2) AS ok', [
         uuid(userId),
         digest(codeHash),
+      ]);
+    },
+    replaceRecoveryCodes(userId, codeHashes) {
+      return flag('SELECT identity.recovery_codes_replace($1, $2) AS ok', [
+        uuid(userId),
+        codeHashes.map(digest),
       ]);
     },
 

@@ -241,6 +241,31 @@ describe('sessions', () => {
   });
 });
 
+describe('own profile (P1-01b, REQ-ACC-19)', () => {
+  it('changes only what is sent, for that person only', async () => {
+    const [me, other] = [await newUser(), await newUser()];
+    const before = await run((s) => s.userProfile(other.userId));
+    expect(await run((s) => s.updateProfile(me.userId, { phone: '+254 700 000 000' }))).toBe(true);
+    expect(await run((s) => s.updateProfile(me.userId, { fullName: 'Test User 9' }))).toBe(true);
+    expect(await run((s) => s.userProfile(me.userId))).toMatchObject({
+      fullName: 'Test User 9',
+      phone: '+254 700 000 000',
+      email: me.email,
+    });
+    await run((s) => s.updateProfile(me.userId, { phone: null }));
+    expect((await run((s) => s.userProfile(me.userId)))?.phone).toBeNull();
+    expect(await run((s) => s.userProfile(other.userId))).toEqual(before);
+  });
+
+  it('does nothing for an unknown or disabled user', async () => {
+    const { userId } = await newUser();
+    await owner.query("UPDATE identity.users SET status = 'disabled' WHERE id = $1", [userId]);
+    for (const id of [userId, randomUUID()]) {
+      expect(await run((s) => s.updateProfile(id, { fullName: 'Test User 9' }))).toBe(false);
+    }
+  });
+});
+
 describe('mfa', () => {
   const secret = 'A'.repeat(64);
 
@@ -267,6 +292,28 @@ describe('mfa', () => {
     expect(await run((s) => s.useRecoveryCode(userId, first))).toBe(false);
     expect(await run((s) => s.useRecoveryCode(userId, hex()))).toBe(false);
     expect((await run((s) => s.userProfile(userId)))?.codesLeft).toBe(7);
+  });
+
+  it('replaces every code, spent or not, and never leaves two sets (REQ-ACC-17)', async () => {
+    const { userId } = await newUser();
+    const eight = () => Array.from({ length: 8 }, hex);
+    expect(await run((s) => s.replaceRecoveryCodes(userId, eight()))).toBe(false);
+    await run((s) => s.mfaBegin(userId, secret, 'local'));
+    // Started but not finished: still off.
+    expect(await run((s) => s.replaceRecoveryCodes(userId, eight()))).toBe(false);
+    const old = eight();
+    await run((s) => s.mfaEnable(userId, 5, old));
+    await run((s) => s.useRecoveryCode(userId, old[0] ?? ''));
+    const sets = [eight(), eight(), eight()];
+    const done = await Promise.all(sets.map((c) => run((s) => s.replaceRecoveryCodes(userId, c))));
+    expect(done).toEqual([true, true, true]);
+    expect((await run((s) => s.userProfile(userId)))?.codesLeft).toBe(8);
+    expect(await run((s) => s.useRecoveryCode(userId, old[1] ?? ''))).toBe(false);
+    for (const bad of [[hex()], []]) {
+      await expect(run((s) => s.replaceRecoveryCodes(userId, bad))).rejects.toSatisfy(
+        (e: unknown) => pgCode(e) === '23514',
+      );
+    }
   });
 
   it('needs exactly eight codes', async () => {

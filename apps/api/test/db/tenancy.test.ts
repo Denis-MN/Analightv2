@@ -657,6 +657,87 @@ describe('members (REQ-ACC-08 to 11, SEC-B-01)', () => {
   });
 });
 
+describe('leaving a lab (P1-01b, REQ-ACC-10, REQ-ACC-11, REQ-ACC-19)', () => {
+  const leave = (lab: string, as?: Person, body: object = {}) =>
+    call('POST', `/labs/${lab}/me/leave`, body, as ? { as } : {});
+  const labs = async (as: Person) =>
+    (await call('GET', '/me/labs', undefined, { as })).json<{
+      data: { id: string; onlyLabAdmin: boolean; joinedAt: string }[];
+    }>().data;
+
+  it('ends access to that lab at once, keeps the others and the record', async () => {
+    const [labA, labB] = [await newLab(), await newLab()];
+    const tech = await newPerson();
+    const inA = await addMember(labA, tech, ['lab_technician']);
+    await addMember(labB, tech, ['lab_technician']);
+
+    expect((await leave(labA, tech)).statusCode).toBe(204);
+    expect(code(await call('GET', `/labs/${labA}/context`, undefined, { as: tech }))).toBe(
+      'LAB_NOT_FOUND',
+    );
+    expect(code(await leave(labA, tech))).toBe('LAB_NOT_FOUND');
+    expect((await labs(tech)).map((l) => l.id)).toEqual([labB]);
+
+    const [row] = await asOwner(
+      labA,
+      sql`SELECT m.status, r.revoked_by FROM app.memberships m
+            JOIN app.membership_roles r ON r.membership_id = m.id WHERE m.id = ${inA}`,
+    );
+    expect(row).toEqual({ status: 'removed', revoked_by: tech.id });
+    const events = await asOwner(
+      labA,
+      sql`SELECT actor_user_id FROM audit.audit_events
+           WHERE entity_type = 'memberships' AND entity_id = ${inA} AND action = 'update'`,
+    );
+    expect(events).toEqual([{ actor_user_id: tech.id }]);
+  });
+
+  it('needs a session and a membership, and takes no one else’s id', async () => {
+    const lab = await newLab();
+    const tech = await newPerson();
+    const id = await addMember(lab, tech, ['lab_technician']);
+    expect((await leave(lab)).statusCode).toBe(401);
+    expect(code(await leave(lab, await newPerson()))).toBe('LAB_NOT_FOUND');
+    expect((await leave(lab, tech, { membershipId: id })).statusCode).toBe(400);
+    expect(await labs(tech)).toHaveLength(1);
+  });
+
+  it('keeps the last Lab Admin, and the lab list says so first', async () => {
+    const lab = await newLab();
+    const [first, second] = [await newPerson(), await newPerson()];
+    await addMember(lab, first, ['lab_admin']);
+    expect((await labs(first))[0]?.onlyLabAdmin).toBe(true);
+    expect(code(await leave(lab, first))).toBe('LAST_LAB_ADMIN');
+
+    await addMember(lab, second, ['lab_admin']);
+    expect((await labs(first))[0]?.onlyLabAdmin).toBe(false);
+    expect((await leave(lab, first)).statusCode).toBe(204);
+    expect((await labs(second))[0]?.onlyLabAdmin).toBe(true);
+  });
+
+  it('two Lab Admins leaving at the same moment: one stays', async () => {
+    const lab = await newLab();
+    const admins = [await newPerson(), await newPerson()];
+    for (const a of admins) await addMember(lab, a, ['lab_admin']);
+    const answers = await Promise.all(admins.map((a) => leave(lab, a)));
+    expect(answers.map((r) => r.statusCode).sort()).toEqual([204, 409]);
+    const [left] = await asOwner(
+      lab,
+      sql`SELECT count(*)::int AS n FROM app.memberships WHERE status = 'active'`,
+    );
+    expect(left?.['n']).toBe(1);
+  });
+
+  it('asks the last approver to confirm (W-19)', async () => {
+    const lab = await newLab();
+    const doctor = await newPerson();
+    await addMember(lab, await newPerson(), ['lab_admin']);
+    await addMember(lab, doctor, ['pathologist']);
+    expect(code(await leave(lab, doctor))).toBe('LAST_APPROVER');
+    expect((await leave(lab, doctor, { confirmLastApprover: true })).statusCode).toBe(204);
+  });
+});
+
 describe('invitations (REQ-ACC-06, D-38, SEC-B-32, SEC-B-35)', () => {
   async function labWithAdmin(status: LabStatus = 'active') {
     const lab = await newLab(status, 'Invite Synthetic Lab');

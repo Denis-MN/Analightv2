@@ -95,6 +95,15 @@ function words(email: Email): { subject: string; body: string[] } {
           NOT_YOU,
         ],
       };
+    case 'backup_codes_replaced':
+      return {
+        subject: 'You have new backup codes',
+        body: [
+          `New backup codes were just made for your ${PRODUCT_NAME} account. The old ones no longer work.`,
+          when(email.at),
+          NOT_YOU,
+        ],
+      };
     case 'failed_sign_ins':
       return {
         subject: 'Failed attempts to sign in',

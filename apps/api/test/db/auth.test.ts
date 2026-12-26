@@ -86,7 +86,7 @@ class Browser {
   }
 
   async call(
-    method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+    method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
     url: string,
     payload?: object,
     headers: Record<string, string> = {},
@@ -1056,6 +1056,100 @@ describe('changing the email (P1-01a, REQ-ACC-08, REQ-ACC-19, SEC-B-01, C5)', ()
     ]);
     const text = JSON.stringify(logs);
     for (const secret of [email, next, undo]) expect(text).not.toContain(secret);
+  });
+});
+
+describe('own name, phone and backup codes (P1-01b, REQ-ACC-17, REQ-ACC-19)', () => {
+  const events = async (userId: string, name: string) =>
+    (
+      await asOwner(
+        sql`SELECT 1 FROM identity.auth_events WHERE user_id = ${userId} AND event = ${name}`,
+      )
+    ).length;
+
+  it('needs a session', async () => {
+    const b = new Browser();
+    expect((await b.call('PATCH', '/me', { fullName: 'Test User 1' })).statusCode).toBe(401);
+    expect((await b.call('POST', '/me/backup-codes')).statusCode).toBe(401);
+  });
+
+  it('changes the name and the phone, one at a time or together, and records it', async () => {
+    const { b, email, userId } = await signedUpUser();
+    const name = await b.call('PATCH', '/me', { fullName: '  Test User 1 ' });
+    expect(name.statusCode).toBe(200);
+    expect(name.json()).toEqual({ fullName: 'Test User 1', phone: null });
+    await b.call('PATCH', '/me', { phone: '+254 700 000 000' });
+    expect((await b.call('GET', '/me')).json()).toMatchObject({
+      user: { fullName: 'Test User 1', phone: '+254 700 000 000', email },
+    });
+    const both = await b.call('PATCH', '/me', { fullName: 'Test User 2', phone: null });
+    expect(both.json()).toEqual({ fullName: 'Test User 2', phone: null });
+    expect(await events(userId, 'auth.profile_changed')).toBe(3);
+  });
+
+  it('refuses an empty change, bad values and any other field', async () => {
+    const { b, userId } = await signedUpUser();
+    for (const body of [
+      {},
+      { fullName: '   ' },
+      { fullName: null },
+      { fullName: 'Test\nUser' },
+      { fullName: 'a'.repeat(201) },
+      { phone: 'call me' },
+      { fullName: 'Test User 1', email: newEmail() },
+      { fullName: 'Test User 1', userId: randomUUID() },
+      { fullName: 'Test User 1', mfaEnabled: false },
+    ]) {
+      const r = await b.call('PATCH', '/me', body);
+      expect(r.statusCode, JSON.stringify(body)).toBe(400);
+    }
+    expect(await events(userId, 'auth.profile_changed')).toBe(0);
+  });
+
+  it('does nothing on a locked screen', async () => {
+    const { b } = await withMfa();
+    await b.call('POST', '/auth/lock');
+    for (const r of [
+      await b.call('PATCH', '/me', { fullName: 'Test User 1' }),
+      await b.call('POST', '/me/backup-codes'),
+    ]) {
+      expect(r.json()).toMatchObject({ code: 'SESSION_LOCKED' });
+    }
+  });
+
+  it('makes eight new codes, stops the old ones and tells the person', async () => {
+    const { b, email, codes } = await withMfa();
+    const r = await b.call('POST', '/me/backup-codes');
+    expect(r.statusCode).toBe(200);
+    expect(r.headers['cache-control']).toContain('no-store');
+    const fresh = r.json<{ backupCodes: string[] }>().backupCodes;
+    expect(new Set([...fresh, ...codes]).size).toBe(16);
+    expect(identity.email.last('backup_codes_replaced', email)).toBeDefined();
+    const userId = identity.idp.users.get(email)?.id ?? '';
+    expect(await events(userId, 'auth.backup_codes_replaced')).toBe(1);
+
+    const old = await b.call('POST', '/auth/step-up', { backupCode: codes[0] });
+    expect(old.json()).toMatchObject({ code: 'MFA_CODE_INVALID' });
+    const works = await b.call('POST', '/auth/step-up', { backupCode: fresh[0] });
+    expect(works.json()).toEqual({ codesLeft: 7 });
+    expect(JSON.stringify(logs)).not.toContain(fresh[1]);
+  });
+
+  it('needs two-step sign in to be on, and a fresh code', async () => {
+    const plain = await signedUpUser();
+    expect((await plain.b.call('POST', '/me/backup-codes')).json()).toMatchObject({
+      code: 'MFA_NOT_STARTED',
+    });
+    const { b, email, codes } = await withMfa();
+    const userId = identity.idp.users.get(email)?.id ?? '';
+    await asOwner(
+      sql`UPDATE identity.sessions SET mfa_verified_at = now() - interval '20 minutes'
+           WHERE user_id = ${userId}`,
+    );
+    const stale = await b.call('POST', '/me/backup-codes');
+    expect(stale.json()).toMatchObject({ code: 'MFA_REQUIRED' });
+    // Nothing changed: an old code still works.
+    expect((await b.call('POST', '/auth/step-up', { backupCode: codes[0] })).statusCode).toBe(200);
   });
 });
 

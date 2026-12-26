@@ -14,6 +14,7 @@ export interface OwnMembership {
   readonly membershipId: string;
   readonly status: MembershipStatus;
   readonly labSignoutAt: Date | null;
+  readonly joinedAt: Date;
   readonly tenantStatus: string;
   readonly roles: readonly string[];
 }
@@ -109,7 +110,7 @@ async function rows(tx: TenantDb, query: ReturnType<typeof sql>): Promise<Row[]>
 export async function findOwnMembership(tx: TenantDb): Promise<OwnMembership | null> {
   const [r] = await rows(
     tx,
-    sql`SELECT m.id, m.status, m.lab_signout_at, t.status AS tenant_status,
+    sql`SELECT m.id, m.status, m.lab_signout_at, m.joined_at, t.status AS tenant_status,
                coalesce(array_agg(r.role::text ORDER BY r.role) FILTER (WHERE r.id IS NOT NULL), '{}') AS roles
           FROM app.memberships m
           JOIN app.tenants t ON t.id = m.tenant_id
@@ -123,9 +124,22 @@ export async function findOwnMembership(tx: TenantDb): Promise<OwnMembership | n
     membershipId: str(r['id']),
     status: str(r['status']) as MembershipStatus,
     labSignoutAt: atOrNull(r['lab_signout_at']),
+    joinedAt: at(r['joined_at']),
     tenantStatus: str(r['tenant_status']),
     roles: list(r['roles']),
   };
+}
+
+/** True when the calling user is the one active Lab Admin of the current lab (REQ-ACC-10). */
+export async function isOnlyLabAdmin(tx: TenantDb): Promise<boolean> {
+  const [r] = await rows(
+    tx,
+    sql`SELECT count(*) = 1 AND bool_and(m.user_id = app.current_user_id()) AS only_admin
+          FROM app.memberships m
+          JOIN app.membership_roles r ON r.tenant_id = m.tenant_id AND r.membership_id = m.id
+         WHERE m.status = 'active' AND r.role = 'lab_admin' AND r.revoked_at IS NULL`,
+  );
+  return r?.['only_admin'] === true;
 }
 
 // The lab itself ---------------------------------------------------------------------------

@@ -6,6 +6,7 @@
 // POST body, never in a URL (SEC-B-06).
 import { z } from 'zod';
 import { defineRoute } from './routes.js';
+import { personName, personPhone } from './text.js';
 
 const email = z.email().max(254);
 /** The rule itself (length, bytes, breached) is checked by the API. This is only a ceiling. */
@@ -55,13 +56,10 @@ export const register = defineRoute({
     'Creates an account and emails a verification link. Always answers "check your email", account or not (SEC-B-32).',
   access: { kind: 'public' },
   body: z.strictObject({
-    fullName: z.string().trim().min(1).max(200),
+    fullName: personName,
     email,
     password,
-    phone: z
-      .string()
-      .regex(/^\+?[0-9 ]{7,20}$/)
-      .optional(),
+    phone: personPhone.optional(),
     captcha,
   }),
   status: 202,
@@ -220,6 +218,7 @@ export const me = defineRoute({
       id: z.uuid(),
       email: z.string(),
       fullName: z.string(),
+      phone: z.string().nullable(),
       mfaEnabled: z.boolean(),
       emailVerified: z.boolean(),
       backupCodesLeft: z.number().int(),
@@ -231,6 +230,29 @@ export const me = defineRoute({
       expiresAt: z.iso.datetime(),
     }),
   }),
+});
+
+export const updateMe = defineRoute({
+  id: 'updateMe',
+  method: 'PATCH',
+  path: '/me',
+  summary:
+    'Changes your own name or phone, in every lab. Left out: unchanged. A null phone takes it off (REQ-ACC-19).',
+  access: { kind: 'user' },
+  body: z
+    .strictObject({ fullName: personName.optional(), phone: personPhone.nullable().optional() })
+    .refine((b) => b.fullName !== undefined || b.phone !== undefined, 'nothing to change'),
+  response: z.strictObject({ fullName: z.string(), phone: z.string().nullable() }),
+});
+
+export const newBackupCodes = defineRoute({
+  id: 'newBackupCodes',
+  method: 'POST',
+  path: '/me/backup-codes',
+  summary:
+    'Eight new backup codes, shown once. The old ones stop at once. Needs a fresh code (REQ-ACC-16, ACC-17).',
+  access: { kind: 'user' },
+  response: z.strictObject({ backupCodes: z.array(z.string()) }),
 });
 
 export const mySessions = defineRoute({
@@ -325,6 +347,8 @@ export const AUTH_ROUTES = [
   forgotPassword,
   resetPassword,
   me,
+  updateMe,
+  newBackupCodes,
   mySessions,
   endMySession,
   changePassword,

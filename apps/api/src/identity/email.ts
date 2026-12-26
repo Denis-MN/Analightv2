@@ -28,6 +28,7 @@ export const EMAIL_TTL_SECONDS: Readonly<Record<Email['kind'], number>> = {
   account_exists: DAY,
   reset_password: 30 * 60,
   password_changed: DAY,
+  backup_codes_replaced: DAY,
   failed_sign_ins: DAY,
   session_reuse: DAY,
   invitation: 3 * DAY,
