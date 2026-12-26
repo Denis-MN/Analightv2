@@ -117,6 +117,23 @@ export const FIXTURES: Readonly<Record<string, FixtureEntry>> = {
     residence: 'Test Town',
     registered_by: '00000000-0000-4000-8000-000000000001',
   }),
+  // P1-04a. One test, in one category. It also stands for the package and the
+  // test in it, because the suite makes one row of each table for each lab.
+  'app.test_categories': () => ({ name: `Synthetic ${randomUUID()}`, sort_order: 1 }),
+  'app.test_subcategories': () => ({ name: `Synthetic ${randomUUID()}`, sort_order: 1 }),
+  'app.catalog_items': () => ({
+    code: `TST-${randomBytes(6).toString('hex')}`,
+    name: 'Synthetic test',
+    kind: 'number',
+    created_by: '00000000-0000-4000-8000-000000000001',
+  }),
+  'app.panel_components': () => ({ sort_order: 1 }),
+  'app.reference_ranges': () => ({ from_months: 0, low: 1, high: 2, decimals: 0, sort_order: 1 }),
+  'app.catalog_prices': () => ({
+    number: randomInt(1, 1_000_000),
+    amount: 1,
+    set_by: '00000000-0000-4000-8000-000000000001',
+  }),
   'app.tenant_counters': () => ({ kind: 'patient', period: 0, last_value: 1 }),
   // P0-10a. Work a lab's change asks for. sealed is opaque to the database.
   'app.outbox': () => ({

@@ -101,6 +101,36 @@ export const ERRORS = {
     title: 'Conflict',
     detail: 'The privacy notice was just updated. Give the patient the new one, then save again.',
   },
+  CATALOG_CODE_TAKEN: {
+    status: 409,
+    title: 'Conflict',
+    detail: 'Another test in your lab has this code. Choose a different one.',
+  },
+  CATALOG_NAME_TAKEN: {
+    status: 409,
+    title: 'Conflict',
+    detail: 'Your lab already uses this name. Choose a different one.',
+  },
+  CATALOG_STATE_CONFLICT: {
+    status: 409,
+    title: 'Conflict',
+    detail: 'This test was made active or inactive in the meantime. Reload and try again.',
+  },
+  TEST_IN_PACKAGE: {
+    status: 409,
+    title: 'Conflict',
+    detail: 'This test is in an active package. Take it out of the package first.',
+  },
+  PACKAGE_TEST_INACTIVE: {
+    status: 409,
+    title: 'Conflict',
+    detail: 'A test in this package is inactive. Make it active, or take it out, first.',
+  },
+  CATALOG_FULL: {
+    status: 409,
+    title: 'Conflict',
+    detail: 'Your catalogue has as many entries as it can hold. Contact support.',
+  },
   PATIENT_STATE_CONFLICT: {
     status: 409,
     title: 'Conflict',

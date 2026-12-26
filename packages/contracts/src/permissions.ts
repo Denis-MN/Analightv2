@@ -23,7 +23,12 @@ export const PERMISSIONS = [
   'reports.issue',
   'reports.download',
   'catalog.read',
+  // Prices only. The one catalogue permission a member can be given as an extra
+  // ("Edit catalogue prices", REQ-ACC-24).
   'catalog.manage',
+  // Tests, units, ranges, packages and categories. Ranges decide which values are
+  // flagged, so this comes with the Lab Admin role only.
+  'catalog.edit',
   'billing.read',
   'billing.adjust',
   'billing.payments.record',

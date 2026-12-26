@@ -75,6 +75,10 @@ const SAMPLES: Readonly<Record<string, () => readonly Sample[]>> = {
   deactivatePatient: () => [
     { params: { patientId: randomUUID() }, body: { reason: 'mistake' }, status: 404 },
   ],
+  getCatalog: () => [{}],
+  getCatalogItem: () => [{ params: { itemId } }],
+  // The extra permission is for prices. A stale version changes none.
+  setCatalogPrice: () => [{ params: { itemId }, body: { version: 99, price: '1' }, status: 409 }],
   downloadFile: () => [
     // The report holds results, so to these roles it doesn't exist.
     { params: { fileId: reportFile }, status: 404 },
@@ -100,6 +104,7 @@ let app: FastifyInstance;
 const storage = new MemoryStorage();
 const lab = randomUUID();
 let patientId = '';
+let itemId = '';
 let reportFile = '';
 let invoiceFile = '';
 
@@ -188,6 +193,21 @@ beforeAll(async () => {
         RETURNING id`,
   );
   patientId = String(p?.['id']);
+  const [c] = await asOwner(
+    sql`INSERT INTO app.test_categories (tenant_id, name, sort_order)
+        VALUES (${lab}, 'Synthetic', 1) RETURNING id`,
+  );
+  const [i] = await asOwner(
+    sql`INSERT INTO app.catalog_items (tenant_id, code, name, kind, category_id, created_by)
+        VALUES (${lab}, 'TST-1', 'Synthetic test', 'number', ${String(c?.['id'])}, ${lab})
+        RETURNING id`,
+  );
+  itemId = String(i?.['id']);
+  await asOwner(
+    sql`INSERT INTO app.reference_ranges
+          (tenant_id, catalog_item_id, from_months, low, high, decimals, sort_order)
+        VALUES (${lab}, ${itemId}, 0, 1, 2, 0, 1)`,
+  );
   const store = (kind: 'report_pdf' | 'invoice_pdf') =>
     db.withTenant({ tenantId: lab, userId: randomUUID(), requestId: 'test-store' }, (tx) =>
       storeFile(tx, storage, {

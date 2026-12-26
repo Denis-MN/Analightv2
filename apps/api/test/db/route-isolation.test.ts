@@ -115,6 +115,26 @@ async function addPatient(lab: string): Promise<string> {
   return String(p?.['id']);
 }
 
+const TEST = {
+  name: 'Synthetic test',
+  kind: 'number',
+  subcategoryId: null,
+  unit: null,
+  specimen: null,
+  explanation: null,
+  turnaroundHours: null,
+  price: null,
+  ranges: [],
+  tests: [],
+};
+async function addCategory(lab: string): Promise<string> {
+  const r = await ask('POST', `/labs/${lab}/catalog/categories`, {
+    name: `Synthetic ${randomUUID()}`,
+  });
+  expect(r.statusCode, r.body).toBe(201);
+  return r.json<{ id: string }>().id;
+}
+
 /** Makes a real record of the lab for each kind of id a path can hold. */
 const RECORDS: Readonly<Record<string, (lab: string, route: string) => Promise<string>>> = {
   membershipId: async (lab, route) => {
@@ -143,6 +163,25 @@ const RECORDS: Readonly<Record<string, (lab: string, route: string) => Promise<s
     }
     return patient;
   },
+  itemId: async (lab, route) => {
+    const body = { ...TEST, code: randomUUID().slice(0, 8), categoryId: await addCategory(lab) };
+    const r = await ask('POST', `/labs/${lab}/catalog/items`, body);
+    expect(r.statusCode, r.body).toBe(201);
+    const { id } = r.json<{ id: string }>();
+    if (route === 'updateCatalogItem') BODIES[route] = { ...body, version: 1 };
+    if (route === 'reactivateCatalogItem') {
+      const off = await ask('POST', `/labs/${lab}/catalog/items/${id}/deactivate`, {});
+      expect(off.statusCode).toBe(200);
+    }
+    return id;
+  },
+  categoryId: (lab) => addCategory(lab),
+  subcategoryId: async (lab) => {
+    const category = await addCategory(lab);
+    const url = `/labs/${lab}/catalog/categories/${category}/subcategories`;
+    const r = await ask('POST', url, { name: `Synthetic ${randomUUID()}` });
+    return r.json<{ id: string }>().id;
+  },
   fileId: async (lab) => {
     const ctx = { tenantId: lab, userId: caller, requestId: 'test-store' };
     const bytes = new TextEncoder().encode('%PDF-1.7 synthetic');
@@ -154,7 +193,7 @@ const RECORDS: Readonly<Record<string, (lab: string, route: string) => Promise<s
 };
 
 /** A body the route accepts, so a 404 is about the record and nothing else. */
-const BODIES: Readonly<Record<string, object>> = {
+const BODIES: Record<string, object> = {
   updateMember: { version: 1, title: 'Synthetic title' },
   setMemberRoles: { roles: ['lab_technician'] },
   suspendMember: {},
@@ -162,6 +201,14 @@ const BODIES: Readonly<Record<string, object>> = {
   updatePatient: { version: 1, residence: 'Another Town' },
   deactivatePatient: { reason: 'mistake' },
   reactivatePatient: {},
+  setCatalogPrice: { version: 1, price: '1' },
+  deactivateCatalogItem: {},
+  reactivateCatalogItem: {},
+  renameCategory: { name: 'Synthetic new name' },
+  createSubcategory: { name: 'Synthetic subcategory' },
+  renameSubcategory: { name: 'Synthetic new name' },
+  // Filled in with the test's own category when the test is made.
+  updateCatalogItem: {},
 };
 
 const recordParams = (route: RouteContract): string[] =>
@@ -187,6 +234,12 @@ async function everythingIn(lab: string): Promise<unknown> {
     'app.tenant_counters',
     'app.privacy_notices',
     'app.patients',
+    'app.test_categories',
+    'app.test_subcategories',
+    'app.catalog_items',
+    'app.panel_components',
+    'app.reference_ranges',
+    'app.catalog_prices',
     'audit.audit_events',
   ]) {
     const [name, relation] = table.split('.') as [string, string];
