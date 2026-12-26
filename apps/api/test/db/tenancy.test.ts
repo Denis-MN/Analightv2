@@ -1498,6 +1498,8 @@ describe('extra permissions (REQ-ACC-24, REQ-ACC-23, D-80, D-84, SEC-B-36)', () 
       [['lab_manager', 'pathologist'], 'billing.payments.record'],
       [['lab_manager'], 'billing.adjust'],
       [['auditor'], 'bookings.manage'],
+      [['lab_technician'], 'catalog.manage'],
+      [['lab_manager', 'pathologist'], 'catalog.manage'],
     ];
     const { set } = await start('receptionist');
     for (const [held, permission] of refused) {

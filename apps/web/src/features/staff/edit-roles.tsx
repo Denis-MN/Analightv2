@@ -116,7 +116,7 @@ export function EditRoles({
             );
           })}
           {options.length === 0 && (
-            <p className="text-muted">These roles already allow everything that can be added.</p>
+            <p className="text-muted">Nothing can be added to these roles.</p>
           )}
           {lost.map((p) => (
             <p key={p} role="alert" className="rounded-sm bg-sunken px-3 py-2">

@@ -1202,7 +1202,7 @@ describe('Settings, Roles (W-37, REQ-ACC-22)', () => {
       true,
     );
     // Six roles, and one extra permission.
-    expect(screen.getAllByRole('checkbox')).toHaveLength(7);
+    expect(screen.getAllByRole('checkbox')).toHaveLength(6);
     expect(screen.queryByRole('checkbox', { name: 'Lab Manager' })).toBeNull();
   });
 });

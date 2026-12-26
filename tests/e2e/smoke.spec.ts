@@ -216,15 +216,29 @@ test('the admin gives a role the name their lab uses', async () => {
   await adminPage.setViewportSize({ width: 1280, height: 720 });
 });
 
-test('the admin gives the technician one extra permission', async () => {
+test('the admin gives a Lab Manager one extra permission, never a technician', async () => {
   await adminPage.getByRole('link', { name: 'Staff' }).click();
   await adminPage.getByRole('button', { name: `Manage ${world.technician.fullName}` }).click();
   await adminPage.getByRole('button', { name: 'Change roles' }).click();
+  // D-109: prices are money, so a technician is not offered them.
+  await expect(adminPage.getByText('Nothing can be added to these roles.')).toBeVisible();
+  await adminPage.getByRole('checkbox', { name: 'Lab Manager' }).check();
+  await adminPage.getByRole('checkbox', { name: 'Lab Technician' }).uncheck();
   await adminPage.getByRole('checkbox', { name: 'Edit catalogue prices' }).check();
   await adminPage.getByLabel(/^Last day for/).fill('2099-01-31');
   await adminPage.getByLabel('Reason for the change').fill('Synthetic reason');
   await adminPage.getByRole('button', { name: 'Save roles' }).click();
   await expect(adminPage.getByText('Edit catalogue prices until 31 Jan 2099')).toBeVisible();
+  // Back to a technician, which ends it.
+  await adminPage.getByRole('button', { name: 'Change roles' }).click();
+  await adminPage.getByRole('checkbox', { name: 'Lab Technician' }).check();
+  await adminPage.getByRole('checkbox', { name: 'Lab Manager' }).uncheck();
+  await expect(adminPage.getByText(/^Edit catalogue prices ends when you save/)).toBeVisible();
+  await adminPage.getByRole('button', { name: 'Save roles' }).click();
+  // The lab's only approver was the Lab Manager.
+  await adminPage.getByRole('button', { name: 'Continue anyway' }).click();
+  await expect(adminPage.getByRole('button', { name: 'Change roles' })).toBeVisible();
+  await expect(adminPage.getByText('Edit catalogue prices until 31 Jan 2099')).toHaveCount(0);
   await adminPage.keyboard.press('Escape');
   await adminPage.getByRole('link', { name: 'Lab settings' }).click();
 });

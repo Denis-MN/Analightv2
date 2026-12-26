@@ -41,6 +41,12 @@ const RESULT = 'synthetic-result-value';
 /** One seeder for each table that holds results, by table name. */
 const RESULT_TABLES: Readonly<Record<string, (lab: string) => Promise<void>>> = {};
 
+/**
+ * About results, but nobody's result, so every role reads them. Security agreed
+ * (security/39). A table goes here only after a Security review.
+ */
+const NOT_RESULT_DATA = ['reference_ranges'];
+
 /** What each route is called with. Never needs more than a path or a valid body. */
 interface Sample {
   readonly params?: Readonly<Record<string, string>>;
@@ -232,13 +238,13 @@ describe('roles that never see results', () => {
       sql`SELECT DISTINCT c.relname AS name FROM pg_class c
             JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'app'
             JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
-           WHERE c.relkind IN ('r', 'p') AND (c.relname ~ 'result' OR a.attname ~ 'result')
+           WHERE c.relkind IN ('r', 'p') AND (c.relname ~ 'result|range' OR a.attname ~ 'result')
            ORDER BY 1`,
     );
     expect(
       found.map((r) => r['name']),
       'add a seeder to RESULT_TABLES',
-    ).toEqual(Object.keys(RESULT_TABLES).sort());
+    ).toEqual([...Object.keys(RESULT_TABLES), ...NOT_RESULT_DATA].sort());
   });
 
   it('covers every role without results.read', () => {

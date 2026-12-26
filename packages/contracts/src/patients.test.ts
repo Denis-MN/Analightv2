@@ -51,6 +51,8 @@ describe('contracts that read by POST or record a look', () => {
   it('only these two POST routes count as reads', () => {
     const marked = API_ROUTES.filter((r) => r.reads);
     expect(marked.map((r) => r.id)).toEqual(['searchPatients', 'findSimilarPatients']);
+    // Security (39): only the search writes its own audit event.
+    expect(API_ROUTES.filter((r) => r.recordsItself).map((r) => r.id)).toEqual(['searchPatients']);
   });
 
   it('allows each only where it means something', () => {
