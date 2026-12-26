@@ -1,5 +1,10 @@
 // W-19: the lab's members and invitations. REQ-ACC-02, 06, 08 to 11, 16.
-import { resendInvitation, revokeInvitation } from '@labflow/contracts';
+import {
+  resendInvitation,
+  revokeInvitation,
+  roleLabel,
+  type LocalRoleNames,
+} from '@labflow/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useState, type ReactNode } from 'react';
@@ -24,13 +29,15 @@ import { RoleChips } from './roles.js';
 
 const count = (n: number, one: string): string => `${String(n)} ${n === 1 ? one : `${one}s`}`;
 
+export type StaffFilter = 'without_two_step' | 'lab_manager';
+
 export function StaffPage({
   active,
-  withoutTwoStep,
+  only,
 }: {
   readonly active: ActiveLab;
-  /** Show only active members who have not set up two-step sign in (W-26). */
-  readonly withoutTwoStep: boolean;
+  /** Only some members: no two-step sign in yet (W-26), or Lab Manager (W-37). */
+  readonly only: StaffFilter | null;
 }) {
   useTitle('Staff');
   const { lab, permissions } = active;
@@ -70,9 +77,12 @@ export function StaffPage({
   }
 
   const pending = invitations.filter((i) => i.status === 'pending').length;
-  const shown = withoutTwoStep
-    ? members.filter((m) => m.status === 'active' && !m.mfaEnabled)
-    : members;
+  const names = active.roleNames;
+  const shown = members.filter((m) =>
+    only === 'without_two_step'
+      ? m.status === 'active' && !m.mfaEnabled
+      : only === null || m.roles.includes(only),
+  );
   const selected = members.find((m) => m.id === managing);
   const invite = canInvite && (
     <Button
@@ -95,9 +105,11 @@ export function StaffPage({
         {invite}
       </div>
       <Card title="Members">
-        {withoutTwoStep && (
+        {only && (
           <p className="text-muted">
-            Only people without two-step sign in.{' '}
+            {only === 'lab_manager'
+              ? `Only people who hold ${roleLabel(only, names)}.`
+              : 'Only people without two-step sign in.'}{' '}
             <Link to="/l/$labSlug/staff" params={{ labSlug: lab.slug }} className={textLink}>
               Show everyone
             </Link>
@@ -108,6 +120,7 @@ export function StaffPage({
             <MemberRow
               key={m.id}
               member={m}
+              names={names}
               onManage={
                 canManage
                   ? () => {
@@ -141,6 +154,7 @@ export function StaffPage({
                 key={i.id}
                 labId={lab.id}
                 invitation={i}
+                names={names}
                 canInvite={canInvite}
                 onChanged={refresh}
               />
@@ -203,9 +217,11 @@ const ROW = 'h-10 border-b border-line last:border-0';
 
 function MemberRow({
   member,
+  names,
   onManage,
 }: {
   readonly member: Member;
+  readonly names: LocalRoleNames;
   readonly onManage: (() => void) | null;
 }) {
   return (
@@ -216,7 +232,7 @@ function MemberRow({
       </td>
       <td className={`break-all ${CELL}`}>{member.email}</td>
       <td className={CELL}>
-        <RoleChips roles={member.roles} />
+        <RoleChips roles={member.roles} names={names} />
       </td>
       <td className={CELL}>
         {member.status === 'active' ? (
@@ -246,11 +262,13 @@ const INVITE_STATUS = {
 function InvitationRow({
   labId,
   invitation,
+  names,
   canInvite,
   onChanged,
 }: {
   readonly labId: string;
   readonly invitation: Invitation;
+  readonly names: LocalRoleNames;
   readonly canInvite: boolean;
   readonly onChanged: () => Promise<void>;
 }) {
@@ -275,7 +293,7 @@ function InvitationRow({
     <tr className={ROW}>
       <td className={`break-all ${CELL}`}>{email}</td>
       <td className={CELL}>
-        <RoleChips roles={invitation.roles} />
+        <RoleChips roles={invitation.roles} names={names} />
       </td>
       <td className={CELL}>
         <Badge tone={INVITE_STATUS[status].tone}>{INVITE_STATUS[status].label}</Badge>

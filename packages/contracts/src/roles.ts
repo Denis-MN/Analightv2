@@ -30,6 +30,45 @@ export const ROLE_LABELS: Readonly<Record<RoleKey, string>> = {
   auditor: 'Auditor',
 };
 
+/** The roles a lab may give a name of its own (REQ-ACC-22, W-37). */
+export const RENAMED_ROLES = ['lab_manager', 'pathologist'] as const;
+/** null: the usual name. */
+export type LocalRoleNames = Readonly<Record<(typeof RENAMED_ROLES)[number], string | null>>;
+export const USUAL_NAMES: LocalRoleNames = { lab_manager: null, pathologist: null };
+export const ROLE_NAME_MIN = 2;
+export const ROLE_NAME_MAX = 30;
+
+/** What a lab calls a role. For display only: checks use permissions. */
+export function roleLabel(role: RoleKey, names: LocalRoleNames): string {
+  const own = role === 'lab_manager' || role === 'pathologist' ? names[role] : null;
+  return own ?? ROLE_LABELS[role];
+}
+
+/** Compared without case, spacing or characters nobody can see. */
+const sameName = (a: string, b: string): boolean => {
+  const plain = (s: string) =>
+    s
+      .normalize('NFKC')
+      .replace(/[\p{Cf}\s]/gu, '')
+      .toLowerCase();
+  return plain(a) === plain(b);
+};
+
+/**
+ * True when another role in the lab already goes by this name. The usual names
+ * of the other roles stay taken even if the lab renamed them, so "Doctor" never
+ * comes to mean Lab Manager.
+ */
+export function roleNameTaken(role: keyof LocalRoleNames, names: LocalRoleNames): boolean {
+  const name = names[role];
+  if (name === null) return false;
+  return ROLE_KEYS.some(
+    (other) =>
+      other !== role &&
+      (sameName(name, ROLE_LABELS[other]) || sameName(name, roleLabel(other, names))),
+  );
+}
+
 const LAB_ADMIN: readonly Permission[] = [
   'patients.read',
   'patients.create',

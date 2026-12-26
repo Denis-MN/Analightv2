@@ -648,3 +648,161 @@ describe('branding (REQ-SET-02, REQ-LAB-12, D-24)', () => {
     await point(await file(lab, 'logo'));
   });
 });
+
+describe('roles (REQ-ACC-22, W-37, D-83)', () => {
+  const USUAL = { labManagerOn: true, labManagerName: null, doctorName: null };
+  const holding = (lab: string, role: RoleKey) =>
+    asOwner(
+      lab,
+      sql`SELECT m.id, m.user_id FROM app.memberships m
+            JOIN app.membership_roles r ON r.membership_id = m.id
+           WHERE r.role = ${role}::app.role_key AND r.revoked_at IS NULL`,
+    );
+  const start = async () => {
+    const lab = await newLab();
+    const admin = await join(lab, 'Test User 1', 'lab_admin');
+    const url = `/labs/${lab}/settings/roles`;
+    const save = (body: object, mfa = '0') => call(admin, 'PUT', url, { ...USUAL, ...body }, mfa);
+    return { lab, admin, url, save };
+  };
+
+  it('Lab Admins change them, Auditors read them, nobody else sees the page', async () => {
+    const { lab, url, save } = await start();
+    const auditor = await join(lab, 'Test User 2', 'auditor');
+    const reception = await join(lab, 'Test User 3', 'receptionist');
+    expect((await save({ version: 0, doctorName: 'Test Reader' })).statusCode).toBe(200);
+    expect((await call(auditor, 'GET', url)).json()).toMatchObject({
+      ...USUAL,
+      doctorName: 'Test Reader',
+      labManagerHolders: 0,
+      version: 1,
+      changedBy: 'Test User 1',
+    });
+    for (const [who, method] of [
+      [auditor, 'PUT'],
+      [reception, 'GET'],
+      [reception, 'PUT'],
+    ] as const) {
+      const body = method === 'PUT' ? { ...USUAL, version: 1 } : undefined;
+      expect(code(await call(who, method, url, body))).toBe('FORBIDDEN');
+    }
+  });
+
+  it('a new name needs no code, the switch does', async () => {
+    const { save } = await start();
+    const old = String(16 * 60);
+    expect((await save({ version: 0, labManagerName: 'Test Lead' }, old)).statusCode).toBe(200);
+    expect(code(await save({ version: 1, labManagerOn: false }, old))).toBe('MFA_REQUIRED');
+    expect((await save({ version: 1, labManagerOn: false })).statusCode).toBe(200);
+    expect(code(await save({ version: 2 }, old))).toBe('MFA_REQUIRED');
+    expect(code(await save({ version: 1, labManagerOn: false }))).toBe('VERSION_CONFLICT');
+  });
+
+  it('takes 2 to 30 characters that no other role goes by, and keeps no usual name', async () => {
+    const { save } = await start();
+    for (const doctorName of ['X', 'x'.repeat(31), 'Two\nlines', 'Lab Admin', 'lab manager']) {
+      expect(code(await save({ version: 0, doctorName })), doctorName).toBe('VALIDATION_FAILED');
+    }
+    const kept = await save({ version: 0, doctorName: 'Doctor' });
+    expect(kept.json()).toMatchObject({ doctorName: null, version: 1 });
+  });
+
+  it('shows the names where the role shows, and changes no permission', async () => {
+    const { lab, save } = await start();
+    const doctor = await join(lab, 'Test User 2', 'pathologist');
+    const context = async () =>
+      (await call(doctor, 'GET', `/labs/${lab}/context`)).json<Record<string, unknown>>();
+    const before = await context();
+    await save({ version: 0, doctorName: 'Test Reader' });
+    const names = { lab_manager: null, pathologist: 'Test Reader' };
+    expect(await context()).toEqual({ ...before, roleNames: names });
+    expect((await call(doctor, 'GET', '/me/labs')).json()).toMatchObject({
+      data: [{ roles: ['pathologist'], roleNames: names }],
+    });
+  });
+
+  it('stays on while anyone holds Lab Manager, a suspended member too', async () => {
+    const { lab, save } = await start();
+    const manager = await join(lab, 'Test User 2', 'lab_manager');
+    expect(code(await save({ version: 0, labManagerOn: false }))).toBe('ROLE_IN_USE');
+    const status = (to: string) =>
+      asOwner(
+        lab,
+        sql`UPDATE app.memberships SET status = ${to}::app.membership_status,
+                   removed_at = CASE WHEN ${to} = 'removed' THEN now() END
+             WHERE user_id = ${manager.id}`,
+      );
+    await status('suspended');
+    expect(code(await save({ version: 0, labManagerOn: false }))).toBe('ROLE_IN_USE');
+    await status('removed');
+    expect((await save({ version: 0, labManagerOn: false })).statusCode).toBe(200);
+  });
+
+  it('once off, nobody can be given it: by role, by invitation or in the database', async () => {
+    const { lab, admin, save } = await start();
+    await join(lab, 'Test User 2', 'receptionist');
+    const invited = await join(await newLab(), 'Test User 3', 'receptionist');
+    const post = (as: Person, url: string, payload: object) =>
+      send(app, {
+        method: 'POST',
+        url: `/api/v1${url}`,
+        user: as.id,
+        payload,
+        headers: { [MFA_AGE_HEADER]: '0', 'idempotency-key': `test-key-${randomUUID()}` },
+      });
+    const invite = () =>
+      post(admin, `/labs/${lab}/invitations`, {
+        invitations: [{ email: invited.email, roles: ['lab_manager'] }],
+      });
+    expect((await invite()).statusCode).toBe(201);
+    const mail = identity.email.last('invitation', invited.email);
+    const token = mail && 'link' in mail ? (mail.link.split('#t=')[1] ?? '') : '';
+    expect((await save({ version: 0, labManagerOn: false })).statusCode).toBe(200);
+
+    const context = (await call(admin, 'GET', `/labs/${lab}/context`)).json<{
+      grantableRoles: string[];
+    }>();
+    expect(context.grantableRoles).toHaveLength(6);
+    expect(context.grantableRoles).not.toContain('lab_manager');
+    const [member] = await holding(lab, 'receptionist');
+    const roles = `/labs/${lab}/members/${String(member?.['id'])}/roles`;
+    expect(code(await call(admin, 'PUT', roles, { roles: ['lab_manager'] }))).toBe('ROLE_OFF');
+    expect(code(await invite())).toBe('ROLE_OFF');
+    expect(code(await post(invited, '/invitations/accept', { token }))).toBe('INVITATION_INACTIVE');
+    await expect(join(lab, 'Test User 4', 'lab_manager')).rejects.toMatchObject({
+      cause: { constraint: 'membership_roles_off' },
+    });
+    // On again: the invitation that waited still works.
+    expect((await save({ version: 1 })).statusCode).toBe(200);
+    expect((await post(invited, '/invitations/accept', { token })).statusCode).toBe(200);
+    expect(await holding(lab, 'lab_manager')).toHaveLength(1);
+  });
+
+  it('holds when the switch is turned while someone is given the role', async () => {
+    // Several rounds, so the two really run at the same time at least once.
+    for (let i = 0; i < 8; i += 1) {
+      const { lab, save } = await start();
+      const [off, given] = await Promise.allSettled([
+        save({ version: 0, labManagerOn: false }),
+        join(lab, 'Test User 2', 'lab_manager'),
+      ]);
+      const isOff = off.status === 'fulfilled' && off.value.statusCode === 200;
+      expect(isOff).not.toBe(given.status === 'fulfilled');
+      expect(await holding(lab, 'lab_manager')).toHaveLength(isOff ? 0 : 1);
+    }
+  });
+
+  it('records the change with the role itself, whatever it is called', async () => {
+    const { lab, save } = await start();
+    await save({ version: 0, labManagerName: 'Test Lead' });
+    await join(lab, 'Test User 2', 'lab_manager');
+    const events = await asOwner(
+      lab,
+      sql`SELECT entity_type, changes::text AS changes FROM audit.audit_events
+           WHERE entity_type LIKE '%role%' ORDER BY id`,
+    );
+    const all = JSON.stringify(events);
+    expect(all).toContain('Test Lead');
+    expect(all).toContain('lab_manager');
+  });
+});

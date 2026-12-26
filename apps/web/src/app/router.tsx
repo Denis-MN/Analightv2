@@ -386,14 +386,18 @@ const dashboardRoute = createRoute({
 const staffRoute = createRoute({
   getParentRoute: () => labRoute,
   path: '/staff',
-  // From Lab settings, Security: only the people it counts.
-  validateSearch: (search): { twoStep?: 'off' } =>
-    search['twoStep'] === 'off' ? { twoStep: 'off' } : {},
+  // From Lab settings, Security and Roles: only the people they count.
+  validateSearch: (search): { twoStep?: 'off'; role?: 'lab_manager' } =>
+    search['twoStep'] === 'off'
+      ? { twoStep: 'off' }
+      : search['role'] === 'lab_manager'
+        ? { role: 'lab_manager' }
+        : {},
   component: function Staff() {
     const active = useLab();
-    const { twoStep } = staffRoute.useSearch();
+    const { twoStep, role } = staffRoute.useSearch();
     return useCan()('members.read') ? (
-      <StaffPage active={active} withoutTwoStep={twoStep === 'off'} />
+      <StaffPage active={active} only={twoStep ? 'without_two_step' : (role ?? null)} />
     ) : (
       <NoAccess />
     );
@@ -457,6 +461,11 @@ const paymentsRoute = createRoute({
   path: '/payments',
   component: () => <Settings page="payments" />,
 });
+const rolesRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: '/roles',
+  component: () => <Settings page="roles" />,
+});
 const labSecurityRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: '/security',
@@ -490,6 +499,7 @@ const routeTree = rootRoute.addChildren([
         profileRoute,
         brandingRoute,
         numberingRoute,
+        rolesRoute,
         regionRoute,
         paymentsRoute,
         labSecurityRoute,

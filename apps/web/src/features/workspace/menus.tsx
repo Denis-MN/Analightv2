@@ -81,7 +81,9 @@ export function LabSwitcher({ labs }: { readonly labs: readonly MyLab[] }) {
               {l.status === 'suspended' ? (
                 <Badge tone="red">Suspended</Badge>
               ) : (
-                <span className="text-small text-right text-muted">{roleNames(l.roles)}</span>
+                <span className="text-small text-right text-muted">
+                  {roleNames(l.roles, l.roleNames)}
+                </span>
               )}
             </DropdownMenu.Item>
           ))}
@@ -104,7 +106,7 @@ export function AccountMenu({
   readonly mfaEnabled: boolean;
   readonly severalLabs: boolean;
 }) {
-  const { roles } = useLab();
+  const { roles, roleNames: names } = useLab();
   const portal = usePortal();
   const client = useQueryClient();
   const navigate = useNavigate();
@@ -126,7 +128,7 @@ export function AccountMenu({
         <InitialsTile name={fullName} round />
         <span className="min-w-0 flex-1 max-lg:hidden">
           <span className="block truncate font-medium">{fullName}</span>
-          <span className="text-small block truncate text-muted">{roleNames(roles)}</span>
+          <span className="text-small block truncate text-muted">{roleNames(roles, names)}</span>
         </span>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal container={portal}>

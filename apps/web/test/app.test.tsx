@@ -401,6 +401,7 @@ describe('lock and idle (S-06, REQ-ACC-18)', () => {
         lab: { id: labA.id, slug: labA.slug, name: labA.name, status: labA.status },
         membershipId: '00000000-0000-4000-8000-0000000000e1',
         roles: labA.roles,
+        roleNames: labA.roleNames,
         permissions: ['profile.self'],
         grantableRoles: [],
         idleMinutes: 5,

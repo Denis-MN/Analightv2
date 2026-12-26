@@ -22,6 +22,7 @@ const ASKED = [
   '/settings',
   '/settings/branding',
   '/settings/numbering',
+  '/settings/roles',
   '/settings/payments',
   '/settings/security',
   '/invitations',
@@ -189,6 +190,18 @@ test('the admin chooses the patient ID prefix', async () => {
   await expect(adminPage.getByLabel('Next invoice', { exact: true })).toHaveValue(
     /^INV-\d{4}-0001$/,
   );
+});
+
+test('the admin gives a role the name their lab uses', async () => {
+  await adminPage.getByRole('link', { name: 'Roles', exact: true }).click();
+  await adminPage.getByLabel('Name for Doctor').fill('Test Reader');
+  await adminPage.getByRole('button', { name: 'Save' }).click();
+  await expect(adminPage.getByText(/^Last changed .* by Test Admin$/)).toBeVisible();
+  for (const width of [375, 800]) {
+    await adminPage.setViewportSize({ width, height: 760 });
+    expect(await adminPage.evaluate<number>('document.documentElement.scrollWidth')).toBe(width);
+  }
+  await adminPage.setViewportSize({ width: 1280, height: 720 });
 });
 
 test('the admin puts a logo and a footer on the papers', async () => {

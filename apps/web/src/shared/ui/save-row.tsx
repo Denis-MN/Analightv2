@@ -5,11 +5,14 @@ import { ConfirmDialog } from './dialog.js';
 
 export function SaveRow({
   dirty,
+  blocked = false,
   busy,
   onCancel,
   note,
 }: {
   readonly dirty: boolean;
+  /** What is chosen can't be saved yet, and the page says why. */
+  readonly blocked?: boolean;
   readonly busy: boolean;
   readonly onCancel: () => void;
   /** At the left, for example who changed the page last. */
@@ -28,7 +31,7 @@ export function SaveRow({
         <Button variant="secondary" disabled={!dirty || busy} onClick={onCancel}>
           Cancel
         </Button>
-        <Button type="submit" busy={busy} disabled={!dirty}>
+        <Button type="submit" busy={busy} disabled={!dirty || blocked}>
           Save
         </Button>
       </div>

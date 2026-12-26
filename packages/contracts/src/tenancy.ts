@@ -9,6 +9,11 @@ import { line } from './text.js';
 
 const role = z.enum(ROLE_KEYS);
 const permission = z.enum(PERMISSIONS);
+/** What the lab calls these two roles. null: the usual name (REQ-ACC-22). */
+const roleNames = z.strictObject({
+  lab_manager: z.string().nullable(),
+  pathologist: z.string().nullable(),
+});
 const email = z.string().trim().toLowerCase().max(254).pipe(z.email());
 const token = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 const version = z.number().int().min(1);
@@ -76,6 +81,7 @@ export const myLabs = defineRoute({
       labSummary
         .extend({
           roles: z.array(role),
+          roleNames,
           joinedAt: z.iso.datetime(),
           /** They can't leave until someone else is Lab Admin (REQ-ACC-10, A-01). */
           onlyLabAdmin: z.boolean(),
@@ -96,6 +102,7 @@ export const labContext = defineRoute({
     lab: labSummary,
     membershipId: z.uuid(),
     roles: z.array(role),
+    roleNames,
     permissions: z.array(permission),
     grantableRoles: z.array(role),
     /** What now applies to this session. Opening a lab can make it shorter (REQ-SET-08). */

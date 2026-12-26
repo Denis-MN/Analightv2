@@ -1,5 +1,10 @@
 // W-19: invite people by email. REQ-ACC-06, 09, 16, SEC-B-32, SEC-C-31.
-import { createInvitations, ROLE_LABELS, type RoleKey } from '@labflow/contracts';
+import {
+  createInvitations,
+  roleLabel,
+  type LocalRoleNames,
+  type RoleKey,
+} from '@labflow/contracts';
 import { Plus, X } from 'lucide-react';
 import { DropdownMenu } from 'radix-ui';
 import { useRef, useState, type SyntheticEvent } from 'react';
@@ -79,7 +84,10 @@ export function InviteDialog({
     setRows(next);
     if (
       next.some(
-        (r) => r.emailError !== null || r.rolesError !== null || mixProblem(r.roles) !== null,
+        (r) =>
+          r.emailError !== null ||
+          r.rolesError !== null ||
+          mixProblem(r.roles, active.roleNames) !== null,
       )
     )
       return;
@@ -150,6 +158,7 @@ export function InviteDialog({
             />
             <RolePicker
               roles={row.roles}
+              names={active.roleNames}
               grantable={active.grantableRoles}
               onChange={(roles) => {
                 change(row.key, { roles, rolesError: null });
@@ -157,6 +166,7 @@ export function InviteDialog({
             />
             <RoleMixNote
               roles={row.roles}
+              names={active.roleNames}
               grantable={active.grantableRoles}
               onChange={(roles) => {
                 change(row.key, { roles, rolesError: null });
@@ -199,10 +209,12 @@ export function InviteDialog({
 
 function RolePicker({
   roles,
+  names,
   grantable,
   onChange,
 }: {
   readonly roles: readonly RoleKey[];
+  readonly names: LocalRoleNames;
   readonly grantable: readonly RoleKey[];
   readonly onChange: (roles: readonly RoleKey[]) => void;
 }) {
@@ -215,10 +227,10 @@ function RolePicker({
           key={role}
           className="text-small inline-flex items-center gap-1 rounded-full bg-badge-blue-bg py-1 pr-1 pl-2 text-badge-blue-fg"
         >
-          {ROLE_LABELS[role]}
+          {roleLabel(role, names)}
           <button
             type="button"
-            aria-label={`Remove ${ROLE_LABELS[role]}`}
+            aria-label={`Remove ${roleLabel(role, names)}`}
             className="grid size-5 place-items-center rounded-full"
             onClick={() => {
               onChange(roles.filter((r) => r !== role));
@@ -248,7 +260,7 @@ function RolePicker({
                     onChange([...roles, role]);
                   }}
                 >
-                  {ROLE_LABELS[role]}
+                  {roleLabel(role, names)}
                 </DropdownMenu.Item>
               ))}
             </DropdownMenu.Content>

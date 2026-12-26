@@ -7,6 +7,8 @@ import {
   permissionsOf,
   refusedMix,
   ROLE_KEYS,
+  roleLabel,
+  roleNameTaken,
   ROLE_PERMISSIONS,
   type RoleKey,
 } from './roles.js';
@@ -171,5 +173,30 @@ describe('roles that can’t go together (D-85, REQ-ACC-23, SEC-B-37)', () => {
     );
     expect(refused).toHaveLength(6);
     expect(refused.every((p) => p.includes('finance_officer'))).toBe(true);
+  });
+});
+
+describe('names a lab gives its roles (REQ-ACC-22)', () => {
+  const names = (lab_manager: string | null, pathologist: string | null) => ({
+    lab_manager,
+    pathologist,
+  });
+
+  it('shows them for these two roles only, and the usual name otherwise', () => {
+    const own = names('Test Lead', null);
+    expect(roleLabel('lab_manager', own)).toBe('Test Lead');
+    expect(roleLabel('pathologist', own)).toBe('Doctor');
+    expect(roleLabel('auditor', own)).toBe('Auditor');
+  });
+
+  it('refuses a name another role goes by, however it is written', () => {
+    for (const taken of ['Lab Admin', 'lab admin', 'LabAdmin', 'Lab\u200b Admin', 'Doctor']) {
+      expect(roleNameTaken('lab_manager', names(taken, null)), taken).toBe(true);
+    }
+    // Also when the lab calls its Doctor something else.
+    expect(roleNameTaken('lab_manager', names('Doctor', 'Test Reader'))).toBe(true);
+    expect(roleNameTaken('lab_manager', names('Test Reader', 'test reader'))).toBe(true);
+    expect(roleNameTaken('pathologist', names('Test Reader', 'Test Lead'))).toBe(false);
+    expect(roleNameTaken('pathologist', names(null, null))).toBe(false);
   });
 });
