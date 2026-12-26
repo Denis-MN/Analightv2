@@ -1131,6 +1131,15 @@ describe('Settings, Roles (W-37, REQ-ACC-22)', () => {
     expect(managerName().value).toBe('Lab Manager');
   });
 
+  it('refuses hidden characters that turn the reading order around (SEC-C-69)', async () => {
+    inLabAs(['lab_admin']);
+    await openRoles();
+    fireEvent.change(doctorName(), { target: { value: 'Test \u202eReader' } });
+    await click('Save');
+    expect(screen.getByText(/^This has hidden characters/)).toBeTruthy();
+    expect(api.calls(route)).toHaveLength(0);
+  });
+
   it('refuses a name that is too short or already used', async () => {
     inLabAs(['lab_admin']);
     await openRoles();

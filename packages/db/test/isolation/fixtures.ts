@@ -60,9 +60,10 @@ export const FIXTURES: Readonly<Record<string, FixtureEntry>> = {
   // P0-08. A person's membership in a lab, the roles they hold, invitations.
   'app.memberships': () => ({ user_id: fixtureUser(), title: 'Synthetic title' }),
   'app.membership_roles': () => ({ role: 'auditor' }),
-  // P1-03c. One extra permission for one member.
+  // P1-03c. One extra permission for one member. One that reads, because the
+  // member may be an Auditor (migration 0021).
   'app.membership_permission_grants': () => ({
-    permission: 'bookings.manage',
+    permission: 'billing.read',
     reason: 'Synthetic reason',
     granted_by: '00000000-0000-4000-8000-000000000001',
   }),

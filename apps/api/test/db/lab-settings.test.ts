@@ -542,6 +542,44 @@ describe('branding (REQ-SET-02, REQ-LAB-12, D-24)', () => {
     ]);
   });
 
+  it('emails every active Lab Admin when the invoice footer changes, and only then (SEC-C-67)', async () => {
+    const { lab, admin } = await setUp();
+    const second = await join(lab, 'Test User 2', 'lab_admin');
+    await join(lab, 'Test User 3', 'finance_officer');
+    const sentBy = async (body: object) => {
+      const before = identity.email.sent.length;
+      const r = await call(admin, 'PUT', url(lab), { ...NO_TEXT, ...body });
+      return { status: r.statusCode, sent: identity.email.sent.slice(before) };
+    };
+    expect((await sentBy({ version: 0, reportFooter: 'Synthetic' })).sent).toEqual([]);
+    const invoiceFooter = 'Synthetic payment words';
+    const { sent } = await sentBy({ version: 1, invoiceFooter });
+    expect(sent.map((m) => m.to).sort()).toEqual([admin.email, second.email].sort());
+    for (const m of sent) {
+      expect(m).toMatchObject({
+        kind: 'invoice_footer_changed',
+        labName: 'Test Lab A',
+        changedBy: 'Test User 1',
+      });
+      expect(JSON.stringify(m)).not.toContain(invoiceFooter);
+    }
+    // The same text again, or a refused change: nobody is alarmed.
+    expect(await sentBy({ version: 2, invoiceFooter })).toEqual({ status: 200, sent: [] });
+    expect(await sentBy({ version: 9, invoiceFooter: 'Other' })).toEqual({ status: 409, sent: [] });
+    // Taking it away counts.
+    expect((await sentBy({ version: 3 })).sent).toHaveLength(2);
+  });
+
+  it('refuses characters that turn the reading order around (SEC-C-67)', async () => {
+    const { lab, admin } = await setUp();
+    for (const field of ['reportHeader', 'reportFooter', 'invoiceFooter']) {
+      const body = { version: 0, ...NO_TEXT, [field]: 'Synthetic\u202e 123' };
+      const r = await call(admin, 'PUT', url(lab), body);
+      expect(r.statusCode).toBe(400);
+      expect(r.json()).toMatchObject({ errors: [{ pointer: `/body/${field}` }] });
+    }
+  });
+
   it('is plain text on a few lines, and shows the lab profile under the logo', async () => {
     const { lab, admin } = await setUp();
     await asOwner(

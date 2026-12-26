@@ -259,7 +259,7 @@ export function registerTenancyRoutes(
     db: TenantDb,
     me: LabContext,
     target: Member,
-    change: 'suspended' | 'removed' | 'demoted',
+    change: 'suspended' | 'removed' | 'demoted' | 'left',
   ): Promise<void> => {
     if (!target.roles.includes('lab_admin')) return;
     const members = await tenancy.listMembers(db);
@@ -329,9 +329,12 @@ export function registerTenancyRoutes(
   });
 
   // Leaving is removing yourself: same rules, same record (REQ-ACC-10, 11, 19).
-  add(app, deps, leaveLab, async ({ db, lab: me, body }) => {
+  add(app, deps, leaveLab, async ({ db, lab: me, session, body }) => {
     const own = await member(db, me.membershipId);
+    // A stolen open session must not take a Lab Admin out quietly (SEC-C-68).
+    stepUpForAdmin(session, roles(own.roles));
     await checkLoss(db, own, null, body.confirmLastApprover);
+    await tellAdmins(db, me, own, 'left');
     if (!(await tenancy.setMemberStatus(db, own.id, 'removed'))) {
       throw new AppError('MEMBER_STATE_CONFLICT');
     }

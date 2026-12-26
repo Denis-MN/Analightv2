@@ -62,7 +62,7 @@ export function NumberingForm({
     : PATIENT_PREFIX.test(prefix)
       ? `${prefix}-0001`
       : '';
-  const yearly = 'Year resets on 1 January';
+  const yearly = 'Numbering starts again on 1 January.';
   return (
     <form className="flex flex-col gap-5" noValidate onSubmit={(e) => void submit(e)}>
       <Card title="Patient IDs">

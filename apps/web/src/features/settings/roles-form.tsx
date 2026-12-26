@@ -1,5 +1,6 @@
 // W-37 Roles. REQ-ACC-02, REQ-ACC-22, REQ-LAB-12, D-83.
 import {
+  hidesDirection,
   ROLE_KEYS,
   ROLE_LABELS,
   ROLE_NAME_MAX,
@@ -11,7 +12,7 @@ import {
 import { Link } from '@tanstack/react-router';
 import { useState, type ReactNode, type SyntheticEvent } from 'react';
 import { call } from '../../shared/lib/api.js';
-import { ROLE_ABOUT } from '../../shared/lib/labels.js';
+import { HIDDEN_DIRECTION, ROLE_ABOUT } from '../../shared/lib/labels.js';
 import { withFreshCode } from '../../shared/lib/step-up.js';
 import { Field, Switch } from '../../shared/ui/field.js';
 import { SaveRow } from '../../shared/ui/save-row.js';
@@ -93,6 +94,7 @@ export function RolesForm({
     const wrong = (role: keyof Names): string | null => {
       const name = chosen[role];
       if (name !== null && name.length < ROLE_NAME_MIN) return LENGTH;
+      if (name !== null && hidesDirection(name)) return HIDDEN_DIRECTION;
       return roleNameTaken(role, chosen) ? TAKEN : null;
     };
     const found = { lab_manager: wrong('lab_manager'), pathologist: wrong('pathologist') };

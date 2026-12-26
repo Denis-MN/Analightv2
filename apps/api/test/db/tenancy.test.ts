@@ -14,6 +14,8 @@ import {
   HEADERS,
   pathParams,
   PERMISSIONS,
+  refusedAddon,
+  ROLE_KEYS,
   type RoleKey,
 } from '@labflow/contracts';
 import { createDatabase, type Database } from '@labflow/db';
@@ -729,12 +731,31 @@ describe('pushing out a Lab Admin (SEC-C-66)', () => {
       } else if (change === 'suspended') await asked('POST', `${url}/reactivate`, {});
     }
 
+    // Leaving by themselves is the same (SEC-C-68).
+    const leave = (as: Person, mfa: string) =>
+      call('POST', `/labs/${lab}/me/leave`, {}, { as, mfa });
+    const refused = await sentBy(() => leave(other, '901'));
+    expect(code(refused.r)).toBe('MFA_REQUIRED');
+    expect(refused.sent).toEqual([]);
+    const left = await sentBy(() => leave(other, '0'));
+    expect(left.r.statusCode).toBe(204);
+    // The person removed above isn't there any more.
+    expect(left.sent.map((m) => m.to).sort()).toEqual([admin.email, other.email].sort());
+    for (const m of left.sent) {
+      expect(m).toMatchObject({ kind: 'lab_admin_lost', change: 'left', adminName: 'Test User 3' });
+    }
+
     // Anyone else: no code and no email, as before.
     const quiet = await sentBy(() =>
       asked('POST', `/labs/${lab}/members/${techId}/suspend`, {}, '901'),
     );
     expect(quiet.r.statusCode).toBe(200);
     expect(quiet.sent).toEqual([]);
+    const someone = await newPerson();
+    await addMember(lab, someone, ['receptionist']);
+    const gone = await sentBy(() => leave(someone, '901'));
+    expect(gone.r.statusCode).toBe(204);
+    expect(gone.sent).toEqual([]);
   });
 });
 
@@ -1557,6 +1578,12 @@ describe('extra permissions (REQ-ACC-24, REQ-ACC-23, D-80, D-84, SEC-B-36)', () 
       asOwner(lab, sql`UPDATE app.membership_permission_grants SET reason = 'Another reason'`),
     ).rejects.toThrow();
 
+    // Nothing that writes for an Auditor, here too (security/36).
+    const auditor = await addMember(lab, await newPerson(), ['auditor']);
+    await expect(give(auditor, 'catalog.manage')).rejects.toMatchObject({
+      cause: { constraint: 'membership_permission_grants_mix' },
+    });
+
     // Several rounds, so the two really run at the same time at least once.
     for (let i = 0; i < 8; i += 1) {
       const member = await addMember(lab, await newPerson(), ['lab_manager']);
@@ -1571,6 +1598,28 @@ describe('extra permissions (REQ-ACC-24, REQ-ACC-23, D-80, D-84, SEC-B-36)', () 
       expect(both.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
     }
   });
+});
+
+it('the database and the API refuse the same extra permissions, for every mix of roles', async () => {
+  const mixes = Array.from({ length: 2 ** ROLE_KEYS.length }, (_, n) =>
+    ROLE_KEYS.filter((_role, i) => (n >> i) & 1),
+  );
+  const asked = mixes.flatMap((held) =>
+    ADDON_PERMISSIONS.map((permission) => ({
+      held,
+      permission,
+      refused: refusedAddon(held, permission),
+    })),
+  );
+  const found = await asOwner(
+    randomUUID(),
+    sql`SELECT q.held, q.permission, q.refused
+          FROM jsonb_to_recordset(${JSON.stringify(asked)}::jsonb)
+            AS q (held text[], permission text, refused boolean)
+         WHERE app.addon_refused(q.held, q.permission) IS DISTINCT FROM q.refused`,
+  );
+  expect(asked).toHaveLength(2 ** ROLE_KEYS.length * ADDON_PERMISSIONS.length);
+  expect(found).toEqual([]);
 });
 
 describe('what an Auditor reads (REQ-ACC-23, doc 04 §4.6)', () => {
