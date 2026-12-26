@@ -88,6 +88,7 @@ const LAB_ADMIN: readonly Permission[] = [
   'reports.download',
   'catalog.read',
   'catalog.manage',
+  'catalog.edit',
   'billing.read',
   'billing.adjust',
   'billing.payments.record',
