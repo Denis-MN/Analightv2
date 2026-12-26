@@ -182,6 +182,12 @@ export function addRoute<const C extends RouteContract>(
     const access = labAccess(membership.tenantStatus, request.method);
     if (access === 'hidden') throw new AppError('LAB_NOT_FOUND');
     request.labflowTenantId = labId;
+    // The session may carry a longer limit, from a lab it opened before (SEC-C-65).
+    const idleMs = session.now.getTime() - session.lastActivityAt.getTime();
+    if (session.state === 'active' && idleMs > membership.labIdleMinutes * 60_000) {
+      await deps.authenticator.lockIdle(request, session);
+      throw new AppError('SESSION_LOCKED');
+    }
     // Signed out of this lab by an admin: other labs and the session go on (SEC-B-12).
     if (membership.labSignoutAt && session.createdAt <= membership.labSignoutAt) {
       throw new AppError('LAB_SESSION_ENDED');

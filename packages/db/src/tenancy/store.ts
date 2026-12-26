@@ -17,6 +17,7 @@ export interface OwnMembership {
   readonly joinedAt: Date;
   readonly tenantStatus: string;
   /** This lab asks everyone for two-step sign in (REQ-SET-08). */
+  readonly labIdleMinutes: number;
   readonly labRequiresMfa: boolean;
   readonly roles: readonly string[];
 }
@@ -114,6 +115,7 @@ export async function findOwnMembership(tx: TenantDb): Promise<OwnMembership | n
     tx,
     sql`SELECT m.id, m.status, m.lab_signout_at, m.joined_at, t.status AS tenant_status,
                coalesce(bool_or(s.require_mfa), false) AS lab_requires_mfa,
+               coalesce(min(s.idle_minutes), 15) AS lab_idle_minutes,
                coalesce(array_agg(r.role::text ORDER BY r.role) FILTER (WHERE r.id IS NOT NULL), '{}') AS roles
           FROM app.memberships m
           JOIN app.tenants t ON t.id = m.tenant_id
@@ -130,6 +132,7 @@ export async function findOwnMembership(tx: TenantDb): Promise<OwnMembership | n
     labSignoutAt: atOrNull(r['lab_signout_at']),
     joinedAt: at(r['joined_at']),
     tenantStatus: str(r['tenant_status']),
+    labIdleMinutes: Number(r['lab_idle_minutes']),
     labRequiresMfa: r['lab_requires_mfa'] === true,
     roles: list(r['roles']),
   };

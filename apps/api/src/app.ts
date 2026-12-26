@@ -84,6 +84,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
   const sessions = options.identity.sessions;
   const authenticator: Authenticator = options.authenticator ?? {
     authenticate: (request, reply) => sessions.resolve(request, reply),
+    lockIdle: (request, session) => sessions.lockIdle(request, session),
   };
   installSecurity(app, options.webOrigins, async (request, reply) => {
     const session = await sessions.resolve(request, reply);
