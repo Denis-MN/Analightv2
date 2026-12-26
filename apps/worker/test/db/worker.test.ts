@@ -342,7 +342,9 @@ describe('failures', () => {
     expect((await outbox(lab, mail.outboxId))?.['sealed']).toEqual(expect.any(String));
     const text = JSON.stringify([await jobsFor(mail.outboxId), lines]);
     expect(text).toContain('JOB_FAILED');
-    expect(text).not.toContain('550');
+    // Words of the server's answer. A bare number can turn up in a random id.
+    expect(text).not.toContain('550 no');
+    expect(text).not.toContain('such user');
     expect(text).not.toContain('example.test');
   });
 
