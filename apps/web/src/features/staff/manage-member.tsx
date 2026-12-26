@@ -9,8 +9,6 @@ import {
   suspendMember,
   updateMember,
   roleLabel,
-  type LocalRoleNames,
-  type RoleKey,
 } from '@labflow/contracts';
 import { LockKeyhole } from 'lucide-react';
 import { useState, type SyntheticEvent } from 'react';
@@ -22,7 +20,8 @@ import { Field } from '../../shared/ui/field.js';
 import { ErrorNote } from '../../shared/ui/surface.js';
 import { toast } from '../../shared/ui/toast.js';
 import { isLastAdmin, type ActiveLab, type Member } from './data.js';
-import { mixProblem, RoleCards, RoleChips } from './roles.js';
+import { EditRoles, type RolesSent } from './edit-roles.js';
+import { AddonList, RoleChips } from './roles.js';
 
 /** Only for a Lab Admin: the API asks for no code for anyone else (SEC-C-66). */
 const ADMIN_CODE =
@@ -95,7 +94,8 @@ export function ManageMember({
     await attempt({});
   };
 
-  const saveRoles = (roles: RoleKey[]): void => {
+  const saveRoles = (sent: RolesSent): void => {
+    const { roles } = sent;
     const newAdmin = roles.includes('lab_admin') && !member.roles.includes('lab_admin');
     void run(
       (confirmed) =>
@@ -103,7 +103,7 @@ export function ManageMember({
           newAdmin
             ? 'Giving someone the Lab Admin role needs a fresh code from your authenticator app.'
             : "Changing someone's roles needs a fresh code from your authenticator app.",
-          () => call(setMemberRoles, { params, body: { roles, ...confirmed } }),
+          () => call(setMemberRoles, { params, body: { ...sent, ...confirmed } }),
         ),
       `Roles saved for ${name}`,
       () => {
@@ -131,7 +131,7 @@ export function ManageMember({
     return (
       <Dialog
         title={`Roles for ${name}`}
-        description="They can do everything the ticked roles allow."
+        description="They can do everything the ticked roles and extra permissions allow."
         place="side"
         onClose={() => {
           setError(null);
@@ -143,6 +143,7 @@ export function ManageMember({
           member={member}
           names={active.roleNames}
           grantable={active.grantableRoles}
+          canGiveExtra={active.permissions.includes('members.addons.grant')}
           busy={busy}
           onSave={saveRoles}
           onCancel={() => {
@@ -170,6 +171,7 @@ export function ManageMember({
       <section className="flex flex-col items-start gap-2 border-t border-line pt-5">
         <h3 className="text-h3">Roles</h3>
         <RoleChips roles={member.roles} names={active.roleNames} />
+        <AddonList addons={member.addons} />
         {member.isYou ? (
           <p className="text-subtle">
             You can't change your own roles or access. Another Lab Admin can.
@@ -298,45 +300,6 @@ function Locked({
       hint={why}
       adornment={<LockKeyhole aria-hidden className="size-4 text-muted" />}
     />
-  );
-}
-
-function EditRoles({
-  member,
-  names,
-  grantable,
-  busy,
-  onSave,
-  onCancel,
-}: {
-  readonly member: Member;
-  readonly names: LocalRoleNames;
-  readonly grantable: readonly RoleKey[];
-  readonly busy: boolean;
-  readonly onSave: (roles: RoleKey[]) => void;
-  readonly onCancel: () => void;
-}) {
-  const [roles, setRoles] = useState<RoleKey[]>([...member.roles]);
-  const same = roles.length === member.roles.length && roles.every((r) => member.roles.includes(r));
-  return (
-    <>
-      <RoleCards chosen={roles} names={names} grantable={grantable} onChange={setRoles} />
-      {roles.length === 0 && <p className="text-danger">Tick at least one role.</p>}
-      <div className="flex justify-end gap-2">
-        <Button variant="secondary" onClick={onCancel}>
-          Cancel
-        </Button>
-        <Button
-          busy={busy}
-          disabled={same || roles.length === 0 || mixProblem(roles, names) !== null}
-          onClick={() => {
-            onSave(roles);
-          }}
-        >
-          Save roles
-        </Button>
-      </div>
-    </>
   );
 }
 

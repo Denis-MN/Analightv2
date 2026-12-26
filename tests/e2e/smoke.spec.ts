@@ -204,6 +204,19 @@ test('the admin gives a role the name their lab uses', async () => {
   await adminPage.setViewportSize({ width: 1280, height: 720 });
 });
 
+test('the admin gives the technician one extra permission', async () => {
+  await adminPage.getByRole('link', { name: 'Staff' }).click();
+  await adminPage.getByRole('button', { name: `Manage ${world.technician.fullName}` }).click();
+  await adminPage.getByRole('button', { name: 'Change roles' }).click();
+  await adminPage.getByRole('checkbox', { name: 'Edit catalogue prices' }).check();
+  await adminPage.getByLabel(/^Last day for/).fill('2099-01-31');
+  await adminPage.getByLabel('Reason for the change').fill('Synthetic reason');
+  await adminPage.getByRole('button', { name: 'Save roles' }).click();
+  await expect(adminPage.getByText('Edit catalogue prices until 31 Jan 2099')).toBeVisible();
+  await adminPage.keyboard.press('Escape');
+  await adminPage.getByRole('link', { name: 'Lab settings' }).click();
+});
+
 test('the admin puts a logo and a footer on the papers', async () => {
   await adminPage.getByRole('link', { name: 'Branding' }).click();
   // A picture of the page itself: wide enough, and nobody's logo (D-73).

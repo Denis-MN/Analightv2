@@ -141,6 +141,7 @@ async function everythingIn(lab: string): Promise<unknown> {
   for (const table of [
     'app.memberships',
     'app.membership_roles',
+    'app.membership_permission_grants',
     'app.invitations',
     'app.files',
     'app.outbox',

@@ -8,9 +8,17 @@ import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { sql, type SQL } from 'drizzle-orm';
-import { HEADERS, type RoleKey } from '@labflow/contracts';
+import {
+  ADDON_PERMISSIONS,
+  API_ROUTES,
+  HEADERS,
+  pathParams,
+  PERMISSIONS,
+  type RoleKey,
+} from '@labflow/contracts';
 import { createDatabase, type Database } from '@labflow/db';
 import { buildApp } from '../../src/app.js';
+import { readEvent } from '../../src/http/routes.js';
 import {
   INVITES_PER_ADMIN_PER_DAY,
   INVITES_WHILE_PENDING,
@@ -811,36 +819,36 @@ describe('leaving a lab (P1-01b, REQ-ACC-10, REQ-ACC-11, REQ-ACC-19)', () => {
   });
 });
 
+async function labWithAdmin(status: LabStatus = 'active') {
+  const lab = await newLab(status, 'Invite Synthetic Lab');
+  const admin = await newPerson(true, 'Inviting Admin');
+  await addMember(lab, admin, ['lab_admin']);
+  return { lab, admin };
+}
+
+async function invite(
+  lab: string,
+  admin: Person,
+  email: string,
+  roles: RoleKey[] = ['lab_technician'],
+) {
+  const r = await call(
+    'POST',
+    `/labs/${lab}/invitations`,
+    { invitations: [{ email, roles }] },
+    { as: admin, key: key() },
+  );
+  expect(r.statusCode).toBe(201);
+  const mail = identity.email.last('invitation', email);
+  if (mail?.kind !== 'invitation') throw new Error('no invitation email');
+  expect(mail.link.startsWith(`${WEB_ORIGIN}/invite#t=`)).toBe(true);
+  return {
+    id: r.json<{ data: { id: string }[] }>().data[0]?.id ?? '',
+    token: new URL(mail.link).hash.replace('#t=', ''),
+  };
+}
+
 describe('invitations (REQ-ACC-06, D-38, SEC-B-32, SEC-B-35)', () => {
-  async function labWithAdmin(status: LabStatus = 'active') {
-    const lab = await newLab(status, 'Invite Synthetic Lab');
-    const admin = await newPerson(true, 'Inviting Admin');
-    await addMember(lab, admin, ['lab_admin']);
-    return { lab, admin };
-  }
-
-  async function invite(
-    lab: string,
-    admin: Person,
-    email: string,
-    roles: RoleKey[] = ['lab_technician'],
-  ) {
-    const r = await call(
-      'POST',
-      `/labs/${lab}/invitations`,
-      { invitations: [{ email, roles }] },
-      { as: admin, key: key() },
-    );
-    expect(r.statusCode).toBe(201);
-    const mail = identity.email.last('invitation', email);
-    if (mail?.kind !== 'invitation') throw new Error('no invitation email');
-    expect(mail.link.startsWith(`${WEB_ORIGIN}/invite#t=`)).toBe(true);
-    return {
-      id: r.json<{ data: { id: string }[] }>().data[0]?.id ?? '',
-      token: new URL(mail.link).hash.replace('#t=', ''),
-    };
-  }
-
   it('invites, previews and accepts, with roles granted by the inviter', async () => {
     const { lab, admin } = await labWithAdmin();
     const invitee = await newPerson();
@@ -1361,5 +1369,241 @@ describe('locked and pending sessions', () => {
       headers: { [STATE_HEADER]: 'locked' },
     });
     expect(code(r)).toBe('SESSION_LOCKED');
+  });
+});
+
+describe('extra permissions (REQ-ACC-24, REQ-ACC-23, D-80, D-84, SEC-B-36)', () => {
+  interface Addon {
+    permission: string;
+    endsOn: string | null;
+    reason?: string;
+  }
+  const inDays = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+  const start = async (...held: RoleKey[]) => {
+    const { lab, admin } = await labWithAdmin();
+    const person = await newPerson();
+    const id = await addMember(lab, person, held);
+    const set = (body: object, opts: Call = {}) =>
+      call(
+        'PUT',
+        `/labs/${lab}/members/${id}/roles`,
+        { roles: held, confirmLastApprover: true, ...body },
+        { as: admin, ...opts },
+      );
+    const may = async () =>
+      (await call('GET', `/labs/${lab}/context`, undefined, { as: person })).json<{
+        permissions: string[];
+      }>().permissions;
+    const mine = async () =>
+      (await call('GET', `/labs/${lab}/me/addons`, undefined, { as: person })).json<{
+        data: { permission: string; state: string; endsOn: string | null; reason: string; grantedBy: string }[]; // prettier-ignore
+      }>().data;
+    return { lab, admin, person, id, set, may, mine };
+  };
+  const CASH: Addon = { permission: 'billing.payments.record', endsOn: null };
+  const PRICES: Addon = { permission: 'catalog.manage', endsOn: null };
+  const reason = 'Synthetic reason';
+
+  it('works from the next request, is shown to the member, and ends when taken away', async () => {
+    const { set, may, mine, lab, id } = await start('lab_manager');
+    expect(await may()).not.toContain(CASH.permission);
+    const given = await set({ addons: [{ ...CASH, endsOn: inDays(30) }], reason });
+    expect(given.statusCode, given.body).toBe(200);
+    expect(given.json()).toMatchObject({
+      addons: [{ permission: CASH.permission, endsOn: inDays(30), reason }],
+    });
+    expect(await may()).toContain(CASH.permission);
+    expect(await mine()).toMatchObject([
+      { permission: CASH.permission, state: 'active', endsOn: inDays(30), reason },
+    ]);
+    // Left out: no change. The same again: no change, no reason needed.
+    expect((await set({})).json<{ addons: unknown[] }>().addons).toHaveLength(1);
+    expect((await set({ addons: [{ ...CASH, endsOn: inDays(30) }] })).statusCode).toBe(200);
+    expect(await mine()).toHaveLength(1);
+
+    expect((await set({ addons: [] })).json()).toMatchObject({ addons: [] });
+    expect(await may()).not.toContain(CASH.permission);
+    expect(await mine()).toMatchObject([{ state: 'taken_away' }]);
+    const events = await asOwner(
+      lab,
+      sql`SELECT action, changes::text AS changes FROM audit.audit_events
+           WHERE entity_type LIKE '%membership_permission_grants' ORDER BY id`,
+    );
+    expect(events).toHaveLength(2);
+    expect(String(events[0]?.['changes'])).toContain(reason);
+    expect(id).toBeTruthy();
+  });
+
+  it('needs a fresh code, a reason, and someone else to give it', async () => {
+    const { set, admin, lab } = await start('lab_manager');
+    const addons = [PRICES];
+    expect(code(await set({ addons, reason }, { mfa: String(16 * 60) }))).toBe('MFA_REQUIRED');
+    const noReason = await set({ addons });
+    expect(noReason.json()).toMatchObject({ errors: [{ pointer: '/body/reason' }] });
+    const members = (await call('GET', `/labs/${lab}/members`, undefined, { as: admin })).json<{
+      data: { id: string; isYou: boolean }[];
+    }>().data;
+    const me = members.find((m) => m.isYou)?.id ?? '';
+    const own = await call(
+      'PUT',
+      `/labs/${lab}/members/${me}/roles`,
+      { roles: ['lab_admin'], addons, reason },
+      { as: admin },
+    );
+    expect(code(own)).toBe('ROLE_NOT_GRANTABLE');
+  });
+
+  it('refuses what is not on the list, twice, already allowed, or in the past', async () => {
+    const { set } = await start('lab_manager');
+    for (const permission of ['results.read', 'results.approve', 'members.manage', 'audit.read']) {
+      const r = await set({ addons: [{ permission, endsOn: null }], reason });
+      expect(code(r), permission).toBe('VALIDATION_FAILED');
+    }
+    expect(code(await set({ addons: [PRICES, PRICES], reason }))).toBe('VALIDATION_FAILED');
+    const byRole = { permission: 'bookings.manage', endsOn: null };
+    expect(code(await set({ addons: [byRole], reason }))).toBe('ADDON_HELD');
+    const past = await set({ addons: [PRICES, { ...CASH, endsOn: inDays(-2) }], reason });
+    expect(past.json()).toMatchObject({ errors: [{ pointer: '/body/addons/1/endsOn' }] });
+    // Nothing of a refused change stays.
+    expect((await set({})).json()).toMatchObject({ addons: [] });
+  });
+
+  it('keeps results and money apart', async () => {
+    const refused: [RoleKey[], string][] = [
+      [['finance_officer'], 'analytics.clinical'],
+      [['receptionist'], 'analytics.clinical'],
+      [['lab_technician'], 'billing.payments.record'],
+      [['pathologist'], 'billing.payments.record'],
+      [['lab_manager', 'pathologist'], 'billing.payments.record'],
+      [['lab_manager'], 'billing.adjust'],
+      [['auditor'], 'bookings.manage'],
+    ];
+    const { set } = await start('receptionist');
+    for (const [held, permission] of refused) {
+      const r = await set({ roles: held, addons: [{ permission, endsOn: null }], reason });
+      expect(code(r), `${held.join()} ${permission}`).toBe('ADDON_NOT_ALLOWED');
+    }
+  });
+
+  it('checks again when roles change, here and by invitation', async () => {
+    const { lab, admin, person, set } = await start('lab_manager');
+    await set({ addons: [CASH], reason });
+    expect(code(await set({ roles: ['lab_technician'] }))).toBe('ADDON_CONFLICT');
+    const { token } = await invite(lab, admin, person.email, ['pathologist']);
+    expect(code(await call('POST', '/invitations/accept', { token }, { as: person }))).toBe(
+      'ADDON_CONFLICT',
+    );
+    // Together in one change it works, and so does a role that has it.
+    expect((await set({ roles: ['lab_technician'], addons: [] })).statusCode).toBe(200);
+    await set({ roles: ['lab_manager'], addons: [CASH], reason });
+    expect((await set({ roles: ['receptionist'] })).statusCode).toBe(200);
+  });
+
+  it('stops at its end date without any job, and the hourly tidy records it', async () => {
+    const { lab, id, set, may, mine } = await start('lab_manager');
+    // Given yesterday, over a minute ago.
+    await asOwner(
+      lab,
+      sql`INSERT INTO app.membership_permission_grants
+            (tenant_id, membership_id, permission, reason, granted_by, granted_at, expires_at)
+          VALUES (${lab}, ${id}, ${PRICES.permission}, ${reason}, ${randomUUID()},
+                  now() - interval '1 day', now() - interval '1 minute')`,
+    );
+    expect(await may()).not.toContain(PRICES.permission);
+    expect(await mine()).toMatchObject([{ state: 'ended' }]);
+    // It doesn't stand in the way of a new one.
+    expect((await set({ addons: [PRICES], reason })).statusCode).toBe(200);
+    expect((await mine()).map((a) => a.state).sort()).toEqual(['active', 'ended']);
+    const ends = await asOwner(
+      lab,
+      sql`SELECT revoked_at = expires_at AS on_time, revoked_by FROM app.membership_permission_grants
+           WHERE revoked_at IS NOT NULL`,
+    );
+    expect(ends).toEqual([{ on_time: true, revoked_by: null }]);
+  });
+
+  it('ends with the membership', async () => {
+    const { lab, admin, id, set } = await start('receptionist');
+    await set({ addons: [PRICES], reason });
+    await call('POST', `/labs/${lab}/members/${id}/remove`, {}, { as: admin });
+    expect(
+      await asOwner(
+        lab,
+        sql`SELECT 1 FROM app.membership_permission_grants WHERE revoked_at IS NULL`,
+      ),
+    ).toEqual([]);
+  });
+
+  it('holds in the database: one list, no change after, and when two changes meet', async () => {
+    const { lab, id } = await start('lab_manager');
+    const give = (to: string, permission: string) =>
+      asOwner(
+        lab,
+        sql`INSERT INTO app.membership_permission_grants
+              (tenant_id, membership_id, permission, reason, granted_by)
+            VALUES (${lab}, ${to}, ${permission}, ${reason}, ${randomUUID()})`,
+      );
+    for (const p of PERMISSIONS) {
+      if ((ADDON_PERMISSIONS as readonly string[]).includes(p)) continue;
+      await expect(give(id, p), p).rejects.toMatchObject({
+        cause: { constraint: 'membership_permission_grants_listed' },
+      });
+    }
+    await expect(give(id, 'billing.adjust')).rejects.toMatchObject({
+      cause: { constraint: 'membership_permission_grants_mix' },
+    });
+    await give(id, 'catalog.manage');
+    await expect(
+      asOwner(lab, sql`UPDATE app.membership_permission_grants SET reason = 'Another reason'`),
+    ).rejects.toThrow();
+
+    // Several rounds, so the two really run at the same time at least once.
+    for (let i = 0; i < 8; i += 1) {
+      const member = await addMember(lab, await newPerson(), ['lab_manager']);
+      const both = await Promise.allSettled([
+        give(member, 'billing.payments.record'),
+        asOwner(
+          lab,
+          sql`INSERT INTO app.membership_roles (tenant_id, membership_id, role)
+              VALUES (${lab}, ${member}, 'pathologist')`,
+        ),
+      ]);
+      expect(both.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+    }
+  });
+});
+
+describe('what an Auditor reads (REQ-ACC-23, doc 04 §4.6)', () => {
+  const reads = (lab: string) =>
+    asOwner(
+      lab,
+      sql`SELECT action, entity_type, entity_id, actor_user_id, changes FROM audit.audit_events
+           WHERE action LIKE 'read.%' ORDER BY id`,
+    );
+
+  it('is recorded, one event for each read, with no content', async () => {
+    const { lab, admin } = await labWithAdmin();
+    const auditor = await newPerson();
+    await addMember(lab, auditor, ['auditor']);
+    await call('GET', `/labs/${lab}/members`, undefined, { as: admin });
+    expect(await reads(lab)).toEqual([]);
+    await call('GET', `/labs/${lab}/members`, undefined, { as: auditor });
+    await call('GET', `/labs/${lab}/settings/payments`, undefined, { as: auditor });
+    const event = { entity_type: 'lab', entity_id: lab, actor_user_id: auditor.id, changes: null };
+    expect(await reads(lab)).toEqual([
+      { ...event, action: 'read.list_members' },
+      { ...event, action: 'read.get_payment_settings' },
+    ]);
+  });
+
+  it('covers every route an Auditor can read, with names the audit log takes', () => {
+    for (const route of API_ROUTES) {
+      if (route.access.kind !== 'lab' || route.method !== 'GET') continue;
+      const params = Object.fromEntries(pathParams(route.path).map((p) => [p, randomUUID()]));
+      const event = readEvent(route, params);
+      expect(event.action, route.id).toMatch(/^read\.[a-z0-9_.]{1,57}$/);
+      expect(event.entityType, route.id).toMatch(/^[a-z][a-z0-9_.]{0,63}$/);
+      expect(Object.values(params)).toContain(event.entityId);
+    }
   });
 });

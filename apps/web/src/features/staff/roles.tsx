@@ -6,9 +6,10 @@ import {
   type RoleKey,
 } from '@labflow/contracts';
 import { useId } from 'react';
-import { ROLE_ABOUT } from '../../shared/lib/labels.js';
+import { ADDON_LABELS, dayOf, ROLE_ABOUT } from '../../shared/lib/labels.js';
 import { LinkButton } from '../../shared/ui/button.js';
 import { Badge } from '../../shared/ui/surface.js';
+import type { Member } from './data.js';
 
 export function RoleChips({
   roles,
@@ -25,6 +26,22 @@ export function RoleChips({
         </Badge>
       ))}
     </span>
+  );
+}
+
+/** What a member may do on top of their roles, until when, and why (REQ-ACC-24). */
+export function AddonList({ addons }: { readonly addons: Member['addons'] }) {
+  if (addons.length === 0) return null;
+  return (
+    <ul aria-label="Extra permissions" className="flex flex-col gap-1">
+      {addons.map((a) => (
+        <li key={a.permission}>
+          {ADDON_LABELS[a.permission]}
+          {a.endsOn && ` until ${dayOf(a.endsOn)}`}
+          <span className="block break-words text-subtle">{a.reason}</span>
+        </li>
+      ))}
+    </ul>
   );
 }
 

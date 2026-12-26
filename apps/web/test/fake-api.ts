@@ -6,6 +6,7 @@ import {
   ERRORS,
   labContext,
   login,
+  myAddons,
   myLabs,
   ProblemSchema,
   USUAL_NAMES,
@@ -130,6 +131,7 @@ export function withLabs(api: FakeApi, ...labs: Lab[]): FakeApi {
   api.answer(myLabs, { data: labs });
   for (const { id, slug, name, status, roles, roleNames } of labs) {
     const lab = { id, slug, name, status };
+    api.answer(myAddons, { data: [] }, `/labs/${id}/me/addons`);
     api.answer(
       labContext,
       {

@@ -3,6 +3,7 @@
 // REQ-ACC-08, 10, 12, 15 to 19, SEC-B-32, SEC-C-60, SEC-C-63.
 import {
   getMySignature,
+  myAddons,
   mySessions,
   type AnswerOf,
   type ErrorCode,
@@ -441,6 +442,34 @@ describe('my labs', () => {
     expect((await button('Leave Test Lab A')).disabled).toBe(true);
     expect((await button('Leave Test Lab B')).disabled).toBe(true);
     expect(screen.getByText(/^You're the only Lab Admin of Test Lab A/)).toBeTruthy();
+  });
+
+  it('shows extra permissions, who gave them and why, and how each ended (REQ-ACC-24)', async () => {
+    const given = {
+      endsOn: null,
+      reason: '<b>why</b>',
+      grantedAt: '2026-12-01T09:00:00.000Z',
+      grantedBy: 'Test User 1',
+      endedAt: null,
+    };
+    const gone = '2026-12-20T09:00:00.000Z';
+    const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+    api.answer(
+      myAddons,
+      {
+        data: [
+          { ...given, id: id(1), permission: 'catalog.manage', state: 'active' },
+          { ...given, id: id(2), permission: 'billing.payments.record', state: 'active', endsOn: '2030-01-31' }, // prettier-ignore
+          { ...given, id: id(3), permission: 'bookings.manage', state: 'taken_away', endedAt: gone }, // prettier-ignore
+        ],
+      },
+      `/labs/${LAB_A}/me/addons`,
+    );
+    open('/account/labs');
+    expect(await screen.findByText(/Record payments until 31 Jan 2030/)).toBeTruthy();
+    expect(screen.getByText(/Manage bookings, taken away 20 Dec 2026/)).toBeTruthy();
+    expect(screen.getAllByText('Given 1 Dec 2026 by Test User 1: <b>why</b>')).toHaveLength(3);
+    expect(screen.getAllByRole('heading', { name: 'Extra permissions' })).toHaveLength(1);
   });
 
   it('leaves after a yes, and a second yes for the last approver', async () => {

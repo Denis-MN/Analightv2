@@ -1,0 +1,241 @@
+// Who never sees a result (doc 04 §4.3, security/17 §1, REQ-ACC-23, D-80, D-84, D-85).
+//
+// For each role without results.read, alone, together, and with every extra
+// permission it can be given: call every route it can reach, in a lab that has
+// results, and fail if a result shows up in an answer.
+//
+// The routes come from the route table and the result tables from the database.
+// A new one of either fails here until it has an entry below, so the test grows
+// with the product. There are no result tables yet: the report file is the one
+// thing so far that holds results.
+import { randomUUID } from 'node:crypto';
+import type { FastifyInstance } from 'fastify';
+import { sql, type SQL } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  ADDON_PERMISSIONS,
+  API_ROUTES,
+  HEADERS,
+  permissionsOf,
+  refusedAddon,
+  RESULT_FIELD,
+  type RoleKey,
+  type RouteContract,
+} from '@labflow/contracts';
+import { createDatabase, type Database } from '@labflow/db';
+import { buildApp } from '../../src/app.js';
+import { storeFile } from '../../src/files/files.js';
+import {
+  headerSessions,
+  MemoryStorage,
+  MFA_AGE_HEADER,
+  send,
+  testIdentity,
+  testPictures,
+  WEB_ORIGIN,
+} from '../helpers.js';
+
+/** Stands for a result value. Put it in every result field that is seeded. */
+const RESULT = 'synthetic-result-value';
+
+/** One seeder for each table that holds results, by table name. */
+const RESULT_TABLES: Readonly<Record<string, (lab: string) => Promise<void>>> = {};
+
+/** What each route is called with. Never needs more than a path or a valid body. */
+interface Sample {
+  readonly params?: Readonly<Record<string, string>>;
+  readonly body?: object;
+  /** What these roles get. Default: 2xx. */
+  readonly status?: number;
+}
+const SAMPLES: Readonly<Record<string, () => readonly Sample[]>> = {
+  labContext: () => [{}],
+  myAddons: () => [{}],
+  downloadFile: () => [
+    // The report holds results, so to these roles it doesn't exist.
+    { params: { fileId: reportFile }, status: 404 },
+    { params: { fileId: invoiceFile } },
+  ],
+  getMySignature: () => [{}],
+  setMySignature: () => [{ body: { image: 'AAAA' }, status: 400 }],
+  removeMySignature: () => [{}],
+  leaveLab: () => [{ body: {} }],
+};
+/** Ends the membership, so it goes last. */
+const LAST = 'leaveLab';
+
+const CASES: readonly (readonly RoleKey[])[] = [
+  ['finance_officer'],
+  ['receptionist'],
+  ['finance_officer', 'receptionist'],
+];
+
+let db: Database;
+let ownerDb: Database;
+let app: FastifyInstance;
+const storage = new MemoryStorage();
+const lab = randomUUID();
+let reportFile = '';
+let invoiceFile = '';
+
+function testUrl(key: 'DATABASE_TEST_OWNER_URL' | 'DATABASE_TEST_URL'): string {
+  const value = process.env[key];
+  if (!value) throw new Error(`${key} is not set. Copy .env.example to .env`);
+  if (new URL(value).pathname !== '/labflow_test') throw new Error(`${key} must use labflow_test`);
+  return value;
+}
+
+async function asOwner(query: SQL): Promise<Record<string, unknown>[]> {
+  const ctx = { tenantId: lab, userId: randomUUID(), requestId: 'test-setup' };
+  const result = (await ownerDb.withTenant(ctx, (tx) => tx.execute(query))) as {
+    rows: Record<string, unknown>[];
+  };
+  return result.rows;
+}
+
+async function join(roles: readonly RoleKey[], extra: readonly string[]): Promise<string> {
+  const user = randomUUID();
+  await asOwner(
+    sql`INSERT INTO identity.users (id, email, full_name, email_verified_at)
+        VALUES (${user}, ${`person-${user.slice(0, 8)}@example.test`}, 'Synthetic Person', now())`,
+  );
+  const [m] = await asOwner(
+    sql`INSERT INTO app.memberships (tenant_id, user_id) VALUES (${lab}, ${user}) RETURNING id`,
+  );
+  const id = String(m?.['id']);
+  for (const role of roles) {
+    await asOwner(
+      sql`INSERT INTO app.membership_roles (tenant_id, membership_id, role)
+          VALUES (${lab}, ${id}, ${role}::app.role_key)`,
+    );
+  }
+  for (const permission of extra) {
+    await asOwner(
+      sql`INSERT INTO app.membership_permission_grants
+            (tenant_id, membership_id, permission, reason, granted_by)
+          VALUES (${lab}, ${id}, ${permission}, 'Synthetic reason', ${randomUUID()})`,
+    );
+  }
+  return user;
+}
+
+/** Result fields and values anywhere in an answer. */
+function leaks(answer: unknown, path = ''): string[] {
+  if (typeof answer === 'string') return answer.includes(RESULT) ? [path] : [];
+  if (typeof answer !== 'object' || answer === null) return [];
+  return Object.entries(answer).flatMap(([key, value]) => [
+    ...(RESULT_FIELD.test(key) ? [`${path}/${key}`] : []),
+    ...leaks(value, `${path}/${key}`),
+  ]);
+}
+
+beforeAll(async () => {
+  db = createDatabase({ connectionString: testUrl('DATABASE_TEST_URL'), max: 4 });
+  ownerDb = createDatabase({ connectionString: testUrl('DATABASE_TEST_OWNER_URL'), max: 2 });
+  app = buildApp({
+    database: db,
+    identity: testIdentity(db),
+    storage,
+    pictures: testPictures,
+    authenticator: headerSessions,
+    webOrigins: [WEB_ORIGIN],
+    logLevel: 'silent',
+  });
+  await app.ready();
+  await asOwner(
+    sql`INSERT INTO app.tenants (id, slug, name, status)
+        VALUES (${lab}, ${`lab-${lab.slice(0, 8)}`}, 'Test Lab A', 'active'::app.tenant_status)`,
+  );
+  const store = (kind: 'report_pdf' | 'invoice_pdf') =>
+    db.withTenant({ tenantId: lab, userId: randomUUID(), requestId: 'test-store' }, (tx) =>
+      storeFile(tx, storage, {
+        tenantId: lab,
+        kind,
+        bytes: new TextEncoder().encode(`%PDF-1.7 ${RESULT}`),
+      }),
+    );
+  reportFile = (await store('report_pdf')).id;
+  invoiceFile = (await store('invoice_pdf')).id;
+  for (const seed of Object.values(RESULT_TABLES)) await seed(lab);
+});
+afterAll(async () => {
+  await app.close();
+  await db.close();
+  await ownerDb.close();
+});
+
+describe('roles that never see results', () => {
+  it('has every table that holds results', async () => {
+    const found = await asOwner(
+      sql`SELECT DISTINCT c.relname AS name FROM pg_class c
+            JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'app'
+            JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+           WHERE c.relkind IN ('r', 'p') AND (c.relname ~ 'result' OR a.attname ~ 'result')
+           ORDER BY 1`,
+    );
+    expect(
+      found.map((r) => r['name']),
+      'add a seeder to RESULT_TABLES',
+    ).toEqual(Object.keys(RESULT_TABLES).sort());
+  });
+
+  it('covers every role without results.read', () => {
+    const all = Object.fromEntries(CASES.flat().map((r) => [r, true]));
+    for (const role of [
+      'lab_admin',
+      'lab_manager',
+      'pathologist',
+      'lab_technician',
+      'finance_officer',
+      'receptionist',
+      'auditor',
+    ] as const) {
+      // prettier-ignore
+      expect(permissionsOf([role]).has('results.read'), role).toBe(all[role] !== true);
+    }
+  });
+
+  it('would notice a result, by its name or its value', () => {
+    expect(leaks({ data: [{ resultValue: 1 }] })).toEqual(['/data/0/resultValue']);
+    expect(leaks({ data: [{ note: `is ${RESULT}` }] })).toEqual(['/data/0/note']);
+    expect(leaks({ data: [{ note: 'x' }] })).toEqual([]);
+  });
+
+  const cases = CASES.flatMap((roles) => [
+    { roles, extra: [] as readonly string[] },
+    { roles, extra: ADDON_PERMISSIONS.filter((p) => !permissionsOf(roles).has(p) && !refusedAddon(roles, p)) }, // prettier-ignore
+  ]).map((c) => ({ ...c, name: `${c.roles.join(' + ')}${c.extra.length > 0 ? ', every extra' : ''}` })); // prettier-ignore
+
+  it.each(cases)('$name: no route answers with a result', async ({ roles, extra }) => {
+    const user = await join(roles, extra);
+    const may = new Set<string>([...permissionsOf(roles), ...extra]);
+    const reachable = API_ROUTES.filter(
+      (r: RouteContract) => r.access.kind === 'lab' && may.has(r.access.permission),
+    ).sort((a, b) => Number(a.id === LAST) - Number(b.id === LAST));
+    expect(reachable.length).toBeGreaterThan(5);
+    for (const route of reachable) {
+      const samples = SAMPLES[route.id];
+      if (!samples) throw new Error(`${route.id}: say in SAMPLES how these roles call it`);
+      for (const { params = {}, body, status } of samples()) {
+        const path = route.path.replace(/:([A-Za-z]+)/g, (_, p: string) =>
+          p === 'labId' ? lab : (params[p] ?? ''),
+        );
+        const r = await send(app, {
+          method: route.method,
+          url: `/api/v1${path}`,
+          user,
+          ...(body ? { payload: body } : {}),
+          headers: {
+            [MFA_AGE_HEADER]: '0',
+            ...('idempotent' in route && route.idempotent
+              ? { [HEADERS.idempotencyKey]: `test-key-${randomUUID()}` }
+              : {}),
+          },
+        });
+        if (status) expect(r.statusCode, `${route.id} ${r.body}`).toBe(status);
+        else expect(r.statusCode, `${route.id} ${r.body}`).toBeLessThan(300);
+        expect(r.body === '' ? [] : leaks(r.json()), route.id).toEqual([]);
+      }
+    }
+  });
+});

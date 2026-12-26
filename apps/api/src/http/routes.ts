@@ -13,6 +13,8 @@
 //   4. The handler. Lab routes run inside one withTenant() transaction, with
 //      the lab from the path, the user from the session and the request id.
 //   5. The response parsed by the contract, so unlisted fields never leave.
+//   6. If an Auditor asked to read something, a read.* event in the same
+//      transaction (REQ-ACC-23, doc 04 §4.6).
 // Idempotent routes store the response in the same transaction (REQ-ORD-05).
 // The stored hash covers the method, path template, lab, parsed path params,
 // parsed query and body, so a key reused on another record is refused (SEC-C-25).
@@ -35,6 +37,7 @@ import {
 import {
   findStoredResponse,
   isDuplicateKey,
+  recordRead,
   saveStoredResponse,
   type Database,
   type TenantContext,
@@ -138,6 +141,23 @@ export function canonicalJson(value: unknown): string {
     return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(',')}}`;
   }
   return value === undefined ? 'null' : JSON.stringify(value);
+}
+
+const snake = (id: string): string => id.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
+
+/**
+ * What an Auditor's read is called in the audit log: the route, and the record
+ * it named, or the lab. Never what was in the answer.
+ */
+export function readEvent(contract: RouteContract, params: Readonly<Record<string, string>>) {
+  const name = Object.keys(params)
+    .filter((p) => p !== 'labId')
+    .at(-1);
+  return {
+    action: `read.${snake(contract.id)}`,
+    entityType: name ? snake(name.replace(/Id$/, '')) : 'lab',
+    entityId: params[name ?? 'labId'] ?? '',
+  } as const;
 }
 
 interface Outcome {
@@ -259,7 +279,11 @@ export function addRoute<const C extends RouteContract>(
       };
       const run = async (db?: TenantDb): Promise<unknown> => {
         const result = await handler({ ...input, ...(db ? { db } : {}) } as HandlerInput<C>);
-        return contract.response.parse(result);
+        const answer = contract.response.parse(result);
+        if (db && contract.method === 'GET' && lab?.roles.has('auditor')) {
+          await recordRead(db, readEvent(contract, paramResult.data as Record<string, string>));
+        }
+        return answer;
       };
 
       let outcome: Outcome;

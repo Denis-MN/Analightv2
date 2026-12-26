@@ -1,5 +1,5 @@
 // What the pages of Your account share (A-01).
-import { getMySignature, mySessions, type AnswerOf } from '@labflow/contracts';
+import { getMySignature, myAddons, mySessions, type AnswerOf } from '@labflow/contracts';
 import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query';
 import { call } from '../../shared/lib/api.js';
 import { meQuery, myLabsQuery, type MyLab } from '../../shared/lib/session.js';
@@ -30,6 +30,12 @@ export const signatureQuery = (labId: string) =>
   queryOptions({
     queryKey: ['lab', labId, 'my-signature'],
     queryFn: () => call(getMySignature, { params: { labId } }),
+  });
+
+export const addonsQuery = (labId: string) =>
+  queryOptions({
+    queryKey: ['lab', labId, 'my-addons'],
+    queryFn: async () => (await call(myAddons, { params: { labId } })).data,
   });
 
 export type Session = AnswerOf<typeof mySessions>['sessions'][number];

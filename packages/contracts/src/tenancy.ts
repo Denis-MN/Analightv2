@@ -3,7 +3,7 @@
 // P-08 (accept invite), W-19 (staff and invites).
 import { z } from 'zod';
 import { PERMISSIONS, TENANT_STATUSES } from './permissions.js';
-import { ROLE_KEYS } from './roles.js';
+import { ADDON_PERMISSIONS, ROLE_KEYS } from './roles.js';
 import { defineRoute } from './routes.js';
 import { line } from './text.js';
 
@@ -43,6 +43,13 @@ export const labProfileSchema = z.strictObject({
   version: z.number().int(),
 });
 
+/** A permission on top of the member's roles (REQ-ACC-24). */
+const addon = z.strictObject({
+  permission: z.enum(ADDON_PERMISSIONS),
+  /** The last day it works, in the lab's time zone. null: no end. */
+  endsOn: z.iso.date().nullable(),
+});
+
 export const memberSchema = z.strictObject({
   id: z.uuid(),
   fullName: z.string(),
@@ -50,6 +57,8 @@ export const memberSchema = z.strictObject({
   mfaEnabled: z.boolean(),
   status: z.enum(['active', 'suspended', 'removed']),
   roles: z.array(role),
+  /** The ones that work now. */
+  addons: z.array(addon.extend({ reason: z.string() }).strict()),
   displayName: z.string().nullable(),
   title: z.string().nullable(),
   registrationNumber: z.string().nullable(),
@@ -122,6 +131,29 @@ export const leaveLab = defineRoute({
   body: z.strictObject({ confirmLastApprover: z.boolean().optional() }),
   status: 204,
   response: z.null(),
+});
+
+export const myAddons = defineRoute({
+  id: 'myAddons',
+  method: 'GET',
+  path: '/labs/:labId/me/addons',
+  summary:
+    "The signed-in person's own extra permissions in this lab: who gave them, why, and when each ends or ended. The latest 50.",
+  access: { kind: 'lab', permission: 'profile.self' },
+  response: z.strictObject({
+    data: z.array(
+      addon
+        .extend({
+          id: z.uuid(),
+          reason: z.string(),
+          state: z.enum(['active', 'ended', 'taken_away']),
+          grantedAt: z.iso.datetime(),
+          grantedBy: z.string().nullable(),
+          endedAt: z.iso.datetime().nullable(),
+        })
+        .strict(),
+    ),
+  }),
 });
 
 export const getLabSettings = defineRoute({
@@ -207,10 +239,22 @@ export const setMemberRoles = defineRoute({
   method: 'PUT',
   path: '/labs/:labId/members/:membershipId/roles',
   summary:
-    'Sets the roles a member holds. Only roles the caller may grant, never to themselves (REQ-ACC-09), and no refused mix (D-85). Fresh MFA. Taking Lab Admin away emails every Lab Admin (SEC-C-66).',
+    'Sets the roles a member holds, and their extra permissions if sent. Only what the caller may grant, never to themselves (REQ-ACC-09), and no refused mix (D-80, D-84, D-85). A new extra permission needs a reason (REQ-ACC-24). Fresh MFA. Taking Lab Admin away emails every Lab Admin (SEC-C-66).',
   access: { kind: 'lab', permission: 'roles.manage' },
   stepUp: true,
-  body: lastApprover.extend({ roles: z.array(role).min(1).max(7) }).strict(),
+  body: lastApprover
+    .extend({
+      roles: z.array(role).min(1).max(7),
+      /** All they should have from now on. Left out: no change. */
+      addons: z
+        .array(addon)
+        .max(ADDON_PERMISSIONS.length)
+        .refine((all) => new Set(all.map((a) => a.permission)).size === all.length, 'twice')
+        .optional(),
+      /** Kept with every extra permission this gives. Shown to the member. */
+      reason: line(200).min(3).optional(),
+    })
+    .strict(),
   response: memberSchema,
 });
 
@@ -353,6 +397,7 @@ export const TENANCY_ROUTES = [
   myLabs,
   labContext,
   leaveLab,
+  myAddons,
   getLabSettings,
   updateLabSettings,
   listMembers,

@@ -273,6 +273,12 @@ export function canGrant(granter: ReadonlySet<Permission>, role: RoleKey): boole
   return ROLE_PERMISSIONS[role].every((p) => SIGN_OFF_PERMISSIONS.has(p) || granter.has(p));
 }
 
+/**
+ * Names of fields that hold results. Answers of routes that need no result
+ * permission can't have one (doc 04 §4.3). For tests: new names go here.
+ */
+export const RESULT_FIELD = /result|abnormal|interpretation|reference_?range|critical/i;
+
 /** Roles that enter, check or approve results. */
 const RESULT_ROLES: readonly RoleKey[] = ['pathologist', 'lab_technician', 'lab_manager'];
 
@@ -287,6 +293,61 @@ export function refusedMix(roles: Iterable<RoleKey>): readonly [RoleKey, RoleKey
   if (held.has('lab_admin') || !held.has('finance_officer')) return null;
   const other = RESULT_ROLES.find((r) => held.has(r));
   return other ? [other, 'finance_officer'] : null;
+}
+
+/**
+ * What a Lab Admin can give one member on top of their roles (REQ-ACC-24, doc 04
+ * §4.6). Never here: results, issuing reports, members, roles, settings, the
+ * audit log, voiding payments, provider accounts and invoices, patient exports.
+ * The database has the same list (migration 0020). A change needs Security.
+ */
+export const ADDON_PERMISSIONS = [
+  'bookings.manage',
+  'patients.create',
+  'patients.update',
+  'orders.create',
+  'catalog.manage',
+  'billing.read',
+  'billing.adjust',
+  'billing.payments.record',
+  'providers.read',
+  'analytics.financial',
+  'analytics.clinical',
+] as const satisfies readonly Permission[];
+export type AddonPermission = (typeof ADDON_PERMISSIONS)[number];
+
+const ADDON_READS: ReadonlySet<Permission> = new Set<Permission>([
+  'billing.read',
+  'providers.read',
+  'analytics.financial',
+  'analytics.clinical',
+]);
+
+/**
+ * True when this extra permission can't go with these roles (REQ-ACC-23):
+ *   * clinical analytics come from result values, so only for roles that read
+ *     them (D-80, SEC-B-36);
+ *   * people who handle results don't change money. The one exception is a Lab
+ *     Manager, who may record payments (D-84);
+ *   * an Auditor changes nothing.
+ * What a role already allows is never refused. The database holds the first two
+ * as well (migration 0020).
+ */
+export function refusedAddon(roles: Iterable<RoleKey>, permission: AddonPermission): boolean {
+  const held = new Set(roles);
+  const allowed = permissionsOf(held);
+  if (allowed.has(permission)) return false;
+  if (held.has('auditor') && !ADDON_READS.has(permission)) return true;
+  switch (permission) {
+    case 'analytics.clinical':
+      return !allowed.has('results.read');
+    case 'billing.payments.record':
+      return !held.has('lab_manager') || held.has('pathologist') || held.has('lab_technician');
+    case 'billing.adjust':
+      return RESULT_ROLES.some((r) => held.has(r));
+    default:
+      return false;
+  }
 }
 
 /** Nobody holding one of these can turn two-step sign in off (REQ-ACC-15, D-37, SEC-C-35). */
