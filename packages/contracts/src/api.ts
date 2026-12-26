@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { AUTH_ROUTES } from './auth.js';
 import { FILE_ROUTES } from './files.js';
 import { LAB_SETTINGS_ROUTES } from './lab-settings.js';
+import { PATIENT_ROUTES } from './patients.js';
 import { TENANCY_ROUTES } from './tenancy.js';
 import { defineRoute, type RouteContract } from './routes.js';
 
@@ -43,5 +44,6 @@ export const API_ROUTES: readonly RouteContract[] = [
   ...AUTH_ROUTES,
   ...TENANCY_ROUTES,
   ...LAB_SETTINGS_ROUTES,
+  ...PATIENT_ROUTES,
   ...FILE_ROUTES,
 ];

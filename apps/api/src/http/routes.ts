@@ -13,8 +13,8 @@
 //   4. The handler. Lab routes run inside one withTenant() transaction, with
 //      the lab from the path, the user from the session and the request id.
 //   5. The response parsed by the contract, so unlisted fields never leave.
-//   6. If an Auditor asked to read something, a read.* event in the same
-//      transaction (REQ-ACC-23, doc 04 §4.6).
+//   6. If an Auditor read something, or anyone looked at a patient's record, a
+//      read.* event in the same transaction (REQ-ACC-23, SEC-B-15, doc 04 §4.6).
 // Idempotent routes store the response in the same transaction (REQ-ORD-05).
 // The stored hash covers the method, path template, lab, parsed path params,
 // parsed query and body, so a key reused on another record is refused (SEC-C-25).
@@ -146,7 +146,7 @@ export function canonicalJson(value: unknown): string {
 const snake = (id: string): string => id.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
 
 /**
- * What an Auditor's read is called in the audit log: the route, and the record
+ * What a recorded read is called in the audit log: the route, and the record
  * it named, or the lab. Never what was in the answer.
  */
 export function readEvent(contract: RouteContract, params: Readonly<Record<string, string>>) {
@@ -174,6 +174,7 @@ export function addRoute<const C extends RouteContract>(
 ): void {
   const params = paramsSchema(contract.path);
   const status = contract.status ?? 200;
+  const reads = contract.method === 'GET' || contract.reads === true;
 
   async function authorise(
     request: FastifyRequest,
@@ -199,7 +200,7 @@ export function addRoute<const C extends RouteContract>(
       requestId: request.id,
     });
     if (!membership) throw new AppError('LAB_NOT_FOUND');
-    const access = labAccess(membership.tenantStatus, request.method);
+    const access = labAccess(membership.tenantStatus, reads ? 'GET' : request.method);
     if (access === 'hidden') throw new AppError('LAB_NOT_FOUND');
     request.labflowTenantId = labId;
     // The session may carry a longer limit, from a lab it opened before (SEC-C-65).
@@ -280,7 +281,7 @@ export function addRoute<const C extends RouteContract>(
       const run = async (db?: TenantDb): Promise<unknown> => {
         const result = await handler({ ...input, ...(db ? { db } : {}) } as HandlerInput<C>);
         const answer = contract.response.parse(result);
-        if (db && contract.method === 'GET' && lab?.roles.has('auditor')) {
+        if (db && reads && (contract.recordsView || lab?.roles.has('auditor'))) {
           await recordRead(db, readEvent(contract, paramResult.data as Record<string, string>));
         }
         return answer;

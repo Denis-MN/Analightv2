@@ -51,6 +51,14 @@ export interface RouteContract {
   readonly allowStates?: readonly ExtraSessionState[];
   /** Lab routes only: needs an MFA code from the last 15 minutes (REQ-ACC-16, SEC-B-07). */
   readonly stepUp?: boolean;
+  /**
+   * A lab POST that only reads, because what it looks for can't be in an address
+   * (SEC-B-06). Treated as a read: works in a read-only lab, and an Auditor's is
+   * recorded.
+   */
+  readonly reads?: boolean;
+  /** A lab GET of one person's record: every look is recorded, whoever it is (SEC-B-15). */
+  readonly recordsView?: boolean;
   /** The largest body, for a route that takes a picture. Default: the API's 1 MB. */
   readonly maxBodyBytes?: number;
 }
@@ -203,6 +211,15 @@ function check(contract: RouteContract): void {
   }
   if (contract.allowStates && access?.kind !== 'user') {
     fail('allowStates is for signed-in user routes only');
+  }
+  if (
+    contract.reads &&
+    (contract.method !== 'POST' || access?.kind !== 'lab' || contract.idempotent)
+  ) {
+    fail('reads is for lab POST routes without an Idempotency-Key');
+  }
+  if (contract.recordsView && (contract.method !== 'GET' || access?.kind !== 'lab')) {
+    fail('recordsView is for lab GET routes');
   }
   if (contract.stepUp && access?.kind !== 'lab') fail('stepUp is for lab routes only');
   if (objectsIn(contract.response).some((o) => !isStrict(o))) {

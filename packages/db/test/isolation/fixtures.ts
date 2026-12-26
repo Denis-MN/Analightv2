@@ -94,6 +94,29 @@ export const FIXTURES: Readonly<Record<string, FixtureEntry>> = {
     patient_prefix: Array.from({ length: 5 }, () => 'ABCDEFGHIJ'[randomInt(10)]).join(''),
     updated_by: '00000000-0000-4000-8000-000000000001',
   }),
+  // P1-05a. A published notice, so the lab's patient below can point at it.
+  'app.privacy_notices': () => ({
+    number: 1,
+    who_we_are: 'Synthetic',
+    what_we_collect: 'Synthetic',
+    who_sees: 'Synthetic',
+    provider_line: 'Synthetic line about results',
+    how_long: 'Synthetic',
+    your_rights: 'Synthetic',
+    updated_by: '00000000-0000-4000-8000-000000000001',
+    published_at: new Date().toISOString(),
+    published_by: '00000000-0000-4000-8000-000000000001',
+  }),
+  'app.patients': () => ({
+    patient_number: 'TST-0001',
+    full_name: 'Test Patient',
+    birth_date: '1990-01-01',
+    birth_estimated: false,
+    sex: 'other',
+    phone: '+254700000000',
+    residence: 'Test Town',
+    registered_by: '00000000-0000-4000-8000-000000000001',
+  }),
   'app.tenant_counters': () => ({ kind: 'patient', period: 0, last_value: 1 }),
   // P0-10a. Work a lab's change asks for. sealed is opaque to the database.
   'app.outbox': () => ({

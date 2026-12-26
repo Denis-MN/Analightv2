@@ -94,6 +94,27 @@ const ask = (method: RouteContract['method'], path: string, body?: object, idemp
     },
   });
 
+async function addPatient(lab: string): Promise<string> {
+  await asOwner(
+    lab,
+    sql`INSERT INTO app.privacy_notices (tenant_id, number, who_we_are, what_we_collect, who_sees,
+          provider_line, how_long, your_rights, updated_by, published_at, published_by)
+        VALUES (${lab}, 1, 'x', 'x', 'x', 'Synthetic line about results', 'x', 'x', ${caller},
+          now(), ${caller})
+        ON CONFLICT DO NOTHING`,
+  );
+  const [p] = await asOwner(
+    lab,
+    sql`INSERT INTO app.patients (tenant_id, patient_number, full_name, birth_date, birth_estimated,
+          sex, phone, residence, privacy_notice_id, registered_by)
+        SELECT ${lab}, ${`TST-${randomUUID().slice(0, 8)}`}, 'Test Patient', '1990-01-01', false,
+               'other', '+254700000000', 'Test Town', n.id, ${caller}
+          FROM app.privacy_notices n
+        RETURNING id`,
+  );
+  return String(p?.['id']);
+}
+
 /** Makes a real record of the lab for each kind of id a path can hold. */
 const RECORDS: Readonly<Record<string, (lab: string, route: string) => Promise<string>>> = {
   membershipId: async (lab, route) => {
@@ -112,6 +133,16 @@ const RECORDS: Readonly<Record<string, (lab: string, route: string) => Promise<s
     expect(r.statusCode).toBe(201);
     return r.json<{ data: { id: string }[] }>().data[0]?.id ?? '';
   },
+  patientId: async (lab, route) => {
+    const patient = await addPatient(lab);
+    if (route === 'reactivatePatient') {
+      const r = await ask('POST', `/labs/${lab}/patients/${patient}/deactivate`, {
+        reason: 'mistake',
+      });
+      expect(r.statusCode).toBe(200);
+    }
+    return patient;
+  },
   fileId: async (lab) => {
     const ctx = { tenantId: lab, userId: caller, requestId: 'test-store' };
     const bytes = new TextEncoder().encode('%PDF-1.7 synthetic');
@@ -128,6 +159,9 @@ const BODIES: Readonly<Record<string, object>> = {
   setMemberRoles: { roles: ['lab_technician'] },
   suspendMember: {},
   removeMember: {},
+  updatePatient: { version: 1, residence: 'Another Town' },
+  deactivatePatient: { reason: 'mistake' },
+  reactivatePatient: {},
 };
 
 const recordParams = (route: RouteContract): string[] =>
@@ -151,6 +185,8 @@ async function everythingIn(lab: string): Promise<unknown> {
     'app.lab_numbering_settings',
     'app.lab_role_settings',
     'app.tenant_counters',
+    'app.privacy_notices',
+    'app.patients',
     'audit.audit_events',
   ]) {
     const [name, relation] = table.split('.') as [string, string];

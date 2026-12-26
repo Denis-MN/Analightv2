@@ -51,6 +51,30 @@ interface Sample {
 const SAMPLES: Readonly<Record<string, () => readonly Sample[]>> = {
   labContext: () => [{}],
   myAddons: () => [{}],
+  patientFormInfo: () => [{}],
+  searchPatients: () => [{ body: {} }, { body: { term: 'Test' } }],
+  findSimilarPatients: () => [{ body: { phone: '+254700000000' } }],
+  registerPatient: () => [
+    {
+      body: {
+        fullName: 'Test Patient',
+        sex: 'other',
+        birth: { kind: 'date', date: '1990-01-01' },
+        phone: '0700 000 000',
+        email: null,
+        residence: 'Test Town',
+        nextOfKin: null,
+        identity: null,
+        privacyNotice: 1,
+      },
+    },
+  ],
+  getPatient: () => [{ params: { patientId } }],
+  updatePatient: () => [{ params: { patientId }, body: { version: 99 }, status: 409 }],
+  // Deactivated once, by whoever comes first. No answer holds a result either way.
+  deactivatePatient: () => [
+    { params: { patientId: randomUUID() }, body: { reason: 'mistake' }, status: 404 },
+  ],
   downloadFile: () => [
     // The report holds results, so to these roles it doesn't exist.
     { params: { fileId: reportFile }, status: 404 },
@@ -75,6 +99,7 @@ let ownerDb: Database;
 let app: FastifyInstance;
 const storage = new MemoryStorage();
 const lab = randomUUID();
+let patientId = '';
 let reportFile = '';
 let invoiceFile = '';
 
@@ -146,6 +171,23 @@ beforeAll(async () => {
     sql`INSERT INTO app.tenants (id, slug, name, status)
         VALUES (${lab}, ${`lab-${lab.slice(0, 8)}`}, 'Test Lab A', 'active'::app.tenant_status)`,
   );
+  await asOwner(
+    sql`INSERT INTO app.privacy_notices (tenant_id, number, who_we_are, what_we_collect, who_sees,
+          provider_line, how_long, your_rights, updated_by, published_at, published_by)
+        VALUES (${lab}, 1, 'x', 'x', 'x', 'Synthetic line about who hears', 'x', 'x', ${lab}, now(), ${lab})`,
+  );
+  await asOwner(
+    sql`INSERT INTO app.lab_numbering_settings (tenant_id, patient_prefix, updated_by)
+        VALUES (${lab}, 'SEPAR', ${lab})`,
+  );
+  const [p] = await asOwner(
+    sql`INSERT INTO app.patients (tenant_id, patient_number, full_name, birth_date, birth_estimated,
+          sex, phone, residence, privacy_notice_id, registered_by)
+        SELECT ${lab}, 'SEPAR-9999', 'Test Patient', '1990-01-01', false, 'other', '+254700000000',
+               'Test Town', n.id, ${lab} FROM app.privacy_notices n
+        RETURNING id`,
+  );
+  patientId = String(p?.['id']);
   const store = (kind: 'report_pdf' | 'invoice_pdf') =>
     db.withTenant({ tenantId: lab, userId: randomUUID(), requestId: 'test-store' }, (tx) =>
       storeFile(tx, storage, {

@@ -11,6 +11,7 @@ export * from './redact.js';
 export * from './roles.js';
 export * from './routes.js';
 export * from './tenancy.js';
+export * from './patients.js';
 export { hidesDirection, personName } from './text.js';
 export * from './files.js';
 export * from './lab-settings.js';
