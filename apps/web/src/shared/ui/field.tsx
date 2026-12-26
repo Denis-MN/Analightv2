@@ -3,6 +3,8 @@ import { useId, useState, type ComponentProps, type ReactNode } from 'react';
 
 interface FieldProps extends Omit<ComponentProps<'input'>, 'id'> {
   readonly label: string;
+  /** The label is only read aloud, for a field in a table with its own headings. */
+  readonly labelHidden?: boolean;
   /** On the label row, at the right. */
   readonly labelEnd?: ReactNode;
   readonly error?: string | null | undefined;
@@ -13,6 +15,7 @@ interface FieldProps extends Omit<ComponentProps<'input'>, 'id'> {
 
 export function Field({
   label,
+  labelHidden = false,
   labelEnd,
   error,
   hint,
@@ -26,7 +29,7 @@ export function Field({
     .join(' ');
   return (
     <div className="relative flex flex-col gap-1">
-      <label htmlFor={id} className="font-medium text-muted">
+      <label htmlFor={id} className={labelHidden ? 'sr-only' : 'font-medium text-muted'}>
         {label}
       </label>
       <div className="relative">

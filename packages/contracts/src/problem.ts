@@ -117,6 +117,16 @@ export const ERRORS = {
     detail:
       "Finance Officer can't go together with Doctor, Lab Technician or Lab Manager. People who handle results can't also handle money.",
   },
+  ROLE_OFF: {
+    status: 409,
+    title: 'Conflict',
+    detail: "This lab doesn't use the Lab Manager role. Turn it on in Lab settings, Roles.",
+  },
+  ROLE_IN_USE: {
+    status: 409,
+    title: 'Conflict',
+    detail: 'People still hold Lab Manager. Change their roles first.',
+  },
   INVITATION_WRONG_EMAIL: {
     status: 403,
     title: 'Forbidden',

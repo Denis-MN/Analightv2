@@ -1,26 +1,27 @@
-import { refusedMix, ROLE_KEYS, ROLE_LABELS, type RoleKey } from '@labflow/contracts';
+import {
+  refusedMix,
+  ROLE_KEYS,
+  roleLabel,
+  type LocalRoleNames,
+  type RoleKey,
+} from '@labflow/contracts';
 import { useId } from 'react';
+import { ROLE_ABOUT } from '../../shared/lib/labels.js';
 import { LinkButton } from '../../shared/ui/button.js';
 import { Badge } from '../../shared/ui/surface.js';
 
-/** One line for each role (W-37). Words only: permissions decide. */
-const ABOUT: Readonly<Record<RoleKey, string>> = {
-  lab_admin: 'Runs the lab account: staff, settings, billing setup.',
-  lab_manager:
-    'Bench work, checks and approves under your approval setting, sends back, reports. Billing read only.',
-  pathologist: 'Approves results. Signs reports.',
-  lab_technician: 'Enters results.',
-  finance_officer: 'Invoices, payments, providers. Never sees result values.',
-  receptionist: 'Patients, bookings, orders, cash payments. Never sees result values.',
-  auditor: 'Sees everything, changes nothing.',
-};
-
-export function RoleChips({ roles }: { readonly roles: readonly RoleKey[] }) {
+export function RoleChips({
+  roles,
+  names,
+}: {
+  readonly roles: readonly RoleKey[];
+  readonly names: LocalRoleNames;
+}) {
   return (
     <span className="flex flex-wrap gap-1">
       {roles.map((role) => (
         <Badge key={role} tone="blue">
-          {ROLE_LABELS[role]}
+          {roleLabel(role, names)}
         </Badge>
       ))}
     </span>
@@ -28,25 +29,27 @@ export function RoleChips({ roles }: { readonly roles: readonly RoleKey[] }) {
 }
 
 /** Why these roles can't go together, or null (D-85). The API refuses them too. */
-export function mixProblem(roles: readonly RoleKey[]): string | null {
+export function mixProblem(roles: readonly RoleKey[], names: LocalRoleNames): string | null {
   const mix = refusedMix(roles);
   return (
     mix &&
-    `${ROLE_LABELS[mix[0]]} and ${ROLE_LABELS[mix[1]]} can't go together. People who handle results can't also handle money, to keep the two apart.`
+    `${roleLabel(mix[0], names)} and ${roleLabel(mix[1], names)} can't go together. People who handle results can't also handle money, to keep the two apart.`
   );
 }
 
 /** Says it, and offers the way out for a small lab whose technician takes cash. */
 export function RoleMixNote({
   roles,
+  names,
   grantable,
   onChange,
 }: {
   readonly roles: readonly RoleKey[];
+  readonly names: LocalRoleNames;
   readonly grantable: readonly RoleKey[];
   readonly onChange: (roles: RoleKey[]) => void;
 }) {
-  const problem = mixProblem(roles);
+  const problem = mixProblem(roles, names);
   if (!problem) return null;
   const cash = roles.includes('lab_technician') && grantable.includes('receptionist');
   return (
@@ -74,19 +77,25 @@ export function RoleMixNote({
 
 export function RoleCards({
   chosen,
+  names,
   grantable,
   onChange,
 }: {
   readonly chosen: readonly RoleKey[];
+  readonly names: LocalRoleNames;
   readonly grantable: readonly RoleKey[];
   readonly onChange: (roles: RoleKey[]) => void;
 }) {
   const id = useId();
   const refused = refusedMix(chosen);
+  // A lab that has Lab Manager off doesn't see it at all (W-19).
+  const shown = ROLE_KEYS.filter(
+    (r) => r !== 'lab_manager' || grantable.includes(r) || chosen.includes(r),
+  );
   return (
     <fieldset className="flex flex-col gap-2">
       <legend className="sr-only">Roles</legend>
-      {ROLE_KEYS.map((role) => {
+      {shown.map((role) => {
         const ticked = chosen.includes(role);
         const wrong = refused?.[1] === role;
         return (
@@ -96,7 +105,7 @@ export function RoleCards({
             >
               <input
                 type="checkbox"
-                aria-label={ROLE_LABELS[role]}
+                aria-label={roleLabel(role, names)}
                 aria-describedby={`${id}-${role}`}
                 className="mt-0.5 size-4 shrink-0 accent-primary"
                 aria-invalid={wrong || undefined}
@@ -107,13 +116,15 @@ export function RoleCards({
                 }}
               />
               <span>
-                <span className="block font-medium">{ROLE_LABELS[role]}</span>
+                <span className="block font-medium">{roleLabel(role, names)}</span>
                 <span id={`${id}-${role}`} className="block text-muted">
-                  {ABOUT[role]}
+                  {ROLE_ABOUT[role]}
                 </span>
               </span>
             </label>
-            {wrong && <RoleMixNote roles={chosen} grantable={grantable} onChange={onChange} />}
+            {wrong && (
+              <RoleMixNote roles={chosen} names={names} grantable={grantable} onChange={onChange} />
+            )}
           </div>
         );
       })}

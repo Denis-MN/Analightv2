@@ -22,6 +22,7 @@ const ASKED = [
   '/settings',
   '/settings/branding',
   '/settings/numbering',
+  '/settings/roles',
   '/settings/payments',
   '/settings/security',
   '/invitations',

@@ -3,6 +3,7 @@ import {
   getLabSettings,
   getNumberingSettings,
   getPaymentSettings,
+  getRoleSettings,
   getSecuritySettings,
   type AnswerOf,
 } from '@labflow/contracts';
@@ -13,6 +14,7 @@ export type LabSettings = AnswerOf<typeof getLabSettings>;
 export type BrandingSettings = AnswerOf<typeof getBrandingSettings>;
 export type NumberingSettings = AnswerOf<typeof getNumberingSettings>;
 export type PaymentSettings = AnswerOf<typeof getPaymentSettings>;
+export type RoleSettings = AnswerOf<typeof getRoleSettings>;
 export type SecuritySettings = AnswerOf<typeof getSecuritySettings>;
 
 export const settingsQuery = (labId: string) =>
@@ -37,6 +39,12 @@ export const paymentsQuery = (labId: string) =>
   queryOptions({
     queryKey: ['lab', labId, 'settings', 'payments'],
     queryFn: () => call(getPaymentSettings, { params: { labId } }),
+  });
+
+export const rolesQuery = (labId: string) =>
+  queryOptions({
+    queryKey: ['lab', labId, 'settings', 'roles'],
+    queryFn: () => call(getRoleSettings, { params: { labId } }),
   });
 
 export const securityQuery = (labId: string) =>
