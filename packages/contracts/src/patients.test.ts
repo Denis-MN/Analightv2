@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { ageFrom, phoneNumber } from './patients.js';
+import { API_ROUTES } from './api.js';
 import { defineRoute } from './routes.js';
 
 describe('phoneNumber() (REQ-PAT-01)', () => {
@@ -45,6 +46,13 @@ describe('contracts that read by POST or record a look', () => {
     access: { kind: 'lab', permission: 'patients.read' },
     response: z.null(),
   } as const;
+  // SEC-C-70: these run in a suspended lab, so they may write nothing but audit
+  // events. A new one needs a Security review first.
+  it('only these two POST routes count as reads', () => {
+    const marked = API_ROUTES.filter((r) => r.reads);
+    expect(marked.map((r) => r.id)).toEqual(['searchPatients', 'findSimilarPatients']);
+  });
+
   it('allows each only where it means something', () => {
     expect(() => defineRoute({ ...base, method: 'POST', reads: true })).not.toThrow();
     expect(() => defineRoute({ ...base, method: 'PUT', reads: true })).toThrow(/reads/);

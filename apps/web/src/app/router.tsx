@@ -27,6 +27,8 @@ import { ResetPasswordPage } from '../features/auth/reset-password-page.js';
 import { SignInPage } from '../features/auth/sign-in-page.js';
 import { StepUpDialog } from '../features/auth/step-up-dialog.js';
 import { VerifyEmailPage } from '../features/auth/verify-email-page.js';
+import { PatientPage } from '../features/patients/patient-page.js';
+import { PatientsPage } from '../features/patients/patients-page.js';
 import { SettingsPage, type SettingsPageName } from '../features/settings/settings-page.js';
 import { StaffPage } from '../features/staff/staff-page.js';
 import { labContextQuery, LabProvider, useCan, useLab } from '../features/workspace/lab.js';
@@ -404,6 +406,29 @@ const staffRoute = createRoute({
   },
 });
 
+const patientsRoute = createRoute({
+  getParentRoute: () => labRoute,
+  path: '/patients',
+  component: function Patients() {
+    const active = useLab();
+    return useCan()('patients.read') ? <PatientsPage active={active} /> : <NoAccess />;
+  },
+});
+const patientRoute = createRoute({
+  getParentRoute: () => labRoute,
+  path: '/patients/$patientId',
+  component: function OnePatient() {
+    const active = useLab();
+    const { patientId } = patientRoute.useParams();
+    // The key: nothing of one patient, typed or loaded, is ever shown on another.
+    return useCan()('patients.read') ? (
+      <PatientPage key={patientId} active={active} patientId={patientId} />
+    ) : (
+      <NoAccess />
+    );
+  },
+});
+
 const settingsRoute = createRoute({
   getParentRoute: () => labRoute,
   path: '/settings',
@@ -472,6 +497,12 @@ const labSecurityRoute = createRoute({
   component: () => <Settings page="security" />,
 });
 
+const privacyRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: '/privacy',
+  component: () => <Settings page="privacy" />,
+});
+
 const routeTree = rootRoute.addChildren([
   homeRoute,
   loginRoute,
@@ -494,6 +525,8 @@ const routeTree = rootRoute.addChildren([
     labRoute.addChildren([
       labHomeRoute,
       dashboardRoute,
+      patientsRoute,
+      patientRoute,
       staffRoute,
       settingsRoute.addChildren([
         profileRoute,
@@ -503,6 +536,7 @@ const routeTree = rootRoute.addChildren([
         regionRoute,
         paymentsRoute,
         labSecurityRoute,
+        privacyRoute,
       ]),
     ]),
   ]),

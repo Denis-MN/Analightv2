@@ -1,4 +1,7 @@
+import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState, useSyncExternalStore } from 'react';
+import { locked, meQuery } from './session.js';
+import { useStore } from './store.js';
 
 export function useTitle(title: string): void {
   useEffect(() => {
@@ -39,6 +42,31 @@ export function useKept<T>(value: T | undefined): T | undefined {
   const [kept, setKept] = useState(value);
   if (value !== undefined && value !== kept) setKept(value);
   return value ?? kept;
+}
+
+/**
+ * True while a shared computer is locked. A page then takes loaded patient data
+ * off the screen and out of memory, and loads it again after (SEC-C-51). Only
+ * what the person was typing may stay. Never use useKept() for patient data.
+ */
+export function useCleared(): boolean {
+  const isLocked = useStore(locked);
+  const me = useQuery({ ...meQuery, enabled: false }).data;
+  return isLocked && me?.session.sharedComputer === true;
+}
+
+/** The value once it has stopped changing. */
+export function useSettled<T>(value: T, ms = 300): T {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setSettled(value);
+    }, ms);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [value, ms]);
+  return settled;
 }
 
 const WIDE = '(min-width: 768px)';
