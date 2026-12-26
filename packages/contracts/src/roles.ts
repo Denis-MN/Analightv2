@@ -234,6 +234,22 @@ export function canGrant(granter: ReadonlySet<Permission>, role: RoleKey): boole
   return ROLE_PERMISSIONS[role].every((p) => SIGN_OFF_PERMISSIONS.has(p) || granter.has(p));
 }
 
+/** Roles that enter, check or approve results. */
+const RESULT_ROLES: readonly RoleKey[] = ['pathologist', 'lab_technician', 'lab_manager'];
+
+/**
+ * Two roles one member can't hold together, or null (D-85, REQ-ACC-23, SEC-B-37):
+ * people who handle results don't also handle the money. A Lab Admin already
+ * holds both sides, so for them nothing is refused. The database has the same
+ * rule (migration 0018).
+ */
+export function refusedMix(roles: Iterable<RoleKey>): readonly [RoleKey, RoleKey] | null {
+  const held = new Set(roles);
+  if (held.has('lab_admin') || !held.has('finance_officer')) return null;
+  const other = RESULT_ROLES.find((r) => held.has(r));
+  return other ? [other, 'finance_officer'] : null;
+}
+
 /** Nobody holding one of these can turn two-step sign in off (REQ-ACC-15, D-37, SEC-C-35). */
 export const MFA_ROLES: readonly RoleKey[] = ['lab_admin', 'pathologist', 'auditor'];
 

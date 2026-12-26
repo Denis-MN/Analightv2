@@ -20,8 +20,11 @@ import { Field } from '../../shared/ui/field.js';
 import { ErrorNote } from '../../shared/ui/surface.js';
 import { toast } from '../../shared/ui/toast.js';
 import { isLastAdmin, type ActiveLab, type Member } from './data.js';
-import { RoleCards, RoleChips } from './roles.js';
+import { mixProblem, RoleCards, RoleChips } from './roles.js';
 
+/** Only for a Lab Admin: the API asks for no code for anyone else (SEC-C-66). */
+const ADMIN_CODE =
+  'Taking access away from a Lab Admin needs a fresh code. Every Lab Admin gets an email.';
 const LAST_ADMIN = 'Add another Lab Admin first. A lab always needs one.';
 
 interface Question {
@@ -231,7 +234,10 @@ export function ManageMember({
                     danger: true,
                     go: () =>
                       run(
-                        (confirmed) => call(suspendMember, { params, body: confirmed }),
+                        (confirmed) =>
+                          withFreshCode(ADMIN_CODE, () =>
+                            call(suspendMember, { params, body: confirmed }),
+                          ),
                         `${name} is suspended`,
                       ),
                   });
@@ -251,7 +257,10 @@ export function ManageMember({
                   danger: true,
                   go: () =>
                     run(
-                      (confirmed) => call(removeMember, { params, body: confirmed }),
+                      (confirmed) =>
+                        withFreshCode(ADMIN_CODE, () =>
+                          call(removeMember, { params, body: confirmed }),
+                        ),
                       `${name} is no longer in this lab`,
                       onClose,
                     ),
@@ -314,7 +323,7 @@ function EditRoles({
         </Button>
         <Button
           busy={busy}
-          disabled={same || roles.length === 0}
+          disabled={same || roles.length === 0 || mixProblem(roles) !== null}
           onClick={() => {
             onSave(roles);
           }}

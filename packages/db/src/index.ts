@@ -1,5 +1,6 @@
 // Public API of @labflow/db (P0-03). Application code uses createDatabase()
 // and withTenant() only, plus withIdentity() for user-level identity data (P0-07). The raw pool is not exported (lint rule, NFR-07).
+export { brokenConstraint } from './client/errors.js';
 export {
   assertTenantContext,
   createDatabase,

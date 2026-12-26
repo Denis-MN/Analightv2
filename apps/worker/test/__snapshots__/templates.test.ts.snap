@@ -168,6 +168,60 @@ This is an automatic email. Nobody reads replies to it.
 "
 `;
 
+exports[`renderEmail() > lab_admin_lost 1`] = `
+"Subject: A Lab Admin of your lab lost access
+
+Hello,
+
+Test User 2 suspended Test User 3, a Lab Admin of Test Lab A.
+
+When: 25 Dec 2026, 10:42 (East Africa Time)
+
+Every Lab Admin gets this email, and so does the person it is about.
+
+If you did not expect this, talk to the person who did it. If you are still a Lab Admin, open Staff and Lab settings and check what else changed. If that person didn't make the change, they should set a new password at once.
+
+LabFlow, built by Analight
+This is an automatic email. Nobody reads replies to it.
+"
+`;
+
+exports[`renderEmail() > lab_admin_lost 2`] = `
+"Subject: A Lab Admin of your lab lost access
+
+Hello,
+
+Test User 2 removed Test User 3, a Lab Admin, from Test Lab A.
+
+When: 25 Dec 2026, 10:42 (East Africa Time)
+
+Every Lab Admin gets this email, and so does the person it is about.
+
+If you did not expect this, talk to the person who did it. If you are still a Lab Admin, open Staff and Lab settings and check what else changed. If that person didn't make the change, they should set a new password at once.
+
+LabFlow, built by Analight
+This is an automatic email. Nobody reads replies to it.
+"
+`;
+
+exports[`renderEmail() > lab_admin_lost 3`] = `
+"Subject: A Lab Admin of your lab lost access
+
+Hello,
+
+Test User 2 took the Lab Admin role away from Test User 3 in Test Lab A.
+
+When: 25 Dec 2026, 10:42 (East Africa Time)
+
+Every Lab Admin gets this email, and so does the person it is about.
+
+If you did not expect this, talk to the person who did it. If you are still a Lab Admin, open Staff and Lab settings and check what else changed. If that person didn't make the change, they should set a new password at once.
+
+LabFlow, built by Analight
+This is an automatic email. Nobody reads replies to it.
+"
+`;
+
 exports[`renderEmail() > mfa_moved 1`] = `
 "Subject: Two-step sign in moved to a new phone
 

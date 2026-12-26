@@ -5,6 +5,7 @@ import {
   canGrant,
   grantableRoles,
   permissionsOf,
+  refusedMix,
   ROLE_KEYS,
   ROLE_PERMISSIONS,
   type RoleKey,
@@ -151,5 +152,24 @@ describe('grant rule (REQ-ACC-09)', () => {
     expect(canGrant(almost, 'finance_officer')).toBe(false);
     expect(canGrant(almost, 'lab_admin')).toBe(false);
     expect(canGrant(almost, 'pathologist')).toBe(true);
+  });
+});
+
+describe('roles that can’t go together (D-85, REQ-ACC-23, SEC-B-37)', () => {
+  it('refuses Finance with each role that handles results, unless Lab Admin is there too', () => {
+    for (const r of ['pathologist', 'lab_technician', 'lab_manager'] as const) {
+      expect(refusedMix(['finance_officer', r])).toEqual([r, 'finance_officer']);
+      expect(refusedMix(['receptionist', r, 'auditor', 'finance_officer']), r).not.toBeNull();
+      expect(refusedMix(['finance_officer', r, 'lab_admin']), r).toBeNull();
+      expect(refusedMix([r, 'receptionist']), r).toBeNull();
+    }
+  });
+
+  it('refuses no single role, and no other pair', () => {
+    const refused = ROLE_KEYS.flatMap((a) => ROLE_KEYS.map((b) => [a, b] as const)).filter((p) =>
+      refusedMix(p),
+    );
+    expect(refused).toHaveLength(6);
+    expect(refused.every((p) => p.includes('finance_officer'))).toBe(true);
   });
 });
