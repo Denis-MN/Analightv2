@@ -248,10 +248,13 @@ describe('extra permissions (REQ-ACC-23, REQ-ACC-24, D-80, D-84, SEC-B-36)', () 
   });
 
   it('adds money only to people who handle no results, and payments to a Lab Manager (D-84)', () => {
-    const adds = (p: 'billing.payments.record' | 'billing.adjust') =>
+    const adds = (p: 'billing.payments.record' | 'billing.adjust' | 'catalog.manage') =>
       ROLE_KEYS.filter((r) => !permissionsOf([r]).has(p) && !refusedAddon([r], p));
     expect(adds('billing.payments.record')).toEqual(['lab_manager']);
     expect(adds('billing.adjust')).toEqual(['receptionist']);
+    // D-109, SEC-C-73: a price is money too.
+    expect(adds('catalog.manage')).toEqual(['lab_manager', 'finance_officer', 'receptionist']);
+    expect(refusedAddon(['lab_technician', 'receptionist'], 'catalog.manage')).toBe(true);
     expect(refusedAddon(['lab_manager', 'lab_technician'], 'billing.payments.record')).toBe(true);
     expect(refusedAddon(['lab_technician', 'receptionist'], 'billing.adjust')).toBe(true);
     // Reception already records payments by role, at the bench too (D-85).

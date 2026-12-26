@@ -329,10 +329,10 @@ const ADDON_READS: ReadonlySet<Permission> = new Set<Permission>([
  *   * clinical analytics come from result values, so only for roles that read
  *     them (D-80, SEC-B-36);
  *   * people who handle results don't change money. The one exception is a Lab
- *     Manager, who may record payments (D-84);
+ *     Manager, who may record payments (D-84) and edit catalogue prices (D-109);
  *   * an Auditor changes nothing.
  * What a role already allows is never refused. The database holds the first two
- * as well (migration 0020).
+ * as well (migrations 0020, 0021 and 0024).
  */
 export function refusedAddon(roles: Iterable<RoleKey>, permission: AddonPermission): boolean {
   const held = new Set(roles);
@@ -344,6 +344,12 @@ export function refusedAddon(roles: Iterable<RoleKey>, permission: AddonPermissi
       return !allowed.has('results.read');
     case 'billing.payments.record':
       return !held.has('lab_manager') || held.has('pathologist') || held.has('lab_technician');
+    case 'catalog.manage':
+      return (
+        !['lab_manager', 'finance_officer', 'receptionist'].some((r) => held.has(r as RoleKey)) ||
+        held.has('pathologist') ||
+        held.has('lab_technician')
+      );
     case 'billing.adjust':
       return RESULT_ROLES.some((r) => held.has(r));
     default:
