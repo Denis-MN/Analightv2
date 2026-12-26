@@ -4,7 +4,12 @@
 // the history, a screenshot or a copied address. Memory only, never stored.
 import { createStore } from './store.js';
 
-export type LinkPage = '/reset-password' | '/verify-email' | '/invite';
+export type LinkPage =
+  | '/reset-password'
+  | '/verify-email'
+  | '/invite'
+  | '/confirm-email-change'
+  | '/cancel-email-change';
 
 const TOKEN = /^t=([A-Za-z0-9_-]{43})$/;
 

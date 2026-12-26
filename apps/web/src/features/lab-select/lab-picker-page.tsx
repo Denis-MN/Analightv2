@@ -6,7 +6,7 @@ import { useTitle } from '../../shared/lib/hooks.js';
 import { readLastLab } from '../../shared/lib/last-lab.js';
 import { signOut, type MyLab } from '../../shared/lib/session.js';
 import { Button } from '../../shared/ui/button.js';
-import { Badge, CardPage, InitialsTile, Logo } from '../../shared/ui/surface.js';
+import { Badge, CardPage, InitialsTile, Logo, textLink } from '../../shared/ui/surface.js';
 import { toast } from '../../shared/ui/toast.js';
 
 /** Last used first, then by name. */
@@ -61,6 +61,9 @@ export function LabPickerPage({
         <p className="text-subtle">
           Removed from a lab? Your name stays on the work you did there.
         </p>
+        <Link to="/account/profile" className={textLink}>
+          Your account
+        </Link>
         <SignOutButton />
       </CardPage>
     );
@@ -74,7 +77,12 @@ export function LabPickerPage({
           <h1 className="text-h1">Choose where to work</h1>
           <p className="text-muted">Signed in as {email}</p>
         </div>
-        <SignOutButton />
+        <div className="flex items-center gap-4">
+          <Link to="/account/profile" className={textLink}>
+            Your account
+          </Link>
+          <SignOutButton />
+        </div>
       </div>
       <ul className="flex flex-wrap gap-4">
         {inPickerOrder(labs, last).map((lab) => (

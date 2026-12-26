@@ -10,7 +10,7 @@ import { passwordProblem } from '../../shared/lib/password.js';
 import { forgetData, signInNotice } from '../../shared/lib/session.js';
 import { Button } from '../../shared/ui/button.js';
 import { CardPage, ErrorNote } from '../../shared/ui/surface.js';
-import { NewPassword } from './new-password.js';
+import { NewPassword } from '../../shared/ui/new-password.js';
 
 export function ResetPasswordPage({ token }: { readonly token: string }) {
   useTitle('Choose a new password');

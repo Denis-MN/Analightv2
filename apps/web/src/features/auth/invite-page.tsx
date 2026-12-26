@@ -25,7 +25,7 @@ import {
 } from '../../shared/ui/surface.js';
 import { toast } from '../../shared/ui/toast.js';
 import { Captcha } from './captcha.js';
-import { NewPassword } from './new-password.js';
+import { NewPassword } from '../../shared/ui/new-password.js';
 
 type Invite = AnswerOf<typeof previewInvitation>;
 type Ended = 'expired' | 'inactive' | 'no_link';

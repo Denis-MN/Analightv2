@@ -24,6 +24,12 @@ export async function withFreshCode<T>(reason: string, action: () => Promise<T>)
   } catch (error) {
     if (!isApiError(error, 'MFA_REQUIRED')) throw error;
   }
+  await askForCode(reason);
+  return action();
+}
+
+/** Asks for a fresh code. Throws when the person closes the dialog. */
+export async function askForCode(reason: string): Promise<void> {
   stepUpRequest.get()?.cancel();
   await new Promise<void>((resolve, reject) => {
     const close = (): void => {
@@ -41,7 +47,6 @@ export async function withFreshCode<T>(reason: string, action: () => Promise<T>)
       },
     });
   });
-  return action();
 }
 
 /** What to show when an action failed. null when the person cancelled it. */

@@ -1,13 +1,14 @@
 // O-07: turn on two-step sign in, then save the backup codes. REQ-ACC-15, 17.
 import { mfaActivate, mfaEnroll } from '@labflow/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useBlocker, useNavigate } from '@tanstack/react-router';
+import { useNavigate } from '@tanstack/react-router';
 import { useState, type SyntheticEvent } from 'react';
 import { call, isApiError } from '../../shared/lib/api.js';
 import { useTitle, useWait, waitLabel } from '../../shared/lib/hooks.js';
 import { Button } from '../../shared/ui/button.js';
-import { Checkbox, Field } from '../../shared/ui/field.js';
+import { Field } from '../../shared/ui/field.js';
 import { CardPage, ErrorNote } from '../../shared/ui/surface.js';
+import { AuthenticatorKey, BackupCodes } from '../../shared/ui/authenticator.js';
 
 export function MfaSetupPage({ returnTo }: { readonly returnTo: string | undefined }) {
   useTitle('Two-step sign in');
@@ -86,20 +87,7 @@ function TurnOn({ onCodes }: { readonly onCodes: (codes: readonly string[]) => v
         <li>Type the 6 digit code the app shows.</li>
       </ol>
       <div className="flex min-h-[168px] flex-wrap items-center gap-5">
-        {setup.data && (
-          <>
-            <img
-              src={setup.data.qrImage}
-              alt="QR code for your authenticator app"
-              width={168}
-              height={168}
-            />
-            <div className="min-w-0 flex-1">
-              <p className="font-medium text-muted">Key</p>
-              <p className="text-mono break-words">{setup.data.key}</p>
-            </div>
-          </>
-        )}
+        {setup.data && <AuthenticatorKey qrImage={setup.data.qrImage} secret={setup.data.key} />}
       </div>
       {error && <ErrorNote>{error}</ErrorNote>}
       <form className="flex flex-col gap-5" noValidate onSubmit={(e) => void submit(e)}>
@@ -118,86 +106,6 @@ function TurnOn({ onCodes }: { readonly onCodes: (codes: readonly string[]) => v
           {left > 0 ? waitLabel(left) : 'Turn on'}
         </Button>
       </form>
-    </>
-  );
-}
-
-function BackupCodes({
-  codes,
-  onDone,
-}: {
-  readonly codes: readonly string[];
-  readonly onDone: () => void;
-}) {
-  const [saved, setSaved] = useState(false);
-  const [copied, setCopied] = useState<string | null>(null);
-  // Shown once, so leaving early needs a yes.
-  useBlocker({
-    shouldBlockFn: () =>
-      !window.confirm("You haven't saved your backup codes. Leave this page anyway?"),
-    enableBeforeUnload: true,
-  });
-  const text = `LabFlow backup codes. Each one works once.\n\n${codes.join('\n')}\n`;
-  const download = (): void => {
-    const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'labflow-backup-codes.txt';
-    link.click();
-    URL.revokeObjectURL(url);
-  };
-  const copy = async (): Promise<void> => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied('Copied.');
-    } catch {
-      setCopied('Your browser blocked copying. Download the codes instead.');
-    }
-  };
-  return (
-    <>
-      <div>
-        <h1 className="text-h2">Save your backup codes</h1>
-        <p className="text-muted">
-          Use one if you lose your phone. Each works once. They won't be shown again.
-        </p>
-      </div>
-      <ul className="grid grid-cols-2 gap-2">
-        {codes.map((code) => (
-          <li key={code} className="text-mono rounded-sm bg-sunken px-3 py-2 text-center">
-            {code}
-          </li>
-        ))}
-      </ul>
-      <div className="no-print flex flex-wrap gap-2">
-        <Button variant="secondary" onClick={download}>
-          Download
-        </Button>
-        <Button variant="secondary" onClick={() => void copy()}>
-          Copy
-        </Button>
-        <Button
-          variant="secondary"
-          onClick={() => {
-            window.print();
-          }}
-        >
-          Print
-        </Button>
-      </div>
-      <p role="status" className="text-muted empty:hidden">
-        {copied}
-      </p>
-      <Checkbox
-        label="I've saved them somewhere safe"
-        checked={saved}
-        onChange={(e) => {
-          setSaved(e.target.checked);
-        }}
-      />
-      <Button className="no-print" disabled={!saved} onClick={onDone}>
-        Done
-      </Button>
     </>
   );
 }

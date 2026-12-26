@@ -3,7 +3,7 @@
 import { lock as lockRoute, logout, me, myLabs } from '@labflow/contracts';
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import { call, isApiError, setCsrfToken } from './api.js';
-import { emailLink } from './email-link.js';
+import { emailLink, type LinkPage } from './email-link.js';
 import { createStore } from './store.js';
 import { tellOtherTabs } from './tabs.js';
 
@@ -48,11 +48,17 @@ export function forgetData(client: QueryClient): void {
   }
 }
 
+/** Links whose page goes on after a sign out: signing in, or out, is part of using them. */
+const SURVIVES: ReadonlySet<LinkPage | undefined> = new Set([
+  '/invite',
+  '/confirm-email-change',
+  '/cancel-email-change',
+]);
+
 /** Clears this tab after the session ended, here or in another tab. */
 export function endLocally(client: QueryClient, notice: string | null = null): void {
   setCsrfToken(null);
-  // An invite survives: signing out is part of accepting it as someone else.
-  if (emailLink.get()?.page !== '/invite') emailLink.set(null);
+  if (!SURVIVES.has(emailLink.get()?.page)) emailLink.set(null);
   forgetData(client);
   signInNotice.set(notice === null ? null : { tone: 'bad', text: notice });
   locked.set(false);

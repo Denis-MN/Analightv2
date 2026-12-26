@@ -2,7 +2,8 @@
 import { useState, type SyntheticEvent } from 'react';
 import { SelectField } from '../../shared/ui/field.js';
 import { Card } from '../../shared/ui/surface.js';
-import { SaveRow, useSave, type FormProps } from './save.js';
+import { SaveRow } from '../../shared/ui/save-row.js';
+import { useSave, type FormProps } from './save.js';
 
 const COUNTRIES = ['KE', 'UG', 'TZ', 'RW', 'BI', 'ET', 'SS', 'SO', 'CD'];
 const CURRENCIES = ['KES', 'UGX', 'TZS', 'RWF', 'BIF', 'ETB', 'SSP', 'SOS', 'CDF', 'USD'];
