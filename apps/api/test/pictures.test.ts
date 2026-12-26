@@ -80,10 +80,17 @@ describe('the picture service', () => {
     let running = 0;
     let most = 0;
     let first = true;
+    let refused = 0;
+    let open = (): void => undefined;
+    // Nothing is finished until the queue has turned people away, however slow this machine is.
+    const full = new Promise<void>((resolve) => {
+      open = resolve;
+    });
     const clean = async (bytes: Uint8Array): Promise<Uint8Array> => {
       running += 1;
       most = Math.max(most, running);
-      await new Promise((resolve) => setTimeout(resolve, 60));
+      await full;
+      await new Promise((resolve) => setTimeout(resolve, 5));
       running -= 1;
       if (first) {
         first = false;
@@ -92,8 +99,11 @@ describe('the picture service', () => {
       return bytes;
     };
     const url = await listen(pictureServer(clean));
-    const send = async () =>
-      (await fetch(`${url}/signature`, { method: 'POST', body: 'x' })).status;
+    const send = async () => {
+      const { status } = await fetch(`${url}/signature`, { method: 'POST', body: 'x' });
+      if (status === 503 && (refused += 1) === 6) open();
+      return status;
+    };
     const all = await Promise.all(Array.from({ length: 12 }, send));
     expect(most).toBe(1);
     expect(all.filter((s) => s === 500)).toHaveLength(1);
