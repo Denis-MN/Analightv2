@@ -8,6 +8,7 @@ import { BrandingForm } from './branding-form.js';
 import {
   brandingQuery,
   numberingQuery,
+  privacyNoticeQuery,
   paymentsQuery,
   rolesQuery,
   securityQuery,
@@ -16,6 +17,7 @@ import {
 import { Loaded } from './loaded.js';
 import { NumberingForm } from './numbering-form.js';
 import { PaymentsForm } from './payments-form.js';
+import { PrivacyNotice } from './privacy-notice.js';
 import { ProfileForm } from './profile-form.js';
 import { RegionForm } from './region-form.js';
 import { RolesForm } from './roles-form.js';
@@ -29,10 +31,11 @@ const PAGES = [
   { to: '/l/$labSlug/settings/payments', label: 'Payments' },
   { to: '/l/$labSlug/settings/roles', label: 'Roles' },
   { to: '/l/$labSlug/settings/security', label: 'Security' },
+  { to: '/l/$labSlug/settings/privacy', label: 'Privacy notice' },
 ] as const;
 
 export type SettingsPageName =
-  'profile' | 'branding' | 'numbering' | 'region' | 'payments' | 'roles' | 'security';
+  'profile' | 'branding' | 'numbering' | 'region' | 'payments' | 'roles' | 'security' | 'privacy';
 
 export function SettingsPage({
   active,
@@ -55,7 +58,7 @@ export function SettingsPage({
         <p className="text-muted">{lab.name}</p>
       </div>
       <div className="flex gap-6 max-[899px]:flex-col">
-        <nav aria-label="Lab settings" className="w-[220px] shrink-0 max-[899px]:w-full">
+        <nav aria-label="Lab settings" className="no-print w-[220px] shrink-0 max-[899px]:w-full">
           <ul className="flex flex-col gap-1 max-[899px]:flex-row max-[899px]:flex-wrap">
             {PAGES.map(({ to, label }) => (
               <li key={to}>
@@ -97,6 +100,10 @@ export function SettingsPage({
                   readOnly={readOnly}
                 />
               )}
+            </Loaded>
+          ) : page === 'privacy' ? (
+            <Loaded key="privacy" query={privacyNoticeQuery(lab.id)}>
+              {(now) => <PrivacyNotice lab={lab} saved={now} readOnly={readOnly} />}
             </Loaded>
           ) : page === 'payments' ? (
             <Loaded key="payments" query={paymentsQuery(lab.id)}>

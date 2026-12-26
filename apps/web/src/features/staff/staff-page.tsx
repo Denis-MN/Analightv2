@@ -196,7 +196,7 @@ function Table({
   readonly children: ReactNode;
 }) {
   return (
-    <div className="overflow-x-auto">
+    <div className="relative overflow-x-auto">
       <table className="w-full min-w-[560px] border-collapse text-left">
         <thead>
           <tr className="border-b border-line">

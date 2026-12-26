@@ -14,6 +14,7 @@ const PLACES = {
   small:
     'top-1/2 left-1/2 max-h-[calc(100vh-32px)] w-[440px] -translate-x-1/2 -translate-y-1/2 rounded-lg',
   wide: 'top-1/2 left-1/2 max-h-[calc(100vh-32px)] w-[640px] -translate-x-1/2 -translate-y-1/2 rounded-lg',
+  form: 'top-1/2 left-1/2 max-h-[calc(100vh-32px)] w-[680px] -translate-x-1/2 -translate-y-1/2 rounded-lg',
   side: 'inset-y-0 right-0 w-[480px]',
 } as const;
 const FRAME =

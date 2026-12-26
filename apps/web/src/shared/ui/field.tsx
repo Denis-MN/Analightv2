@@ -130,8 +130,10 @@ export function SelectField({
   label,
   options,
   hint,
+  error,
   ...select
 }: Omit<ComponentProps<'select'>, 'id'> & {
+  readonly error?: string | null | undefined;
   readonly label: string;
   readonly options: readonly { readonly value: string; readonly label: string }[];
   readonly hint?: string;
@@ -144,8 +146,12 @@ export function SelectField({
       </label>
       <select
         id={id}
-        aria-describedby={hint ? `${id}-hint` : undefined}
-        className="h-(--control-height) w-full rounded-sm border border-line-strong bg-surface px-3 disabled:bg-sunken disabled:text-muted pointer-coarse:h-(--control-height-touch)"
+        aria-invalid={error ? true : undefined}
+        aria-describedby={
+          [error ? `${id}-error` : null, hint ? `${id}-hint` : null].filter(Boolean).join(' ') ||
+          undefined
+        }
+        className={`h-(--control-height) w-full rounded-sm border bg-surface px-3 disabled:bg-sunken disabled:text-muted pointer-coarse:h-(--control-height-touch) ${error ? 'border-danger' : 'border-line-strong'}`}
         {...select}
       >
         {options.map((o) => (
@@ -154,6 +160,11 @@ export function SelectField({
           </option>
         ))}
       </select>
+      {error && (
+        <p id={`${id}-error`} className="text-danger">
+          {error}
+        </p>
+      )}
       {hint && (
         <p id={`${id}-hint`} className="text-subtle">
           {hint}
@@ -165,17 +176,26 @@ export function SelectField({
 
 interface CheckboxProps extends Omit<ComponentProps<'input'>, 'id' | 'type'> {
   readonly label: string;
-  readonly hint?: string;
+  readonly hint?: string | undefined;
 }
 
-export function Checkbox({ label, hint, ...input }: CheckboxProps) {
+export function Checkbox({
+  label,
+  hint,
+  error,
+  ...input
+}: CheckboxProps & { readonly error?: string | null | undefined }) {
   const id = useId();
   return (
     <div className="flex gap-3">
       <input
         id={id}
         type="checkbox"
-        aria-describedby={hint ? `${id}-hint` : undefined}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={
+          [error ? `${id}-error` : null, hint ? `${id}-hint` : null].filter(Boolean).join(' ') ||
+          undefined
+        }
         className="mt-0.5 size-4 shrink-0 accent-primary"
         {...input}
       />
@@ -186,6 +206,11 @@ export function Checkbox({ label, hint, ...input }: CheckboxProps) {
         {hint && (
           <p id={`${id}-hint`} className="text-subtle">
             {hint}
+          </p>
+        )}
+        {error && (
+          <p id={`${id}-error`} className="text-danger">
+            {error}
           </p>
         )}
       </div>

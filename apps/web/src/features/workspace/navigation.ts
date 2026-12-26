@@ -2,7 +2,7 @@
 // feature exists and the person holds its permission in the active lab.
 // Never by role name. Hiding is not security: the API checks every request.
 import type { Permission } from '@labflow/contracts';
-import { LayoutDashboard, Settings, Users, type LucideIcon } from 'lucide-react';
+import { ContactRound, LayoutDashboard, Settings, Users, type LucideIcon } from 'lucide-react';
 
 export interface NavItem {
   readonly key: string;
@@ -21,6 +21,14 @@ export const NAV_ITEMS: readonly NavItem[] = [
     group: null,
     icon: LayoutDashboard,
     permission: 'profile.self',
+    shipped: true,
+  },
+  {
+    key: 'patients',
+    label: 'Patients',
+    group: 'Front desk',
+    icon: ContactRound,
+    permission: 'patients.read',
     shipped: true,
   },
   {

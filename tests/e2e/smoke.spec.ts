@@ -24,6 +24,8 @@ const ASKED = [
   '/settings/numbering',
   '/settings/roles',
   '/settings/payments',
+  '/settings/privacy-notice',
+  '/patient-form',
   '/settings/security',
   '/invitations',
 ];
@@ -48,6 +50,15 @@ function watch(page: Page): Page {
     }
   });
   return page;
+}
+
+/** Nothing is wider than the screen. Then back to a normal size. */
+async function fitsPhones(): Promise<void> {
+  for (const width of [375, 800]) {
+    await adminPage.setViewportSize({ width, height: 760 });
+    expect(await adminPage.evaluate<number>('document.documentElement.scrollWidth')).toBe(width);
+  }
+  await adminPage.setViewportSize({ width: 1280, height: 720 });
 }
 
 async function signIn(page: Page, who: Person): Promise<void> {
@@ -242,6 +253,53 @@ test('the admin puts a logo and a footer on the papers', async () => {
   await adminPage.setViewportSize({ width: 1280, height: 720 });
 });
 
+test('the admin publishes the privacy notice', async () => {
+  await adminPage.getByRole('link', { name: 'Privacy notice' }).click();
+  await expect(adminPage.getByText('Not published yet')).toBeVisible();
+  await adminPage.getByRole('button', { name: 'Edit How long we keep it' }).click();
+  await adminPage.getByLabel('Text', { exact: true }).fill('Synthetic words');
+  await adminPage.getByRole('button', { name: 'Save draft' }).click();
+  await expect(adminPage.getByText('Draft of version 1')).toBeVisible();
+  await adminPage.getByRole('button', { name: 'Publish version 1' }).click();
+  await adminPage
+    .getByRole('alertdialog')
+    .getByRole('button', { name: 'Publish version 1' })
+    .click();
+  await expect(adminPage.getByText('Version 1, live')).toBeVisible();
+  await fitsPhones();
+});
+
+test('the admin registers a patient, finds them and prints a label', async () => {
+  await adminPage.getByRole('link', { name: 'Patients' }).click();
+  await expect(adminPage.getByText(/^No patients yet/)).toBeVisible();
+  await adminPage.getByRole('button', { name: 'Register patient' }).first().click();
+  const form = adminPage.getByRole('dialog', { name: 'Register patient' });
+  await form.getByLabel('Full name').fill('Test Patient');
+  await form.getByLabel('Other', { exact: true }).check();
+  await form.getByLabel('Date of birth unknown').check();
+  await form.getByLabel('Age', { exact: true }).fill('34');
+  await form.getByLabel('Phone', { exact: true }).fill('0700 000 001');
+  await form.getByLabel('Residence').fill('Test Town');
+  await form.getByLabel(/^Patient was given/).check();
+  await form.getByRole('button', { name: 'Register' }).click();
+  await expect(adminPage.getByText(/^Registered\. The patient ID is [A-Z]+-0001$/)).toBeVisible();
+
+  await adminPage.getByLabel('Search patients').fill('0700000001');
+  const found = adminPage.getByRole('link', { name: 'Test Patient', exact: true });
+  await expect(found).toBeVisible();
+  // SEC-B-06: what was searched for is not in the address.
+  expect(adminPage.url()).toMatch(/\/patients$/);
+  await fitsPhones();
+  await found.click();
+  await expect(adminPage.getByRole('heading', { level: 1, name: 'Test Patient' })).toBeVisible();
+  await expect(adminPage.getByText('~34 y · Other')).toBeVisible();
+  const saving = adminPage.waitForEvent('download');
+  await adminPage.getByRole('button', { name: 'Download label' }).click();
+  expect((await saving).suggestedFilename()).toMatch(/^[A-Z]+-0001-label\.png$/);
+  await fitsPhones();
+  await adminPage.getByRole('link', { name: 'Lab settings' }).click();
+});
+
 test('the admin can ask for the pages another lab is refused below', async () => {
   for (const path of ASKED) {
     const r = await adminPage.request.get(`/api/v1/labs/${world.labA.id}${path}`);
@@ -337,6 +395,8 @@ test('the logs name nobody (REQ-NFR-13)', () => {
     const text = logs(service);
     expect(text.includes('@example.test'), `${service}: an email address`).toBe(false);
     expect(text.includes(world.run), `${service}: a name, a slug or an address`).toBe(false);
-    expect(/Test (Admin|Technician|Outsider)/.test(text), `${service}: a person`).toBe(false);
+    expect(/Test (Admin|Technician|Outsider|Patient)/.test(text), `${service}: a person`).toBe(
+      false,
+    );
   }
 });

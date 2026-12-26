@@ -3,6 +3,7 @@ import {
   getLabSettings,
   getNumberingSettings,
   getPaymentSettings,
+  getPrivacyNotice,
   getRoleSettings,
   getSecuritySettings,
   type AnswerOf,
@@ -14,6 +15,7 @@ export type LabSettings = AnswerOf<typeof getLabSettings>;
 export type BrandingSettings = AnswerOf<typeof getBrandingSettings>;
 export type NumberingSettings = AnswerOf<typeof getNumberingSettings>;
 export type PaymentSettings = AnswerOf<typeof getPaymentSettings>;
+export type PrivacyNoticeSettings = AnswerOf<typeof getPrivacyNotice>;
 export type RoleSettings = AnswerOf<typeof getRoleSettings>;
 export type SecuritySettings = AnswerOf<typeof getSecuritySettings>;
 
@@ -39,6 +41,12 @@ export const paymentsQuery = (labId: string) =>
   queryOptions({
     queryKey: ['lab', labId, 'settings', 'payments'],
     queryFn: () => call(getPaymentSettings, { params: { labId } }),
+  });
+
+export const privacyNoticeQuery = (labId: string) =>
+  queryOptions({
+    queryKey: ['lab', labId, 'settings', 'privacy'],
+    queryFn: () => call(getPrivacyNotice, { params: { labId } }),
   });
 
 export const rolesQuery = (labId: string) =>
