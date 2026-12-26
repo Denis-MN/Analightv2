@@ -115,6 +115,54 @@ function words(email: Email): { subject: string; body: string[] } {
           email.resetLink,
         ],
       };
+    case 'confirm_new_email':
+      return {
+        subject: 'Confirm your new email address',
+        body: [
+          `You asked to use this address for your ${PRODUCT_NAME} account. Open this link and sign in to confirm it:`,
+          email.link,
+          'The link works once and lasts 24 hours. Until then, your account keeps its old address.',
+          "If you didn't ask for this, ignore this email and don't open the link.",
+        ],
+      };
+    case 'new_email_taken':
+      return {
+        subject: 'This address is already in use',
+        body: [
+          `Someone asked to use this address for their ${PRODUCT_NAME} account. It can't be used, because it already belongs to an account, or did until a few days ago.`,
+          'Nothing has changed, and there is nothing you need to do.',
+        ],
+      };
+    case 'email_change_asked':
+      return {
+        subject: 'Your email address is about to change',
+        body: [
+          `Someone signed in to your ${PRODUCT_NAME} account asked to move it to a different email address.`,
+          when(email.at),
+          'If it was you, there is nothing to do here. Look for our email at the new address.',
+          "If it wasn't you, stop it here:",
+          email.cancelLink,
+          'The link works for 7 days, even after the address has changed. It keeps this address on your account and signs out every device.',
+        ],
+      };
+    case 'email_changed':
+      return {
+        subject: 'Your email address was changed',
+        body: [
+          `Your ${PRODUCT_NAME} account now uses a different email address. Sign in with the new one from now on.`,
+          when(email.at),
+          `If this wasn't you, use the link in our earlier email, "Your email address is about to change". It works for 7 days from when that email was sent.`,
+        ],
+      };
+    case 'email_change_cancelled':
+      return {
+        subject: 'Your email address stays the same',
+        body: [
+          `The change of email address on your ${PRODUCT_NAME} account was cancelled. Your account uses this address, and every device was signed out.`,
+          "If you didn't ask for that change, someone else knows your password. Set a new one now:",
+          email.resetLink,
+        ],
+      };
     case 'invitation':
       return {
         subject: `You're invited to join a lab on ${PRODUCT_NAME}`,

@@ -31,6 +31,11 @@ export const EMAIL_TTL_SECONDS: Readonly<Record<Email['kind'], number>> = {
   failed_sign_ins: DAY,
   session_reuse: DAY,
   invitation: 3 * DAY,
+  confirm_new_email: DAY,
+  new_email_taken: DAY,
+  email_change_asked: DAY,
+  email_changed: DAY,
+  email_change_cancelled: DAY,
 };
 
 export interface EmailQueue {

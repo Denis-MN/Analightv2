@@ -14,7 +14,17 @@ export type IdentityEmail =
   /** `at` is when it happened, in ISO 8601. */
   | { kind: 'password_changed'; to: string; at: string }
   | { kind: 'failed_sign_ins'; to: string; at: string; resetLink: string }
-  | { kind: 'session_reuse'; to: string; resetLink: string };
+  | { kind: 'session_reuse'; to: string; resetLink: string }
+  /** To the new address (P1-01a). */
+  | { kind: 'confirm_new_email'; to: string; link: string }
+  /** To the new address, when it already has an account or is held. */
+  | { kind: 'new_email_taken'; to: string }
+  /** To the old address: the change was asked for. The link cancels it for 7 days. */
+  | { kind: 'email_change_asked'; to: string; at: string; cancelLink: string }
+  /** To the old address: the change was made. */
+  | { kind: 'email_changed'; to: string; at: string }
+  /** To the old address: it is the account's address again. */
+  | { kind: 'email_change_cancelled'; to: string; resetLink: string };
 
 /** P0-08. Lab name, inviter name and roles only. */
 export interface InvitationEmail {

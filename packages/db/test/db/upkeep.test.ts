@@ -220,6 +220,34 @@ describe('tidy_identity() and D-88', () => {
     expect(rowCount).toBe(stays ? 1 : 0);
   });
 
+  it('deletes an email change 30 days after its last link ended (P1-01a)', async () => {
+    const ids: string[] = [];
+    // [asked, cancelled]: past the 7 days plus 30, not yet, and cancelled early.
+    for (const [asked, cancelled] of [
+      ['38 days', null],
+      ['36 days', null],
+      ['34 days', '31 days'],
+      ['34 days', '29 days'],
+    ]) {
+      const { rows } = await owner.query<{ id: string }>(
+        `INSERT INTO identity.email_changes
+           (user_id, old_email, new_email, confirm_hash, cancel_hash, requested_at,
+            confirm_until, cancel_until, cancelled_at)
+         SELECT $1, 'old@example.test', 'new@example.test', $2, $3, at,
+                at + interval '24 hours', at + interval '7 days', now() - $5::interval
+           FROM (SELECT now() - $4::interval AS at) a RETURNING id`,
+        [user, hash(), hash(), asked, cancelled],
+      );
+      ids.push(rows[0]?.id ?? '');
+    }
+    await upkeep.tidyIdentity();
+    const { rows } = await owner.query<{ id: string }>(
+      'SELECT id FROM identity.email_changes WHERE user_id = $1 ORDER BY id',
+      [user],
+    );
+    expect(rows.map((r) => r.id)).toEqual([ids[1], ids[3]]);
+  });
+
   it('deletes a finished identity email after 7 days, and keeps sign-in events', async () => {
     const [old, recent] = [randomUUID(), randomUUID()];
     await owner.query(

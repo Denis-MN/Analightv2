@@ -22,6 +22,78 @@ This is an automatic email. Nobody reads replies to it.
 "
 `;
 
+exports[`renderEmail() > confirm_new_email 1`] = `
+"Subject: Confirm your new email address
+
+Hello,
+
+You asked to use this address for your LabFlow account. Open this link and sign in to confirm it:
+
+https://app.example.test/x#t=synthetic-token
+
+The link works once and lasts 24 hours. Until then, your account keeps its old address.
+
+If you didn't ask for this, ignore this email and don't open the link.
+
+LabFlow, built by Analight
+This is an automatic email. Nobody reads replies to it.
+"
+`;
+
+exports[`renderEmail() > email_change_asked 1`] = `
+"Subject: Your email address is about to change
+
+Hello,
+
+Someone signed in to your LabFlow account asked to move it to a different email address.
+
+When: 25 Dec 2026, 10:42 (East Africa Time)
+
+If it was you, there is nothing to do here. Look for our email at the new address.
+
+If it wasn't you, stop it here:
+
+https://app.example.test/x#t=synthetic-token
+
+The link works for 7 days, even after the address has changed. It keeps this address on your account and signs out every device.
+
+LabFlow, built by Analight
+This is an automatic email. Nobody reads replies to it.
+"
+`;
+
+exports[`renderEmail() > email_change_cancelled 1`] = `
+"Subject: Your email address stays the same
+
+Hello,
+
+The change of email address on your LabFlow account was cancelled. Your account uses this address, and every device was signed out.
+
+If you didn't ask for that change, someone else knows your password. Set a new one now:
+
+https://app.example.test/forgot-password
+
+LabFlow, built by Analight
+This is an automatic email. Nobody reads replies to it.
+"
+`;
+
+exports[`renderEmail() > email_changed 1`] = `
+"Subject: Your email address was changed
+
+Hello,
+
+Your LabFlow account now uses a different email address. Sign in with the new one from now on.
+
+When: 25 Dec 2026, 10:42 (East Africa Time)
+
+If this wasn't you, use the link in our earlier email, "Your email address is about to change". It works for 7 days from when that email was sent.
+
+LabFlow, built by Analight
+This is an automatic email. Nobody reads replies to it.
+"
+`;
+
 exports[`renderEmail() > failed_sign_ins 1`] = `
 "Subject: Failed attempts to sign in
 
@@ -60,6 +132,20 @@ https://app.example.test/x#t=synthetic-token
 The link lasts 72 hours and only works for this email address.
 
 If you don't know this person or lab, ignore this email.
+
+LabFlow, built by Analight
+This is an automatic email. Nobody reads replies to it.
+"
+`;
+
+exports[`renderEmail() > new_email_taken 1`] = `
+"Subject: This address is already in use
+
+Hello,
+
+Someone asked to use this address for their LabFlow account. It can't be used, because it already belongs to an account, or did until a few days ago.
+
+Nothing has changed, and there is nothing you need to do.
 
 LabFlow, built by Analight
 This is an automatic email. Nobody reads replies to it.

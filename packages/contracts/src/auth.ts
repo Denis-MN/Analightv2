@@ -275,6 +275,40 @@ export const changePassword = defineRoute({
   response: z.null(),
 });
 
+export const requestEmailChange = defineRoute({
+  id: 'requestEmailChange',
+  method: 'POST',
+  path: '/me/email-change',
+  summary:
+    'Asks to change the email. Needs the password, and a fresh code with MFA on. Always answers "check your email" (SEC-B-32).',
+  access: { kind: 'user' },
+  body: z.strictObject({ newEmail: email, currentPassword: password }),
+  status: 202,
+  response: Accepted,
+});
+
+export const confirmEmailChange = defineRoute({
+  id: 'confirmEmailChange',
+  method: 'POST',
+  path: '/me/email-change/confirm',
+  summary:
+    'Makes the change with the link sent to the new address, signed in as the person who asked. Every other session ends.',
+  access: { kind: 'user' },
+  body: z.strictObject({ token: linkToken }),
+  response: z.strictObject({ status: z.literal('changed') }),
+});
+
+export const cancelEmailChange = defineRoute({
+  id: 'cancelEmailChange',
+  method: 'POST',
+  path: '/auth/cancel-email-change',
+  summary:
+    'Keeps or puts back the old address with the link sent to it (7 days). Ends every session. It never signs anyone in.',
+  access: { kind: 'public' },
+  body: z.strictObject({ token: linkToken }),
+  response: z.strictObject({ status: z.literal('cancelled') }),
+});
+
 export const AUTH_ROUTES = [
   captchaChallenge,
   register,
@@ -294,4 +328,7 @@ export const AUTH_ROUTES = [
   mySessions,
   endMySession,
   changePassword,
+  requestEmailChange,
+  confirmEmailChange,
+  cancelEmailChange,
 ] as const;

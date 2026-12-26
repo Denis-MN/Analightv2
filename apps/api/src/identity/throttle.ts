@@ -54,6 +54,15 @@ export const ACCOUNT_FORGOT: ThrottlePolicy = {
 };
 export const FORGOT_CAPTCHA_AFTER = 1;
 
+/** Email changes asked for by one person: each one sends two emails (P1-01a). */
+export const ACCOUNT_EMAIL_CHANGE: ThrottlePolicy = {
+  windowSeconds: HOUR,
+  free: 5,
+  baseDelaySeconds: HOUR,
+  maxDelaySeconds: HOUR,
+  notifyAt: 0,
+};
+
 /** Registrations and reset requests per address. */
 export const IP_SIGNUP: ThrottlePolicy = {
   windowSeconds: HOUR,
@@ -68,6 +77,7 @@ export interface ThrottleKeys {
   ipLogin(ip: string): string;
   accountMfa(userId: string): string;
   accountForgot(email: string): string;
+  accountEmailChange(userId: string): string;
   ipSignup(ip: string): string;
 }
 
@@ -78,6 +88,7 @@ export function throttleKeys(keys: IdentityKeys): ThrottleKeys {
     ipLogin: (ip) => k('login-ip', ip),
     accountMfa: (userId) => k('mfa-account', userId),
     accountForgot: (email) => k('forgot-account', normaliseEmail(email)),
+    accountEmailChange: (userId) => k('email-change-account', userId),
     ipSignup: (ip) => k('signup-ip', ip),
   };
 }

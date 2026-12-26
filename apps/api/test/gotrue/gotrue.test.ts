@@ -47,6 +47,22 @@ describe('GoTrue adapter, real service', () => {
     expect(await idp.checkPassword(address, 'a-new-password-for-test')).toBe(id);
   });
 
+  it('moves a user to a new email at once, and refuses one in use (P1-01a)', async () => {
+    const idp = goTrue({ url: URL_, adminToken: adminToken() });
+    const [before, after, taken] = [email(), email(), email()];
+    const id = await idp.createUser(before, PASSWORD);
+    await idp.createUser(taken, PASSWORD);
+    expect(await idp.setEmail(id, taken)).toBe(false);
+    expect(await idp.checkPassword(before, PASSWORD)).toBe(id);
+    expect(await idp.setEmail(id, after)).toBe(true);
+    expect(await idp.setEmail(id, after)).toBe(true);
+    expect(await idp.checkPassword(after, PASSWORD)).toBe(id);
+    expect(await idp.checkPassword(before, PASSWORD)).toBeNull();
+    // The old address is free again for the way back.
+    expect(await idp.setEmail(id, before)).toBe(true);
+    expect(await idp.checkPassword(before, PASSWORD)).toBe(id);
+  });
+
   it('revokes the password-grant session straight away', async () => {
     const seen: string[] = [];
     const spy: typeof fetch = async (input, init) => {

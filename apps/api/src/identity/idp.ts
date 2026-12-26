@@ -10,6 +10,11 @@ export interface IdentityProvider {
   /** Creates a user with a confirmed email at the login service. We track verification ourselves. */
   createUser(email: string, password: string): Promise<string>;
   setPassword(userId: string, password: string): Promise<void>;
+  /**
+   * The address the person signs in with. Setting the one they have changes
+   * nothing. False when another user of the login service has it.
+   */
+  setEmail(userId: string, email: string): Promise<boolean>;
 }
 
 export class IdentityProviderError extends Error {
@@ -103,6 +108,17 @@ export function goTrue(options: GoTrueOptions): IdentityProvider {
       const r = await admin(`/admin/users/${userId}`, 'PUT', { password });
       if (r.status !== 200)
         throw new IdentityProviderError(`set password failed (${String(r.status)})`);
+    },
+    async setEmail(userId, email) {
+      if (!UUID.test(userId)) throw new IdentityProviderError('bad user id');
+      // We checked the address ourselves, so no email from the login service.
+      const r = await admin(`/admin/users/${userId}`, 'PUT', { email, email_confirm: true });
+      // On this call GoTrue passes on Postgres's own unique error, with status 500.
+      const problem = r.body as { code?: unknown; error_code?: unknown } | null;
+      if (problem?.code === '23505' || problem?.error_code === 'email_exists') return false;
+      if (r.status !== 200)
+        throw new IdentityProviderError(`set email failed (${String(r.status)})`);
+      return true;
     },
   };
 }

@@ -156,6 +156,27 @@ async function signIn(
   return { b, r };
 }
 
+/** A signed-in person with two-step sign in on, and a fresh code. */
+async function withMfa(): Promise<{
+  b: Browser;
+  email: string;
+  secret: string;
+  codes: string[];
+}> {
+  const { b, email } = await signedUpUser();
+  const enroll = await b.call('POST', '/auth/mfa/enroll');
+  expect(enroll.statusCode).toBe(200);
+  const body = enroll.json<{ qrImage: string; key: string }>();
+  expect(body.qrImage).toMatch(/^data:image\/svg\+xml;base64,/);
+  const secret = body.key.replace(/ /g, '');
+  const now = Date.now();
+  const activate = await b.call('POST', '/auth/mfa/activate', { code: totpCodeAt(secret, now) });
+  expect(activate.statusCode).toBe(200);
+  const codes = activate.json<{ backupCodes: string[] }>().backupCodes;
+  expect(codes).toHaveLength(8);
+  return { b, email, secret, codes };
+}
+
 async function sessionRow(token: string | undefined): Promise<DbRow | undefined> {
   const rows = await asOwner(
     sql`SELECT * FROM identity.sessions
@@ -559,26 +580,6 @@ describe('rotation, reuse, idle and expiry (REQ-ACC-18, C8)', () => {
 });
 
 describe('MFA, backup codes and step-up (REQ-ACC-15, ACC-16)', () => {
-  async function withMfa(): Promise<{
-    b: Browser;
-    email: string;
-    secret: string;
-    codes: string[];
-  }> {
-    const { b, email } = await signedUpUser();
-    const enroll = await b.call('POST', '/auth/mfa/enroll');
-    expect(enroll.statusCode).toBe(200);
-    const body = enroll.json<{ qrImage: string; key: string }>();
-    expect(body.qrImage).toMatch(/^data:image\/svg\+xml;base64,/);
-    const secret = body.key.replace(/ /g, '');
-    const now = Date.now();
-    const activate = await b.call('POST', '/auth/mfa/activate', { code: totpCodeAt(secret, now) });
-    expect(activate.statusCode).toBe(200);
-    const codes = activate.json<{ backupCodes: string[] }>().backupCodes;
-    expect(codes).toHaveLength(8);
-    return { b, email, secret, codes };
-  }
-
   it('signs in with a code, refuses a replay, and the pending session can do nothing else', async () => {
     const { email, secret } = await withMfa();
     const { b, r } = await signIn(email);
@@ -751,6 +752,310 @@ describe('sign out, devices, passwords (REQ-ACC-13, C1)', () => {
     } finally {
       identity.idp.down = false;
     }
+  });
+});
+
+describe('changing the email (P1-01a, REQ-ACC-08, REQ-ACC-19, SEC-B-01, C5)', () => {
+  const ask = (b: Browser, newEmailAddress: string, currentPassword = GOOD_PASSWORD) =>
+    b.call('POST', '/me/email-change', { newEmail: newEmailAddress, currentPassword });
+  const confirmToken = (to: string): string => {
+    const m = identity.email.last('confirm_new_email', to);
+    return m?.kind === 'confirm_new_email' ? fragmentToken(m.link) : '';
+  };
+  const cancelToken = (to: string): string => {
+    const m = identity.email.last('email_change_asked', to);
+    return m?.kind === 'email_change_asked' ? fragmentToken(m.cancelLink) : '';
+  };
+  const confirm = (b: Browser, token: string) =>
+    b.call('POST', '/me/email-change/confirm', { token });
+  const cancel = (token: string) =>
+    new Browser().call('POST', '/auth/cancel-email-change', { token });
+
+  /** Asks and confirms. The person now uses the new address. */
+  async function changed() {
+    const person = await signedUpUser();
+    const next = newEmail();
+    expect((await ask(person.b, next)).statusCode).toBe(202);
+    const undo = cancelToken(person.email);
+    const r = await confirm(person.b, confirmToken(next));
+    expect(r.json()).toEqual({ status: 'changed' });
+    return { ...person, next, undo };
+  }
+
+  it('needs a session for asking and confirming', async () => {
+    const b = new Browser();
+    expect((await ask(b, newEmail())).statusCode).toBe(401);
+    expect((await confirm(b, 'a'.repeat(43))).statusCode).toBe(401);
+  });
+
+  it('changes nothing until the new address confirms, then ends the other sessions', async () => {
+    const { b, email } = await signedUpUser();
+    const other = await signIn(email);
+    const next = newEmail();
+    const r = await ask(b, next.toUpperCase());
+    expect(r.statusCode).toBe(202);
+    expect(r.json()).toEqual({ status: 'check_email' });
+    expect((await b.call('GET', '/me')).json()).toMatchObject({ user: { email } });
+    expect((await signIn(email)).r.statusCode).toBe(200);
+    expect((await signIn(next)).r.statusCode).toBe(401);
+
+    const link = identity.email.last('confirm_new_email', next);
+    expect(link?.kind === 'confirm_new_email' && link.link).toMatch(
+      new RegExp(`^${WEB_ORIGIN}/confirm-email-change#t=[A-Za-z0-9_-]{43}$`),
+    );
+    const before = b.session;
+    const token = confirmToken(next);
+    const ok = await confirm(b, token);
+    expect(ok.statusCode).toBe(200);
+    expect(b.session).not.toBe(before);
+    expect((await b.call('GET', '/me')).json()).toMatchObject({
+      user: { email: next, emailVerified: true },
+    });
+    expect((await other.b.call('GET', '/me')).statusCode).toBe(401);
+    expect((await signIn(next)).r.statusCode).toBe(200);
+    expect((await signIn(email)).r.statusCode).toBe(401);
+    expect(identity.email.last('email_changed', email)).toBeDefined();
+    expect((await confirm(b, token)).json()).toMatchObject({ code: 'TOKEN_INVALID' });
+  });
+
+  it('needs the right password, and counts wrong ones like sign in', async () => {
+    const { b, email } = await signedUpUser();
+    const sent = identity.email.sent.length;
+    for (let i = 0; i < 4; i++) {
+      expect((await ask(b, newEmail(), 'not-my-password-123')).json()).toMatchObject({
+        code: 'PASSWORD_REJECTED',
+        errors: [{ pointer: '/body/currentPassword', code: 'wrong_password' }],
+      });
+    }
+    expect((await ask(b, newEmail())).statusCode).toBe(429);
+    expect(identity.email.sent.length).toBe(sent);
+    expect((await b.call('GET', '/me')).json()).toMatchObject({ user: { email } });
+  });
+
+  it('needs a fresh code when two-step sign in is on', async () => {
+    const { b, email, secret } = await withMfa();
+    const userId = identity.idp.users.get(email)?.id ?? '';
+    await asOwner(
+      sql`UPDATE identity.sessions SET mfa_verified_at = now() - interval '20 minutes'
+           WHERE user_id = ${userId}`,
+    );
+    const stale = await ask(b, newEmail());
+    expect(stale.statusCode).toBe(401);
+    expect(stale.json()).toMatchObject({ code: 'MFA_REQUIRED' });
+    await b.call('POST', '/auth/step-up', { code: totpCodeAt(secret, Date.now() + 30_000) });
+    expect((await ask(b, newEmail())).statusCode).toBe(202);
+  });
+
+  it('refuses a bad address, the same address and unknown fields', async () => {
+    const { b, email } = await signedUpUser();
+    expect((await ask(b, 'not-an-email')).statusCode).toBe(400);
+    expect((await ask(b, email.toUpperCase())).json()).toMatchObject({
+      code: 'VALIDATION_FAILED',
+      errors: [{ pointer: '/body/newEmail', code: 'same_email' }],
+    });
+    const extra = await b.call('POST', '/me/email-change', {
+      newEmail: newEmail(),
+      currentPassword: GOOD_PASSWORD,
+      userId: randomUUID(),
+    });
+    expect(extra.statusCode).toBe(400);
+  });
+
+  it('answers the same when the address has an account, and never links to it (SEC-B-32)', async () => {
+    const { b, email } = await signedUpUser();
+    const taken = await signedUpUser();
+    const r = await ask(b, taken.email);
+    expect(r.statusCode).toBe(202);
+    expect(r.json()).toEqual({ status: 'check_email' });
+    expect(identity.email.last('new_email_taken', taken.email)).toEqual({
+      kind: 'new_email_taken',
+      to: taken.email,
+    });
+    expect(identity.email.last('confirm_new_email', taken.email)).toBeUndefined();
+    // The notice to the old address goes out too, so it tells nothing either.
+    expect(cancelToken(email)).toHaveLength(43);
+  });
+
+  it('refuses the link when the address was taken in the meantime', async () => {
+    const { b, email } = await signedUpUser();
+    const next = newEmail();
+    await ask(b, next);
+    await new Browser().call('POST', '/auth/register', {
+      fullName: 'Synthetic Person',
+      email: next,
+      password: GOOD_PASSWORD,
+      captcha: await captcha(),
+    });
+    expect((await confirm(b, confirmToken(next))).json()).toMatchObject({ code: 'TOKEN_INVALID' });
+    expect((await signIn(email)).r.statusCode).toBe(200);
+  });
+
+  it('only the person who asked can confirm, never whoever gets the link (SEC-C-50)', async () => {
+    const stranger = await signedUpUser();
+    const victim = await signedUpUser();
+    const next = newEmail();
+    await ask(stranger.b, next);
+    const token = confirmToken(next);
+    expect((await confirm(new Browser(), token)).statusCode).toBe(401);
+    expect((await confirm(victim.b, token)).json()).toMatchObject({ code: 'TOKEN_INVALID' });
+    expect((await victim.b.call('GET', '/me')).json()).toMatchObject({
+      user: { email: victim.email },
+    });
+    expect((await stranger.b.call('GET', '/me')).json()).toMatchObject({
+      user: { email: stranger.email },
+    });
+  });
+
+  it('only the newest link works, and only for 24 hours', async () => {
+    const { b, userId } = await signedUpUser();
+    const [first, second] = [newEmail(), newEmail()];
+    await ask(b, first);
+    await ask(b, second);
+    expect((await confirm(b, confirmToken(first))).statusCode).toBe(400);
+    await asOwner(
+      sql`UPDATE identity.email_changes SET confirm_until = now() - interval '1 second'
+           WHERE user_id = ${userId}`,
+    );
+    expect((await confirm(b, confirmToken(second))).statusCode).toBe(400);
+  });
+
+  it('sends at most 5 changes an hour', async () => {
+    const { b } = await signedUpUser();
+    for (let i = 0; i < 5; i++) expect((await ask(b, newEmail())).statusCode).toBe(202);
+    const sent = identity.email.sent.length;
+    const r = await ask(b, newEmail());
+    expect(r.statusCode).toBe(429);
+    expect(Number(r.headers['retry-after'])).toBeGreaterThan(0);
+    expect(identity.email.sent.length).toBe(sent);
+  });
+
+  it('the old address can cancel before it is confirmed', async () => {
+    const { b, email } = await signedUpUser();
+    const next = newEmail();
+    await ask(b, next);
+    const token = cancelToken(email);
+    const r = await cancel(token);
+    expect(r.json()).toEqual({ status: 'cancelled' });
+    expect([r.headers['set-cookie']].flat().join()).not.toContain('labflow-session');
+    expect((await b.call('GET', '/me')).statusCode).toBe(401);
+    const again = await signIn(email);
+    expect(again.r.statusCode).toBe(200);
+    expect((await confirm(again.b, confirmToken(next))).statusCode).toBe(400);
+    expect((await cancel(token)).json()).toMatchObject({ code: 'TOKEN_INVALID' });
+  });
+
+  it('the old address can take the account back for 7 days, with every open link ended', async () => {
+    const { b, email, next, undo, userId } = await changed();
+    await new Browser().call('POST', '/auth/forgot-password', { email: next });
+    const reset = identity.email.last('reset_password', next);
+    expect((await cancel(undo)).statusCode).toBe(200);
+    expect((await b.call('GET', '/me')).statusCode).toBe(401);
+    expect((await signIn(next)).r.statusCode).toBe(401);
+    expect((await signIn(email)).r.statusCode).toBe(200);
+    // The reset link sent to the new address no longer opens the account.
+    const r = await new Browser().call('POST', '/auth/reset-password', {
+      token: reset?.kind === 'reset_password' ? fragmentToken(reset.link) : '',
+      password: 'brand-new-password-for-test',
+    });
+    expect(r.json()).toMatchObject({ code: 'TOKEN_INVALID' });
+    expect(identity.email.last('email_change_cancelled', email)).toMatchObject({
+      resetLink: `${WEB_ORIGIN}/forgot-password`,
+    });
+    const [row] = await asOwner(
+      sql`SELECT revoked_reason FROM identity.sessions WHERE user_id = ${userId}
+           AND revoked_reason = 'email_change_cancelled'`,
+    );
+    expect(row).toBeDefined();
+  });
+
+  it('cancelling the first change undoes a second one, and the second link stops working', async () => {
+    const { b, email, next, undo } = await changed();
+    const third = newEmail();
+    await ask(b, third);
+    const thiefUndo = cancelToken(next);
+    expect((await confirm(b, confirmToken(third))).statusCode).toBe(200);
+    expect((await cancel(undo)).statusCode).toBe(200);
+    expect((await signIn(email)).r.statusCode).toBe(200);
+    expect((await signIn(third)).r.statusCode).toBe(401);
+    expect((await cancel(thiefUndo)).statusCode).toBe(400);
+  });
+
+  it('is too late after 7 days', async () => {
+    const { next, undo, userId } = await changed();
+    await asOwner(
+      sql`UPDATE identity.email_changes SET cancel_until = now() - interval '1 second'
+           WHERE user_id = ${userId}`,
+    );
+    expect((await cancel(undo)).json()).toMatchObject({ code: 'TOKEN_INVALID' });
+    expect((await signIn(next)).r.statusCode).toBe(200);
+  });
+
+  it('nobody can sign up with, or move to, the old address while it can still be taken back', async () => {
+    const { email, undo } = await changed();
+    const sent = identity.email.sent.length;
+    const r = await new Browser().call('POST', '/auth/register', {
+      fullName: 'Someone Else',
+      email,
+      password: GOOD_PASSWORD,
+      captcha: await captcha(),
+    });
+    expect(r.statusCode).toBe(202);
+    expect(r.json()).toEqual({ status: 'check_email' });
+    expect(identity.idp.users.has(email)).toBe(false);
+    expect(identity.email.sent.length).toBe(sent);
+
+    const other = await signedUpUser();
+    expect((await ask(other.b, email)).statusCode).toBe(202);
+    expect(identity.email.last('new_email_taken', email)).toBeDefined();
+    expect((await cancel(undo)).statusCode).toBe(200);
+    expect((await signIn(email)).r.statusCode).toBe(200);
+  });
+
+  it('the person can go back to their own old address', async () => {
+    const { b, email } = await changed();
+    await ask(b, email);
+    expect((await confirm(b, confirmToken(email))).statusCode).toBe(200);
+    expect((await signIn(email)).r.statusCode).toBe(200);
+  });
+
+  it('finishes a change that stopped half way when the same link is opened again', async () => {
+    const { b, userId } = await signedUpUser();
+    const next = newEmail();
+    await ask(b, next);
+    // The login service was changed, then the API stopped before its own write.
+    await identity.idp.setEmail(userId, next);
+    expect((await confirm(b, confirmToken(next))).statusCode).toBe(200);
+    expect((await signIn(next)).r.statusCode).toBe(200);
+  });
+
+  it('spends no link while the login service is down', async () => {
+    const { b, email } = await signedUpUser();
+    const next = newEmail();
+    await ask(b, next);
+    identity.idp.down = true;
+    try {
+      expect((await confirm(b, confirmToken(next))).statusCode).toBe(503);
+      expect((await cancel(cancelToken(email))).statusCode).toBe(503);
+    } finally {
+      identity.idp.down = false;
+    }
+    expect((await confirm(b, confirmToken(next))).statusCode).toBe(200);
+  });
+
+  it('records each step, and no address or token reaches a log', async () => {
+    const { email, next, undo, userId } = await changed();
+    await cancel(undo);
+    const events = await asOwner(
+      sql`SELECT event FROM identity.auth_events
+           WHERE user_id = ${userId} AND event LIKE 'auth.email_change%' ORDER BY seq`,
+    );
+    expect(events.map((e) => e['event'])).toEqual([
+      'auth.email_change_asked',
+      'auth.email_changed',
+      'auth.email_change_cancelled',
+    ]);
+    const text = JSON.stringify(logs);
+    for (const secret of [email, next, undo]) expect(text).not.toContain(secret);
   });
 });
 

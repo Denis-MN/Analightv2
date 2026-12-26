@@ -158,6 +158,26 @@ export interface IdentityStore {
     tokenHash: string,
   ): Promise<{ userId: string | null; email: string | null } | null>;
 
+  /** Another person could still take this address back by cancelling a change (P1-01a). */
+  emailHeld(email: string): Promise<boolean>;
+  /**
+   * Records an email change. available: false means the new address has an
+   * account or is held. null: unknown or disabled user, or the same address.
+   */
+  startEmailChange(change: {
+    userId: string;
+    newEmail: string;
+    confirmHash: string;
+    cancelHash: string;
+  }): Promise<{ oldEmail: string; available: boolean } | null>;
+  /** The address a live link of this person would set, without spending it. */
+  peekEmailChange(userId: string, confirmHash: string): Promise<string | null>;
+  /** Makes the change. The old address, or null when it can't be made. */
+  confirmEmailChange(userId: string, confirmHash: string): Promise<string | null>;
+  peekEmailChangeCancel(cancelHash: string): Promise<{ userId: string; oldEmail: string } | null>;
+  /** Puts the old address back and ends every session and open link. True once per link. */
+  cancelEmailChange(cancelHash: string): Promise<boolean>;
+
   /** The labs this person has a membership in. Pointers only: check each with withTenant(). */
   labsOfUser(userId: string): Promise<string[]>;
   /** What an invitation link shows before sign in (P0-08). */
@@ -206,6 +226,7 @@ function seconds(value: number): number {
 // The columns the identity functions return. Named, so a typo is a type error.
 type Column =
   | 'aal'
+  | 'available'
   | 'codes_left'
   | 'created_at'
   | 'details'
@@ -228,6 +249,7 @@ type Column =
   | 'notify'
   | 'now'
   | 'ok'
+  | 'old_email'
   | 'rotated_at'
   | 'secret_enc'
   | 'session_id'
@@ -437,6 +459,42 @@ function storeFor(client: PoolClient): IdentityStore {
       ]);
       if (!r) return null;
       return { userId: textOrNull(r.user_id), email: textOrNull(r.email) };
+    },
+
+    emailHeld(email) {
+      return flag('SELECT identity.email_held($1) AS ok', [email]);
+    },
+    async startEmailChange(c) {
+      const r = await one('SELECT * FROM identity.email_change_start($1, $2, $3, $4)', [
+        uuid(c.userId),
+        c.newEmail,
+        digest(c.confirmHash),
+        digest(c.cancelHash),
+      ]);
+      return r ? { oldEmail: text(r.old_email), available: r.available === true } : null;
+    },
+    async peekEmailChange(userId, confirmHash) {
+      const r = await one('SELECT identity.email_change_peek($1, $2) AS email', [
+        uuid(userId),
+        digest(confirmHash),
+      ]);
+      return textOrNull(r?.email);
+    },
+    async confirmEmailChange(userId, confirmHash) {
+      const r = await one('SELECT identity.email_change_confirm($1, $2) AS old_email', [
+        uuid(userId),
+        digest(confirmHash),
+      ]);
+      return textOrNull(r?.old_email);
+    },
+    async peekEmailChangeCancel(cancelHash) {
+      const r = await one('SELECT * FROM identity.email_change_cancel_peek($1)', [
+        digest(cancelHash),
+      ]);
+      return r ? { userId: text(r.user_id), oldEmail: text(r.old_email) } : null;
+    },
+    cancelEmailChange(cancelHash) {
+      return flag('SELECT identity.email_change_cancel($1) AS ok', [digest(cancelHash)]);
     },
 
     async labsOfUser(userId) {

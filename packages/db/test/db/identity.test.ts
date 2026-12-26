@@ -340,6 +340,97 @@ describe('one-time tokens', () => {
   });
 });
 
+describe('email changes (P1-01a, SEC-B-01)', () => {
+  const start = (userId: string, newEmail: string) => {
+    const [confirmHash, cancelHash] = [hex(), hex()];
+    return run((s) => s.startEmailChange({ userId, newEmail, confirmHash, cancelHash })).then(
+      (r) => ({ ...r, confirmHash, cancelHash }),
+    );
+  };
+  const address = () => `moved-${randomUUID().slice(0, 8)}@example.test`;
+
+  it('the app role has no way to the table itself', async () => {
+    for (const q of ['SELECT 1 FROM', 'DELETE FROM']) {
+      await expect(app.query(`${q} identity.email_changes`)).rejects.toSatisfy(
+        (e: unknown) => pgCode(e) === '42501',
+      );
+    }
+  });
+
+  it('gives nothing for an unknown or disabled user, or the same address', async () => {
+    const { userId, email } = await newUser();
+    expect(await start(randomUUID(), address())).not.toHaveProperty('oldEmail');
+    expect(await start(userId, email.toUpperCase())).not.toHaveProperty('oldEmail');
+    await owner.query("UPDATE identity.users SET status = 'disabled' WHERE id = $1", [userId]);
+    expect(await start(userId, address())).not.toHaveProperty('oldEmail');
+  });
+
+  it('confirms once, for the person who asked only', async () => {
+    const [me, other] = [await newUser(), await newUser()];
+    const to = address();
+    const c = await start(me.userId, to);
+    expect(c).toMatchObject({ oldEmail: me.email, available: true });
+    expect(await run((s) => s.peekEmailChange(other.userId, c.confirmHash))).toBeNull();
+    expect(await run((s) => s.confirmEmailChange(other.userId, c.confirmHash))).toBeNull();
+    expect(await run((s) => s.peekEmailChange(me.userId, c.confirmHash))).toBe(to);
+    expect(await run((s) => s.confirmEmailChange(me.userId, c.confirmHash))).toBe(me.email);
+    expect(await run((s) => s.confirmEmailChange(me.userId, c.confirmHash))).toBeNull();
+  });
+
+  it('two people racing for one address: one gets it', async () => {
+    const people = [await newUser(), await newUser()];
+    const to = address();
+    const asked = [];
+    for (const p of people) asked.push({ ...p, ...(await start(p.userId, to)) });
+    const won = await Promise.all(
+      asked.map((p) => run((s) => s.confirmEmailChange(p.userId, p.confirmHash))),
+    );
+    expect(won.filter((old) => old !== null)).toHaveLength(1);
+  });
+
+  it('confirm and cancel at the same moment end on the old address', async () => {
+    const { userId, email } = await newUser();
+    const c = await start(userId, address());
+    const [, cancelled] = await Promise.all([
+      run((s) => s.confirmEmailChange(userId, c.confirmHash)),
+      run((s) => s.cancelEmailChange(c.cancelHash)),
+    ]);
+    expect(cancelled).toBe(true);
+    expect((await run((s) => s.userProfile(userId)))?.email).toBe(email);
+  });
+
+  it('holds the old address for 7 days, and lets it go when cancelled', async () => {
+    const { userId, email } = await newUser();
+    const c = await start(userId, address());
+    expect(await run((s) => s.emailHeld(email))).toBe(false);
+    await run((s) => s.confirmEmailChange(userId, c.confirmHash));
+    expect(await run((s) => s.emailHeld(email.toUpperCase()))).toBe(true);
+    await run((s) => s.cancelEmailChange(c.cancelHash));
+    expect(await run((s) => s.emailHeld(email))).toBe(false);
+
+    const again = await start(userId, address());
+    await run((s) => s.confirmEmailChange(userId, again.confirmHash));
+    await owner.query(
+      "UPDATE identity.email_changes SET cancel_until = now() - interval '1 second' WHERE user_id = $1",
+      [userId],
+    );
+    expect(await run((s) => s.emailHeld(email))).toBe(false);
+  });
+
+  it('refuses links that live longer than the rule', async () => {
+    const { userId } = await newUser();
+    await start(userId, address());
+    for (const set of [
+      "confirm_until = requested_at + interval '25 hours'",
+      "cancel_until = requested_at + interval '8 days'",
+    ]) {
+      await expect(
+        owner.query(`UPDATE identity.email_changes SET ${set} WHERE user_id = $1`, [userId]),
+      ).rejects.toSatisfy((e: unknown) => pgCode(e) === '23514');
+    }
+  });
+});
+
 describe('throttle and captcha', () => {
   const policy: ThrottlePolicy = {
     windowSeconds: 3600,
