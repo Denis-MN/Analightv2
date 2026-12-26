@@ -1,9 +1,9 @@
-// Cleaning a signature picture (P1-01b, REQ-ACC-19). Every picture is drawn here:
+// Cleaning a signature (P1-01b, REQ-ACC-19) and a logo (P1-02c, REQ-SET-02). Every picture is drawn here:
 // plain shapes, never a real signature (D-45).
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
-import { cleanSignature } from '../src/pictures/clean.js';
-import { SignatureRefusedError } from '../src/pictures/client.js';
+import { cleanLogo, cleanSignature } from '../src/pictures/clean.js';
+import { LOGO_BOX, LOGO_OUT_BYTES, PictureRefusedError } from '../src/pictures/client.js';
 
 const block = (width: number, height: number, background: string) =>
   sharp({ create: { width, height, channels: 3, background } })
@@ -16,12 +16,12 @@ async function drawing() {
     { input: await block(120, 40, '#101018'), left: 200, top: 100 },
   ]);
 }
-const problem = async (bytes: Uint8Array): Promise<string> => {
+const problem = async (bytes: Uint8Array, clean = cleanSignature): Promise<string> => {
   try {
-    await cleanSignature(bytes);
+    await clean(bytes);
     return 'accepted';
   } catch (error) {
-    if (!(error instanceof SignatureRefusedError)) throw error;
+    if (!(error instanceof PictureRefusedError)) throw error;
     return error.problem;
   }
 };
@@ -107,5 +107,70 @@ describe('cleanSignature()', () => {
       .png()
       .toBuffer();
     expect(await problem(dot)).toBe('blank');
+  });
+});
+
+describe('cleanLogo()', () => {
+  const colours = async (bytes: Uint8Array): Promise<Buffer> =>
+    sharp(bytes).removeAlpha().raw().toBuffer();
+
+  it('keeps the colours, cuts the empty edges and fits the box, with no metadata', async () => {
+    const bytes = await sharp(await block(1500, 900, '#ffffff'))
+      .composite([
+        { input: await block(1000, 250, '#2060a0'), left: 100, top: 300 },
+        { input: await block(200, 250, '#f0c020'), left: 1100, top: 300 },
+      ])
+      .withExif({ IFD0: { Copyright: 'synthetic-tag' } })
+      .png()
+      .toBuffer();
+    const out = Buffer.from(await cleanLogo(bytes));
+    const m = await sharp(out).metadata();
+    expect([m.format, m.width, m.height, m.hasAlpha]).toEqual(['png', 600, 125, false]);
+    expect(out.includes('synthetic-tag')).toBe(false);
+    const raw = await colours(out);
+    const at = (x: number): number[] => [...raw.subarray((60 * 600 + x) * 3, (60 * 600 + x) * 3 + 3)]; // prettier-ignore
+    for (const [x, colour] of [
+      [50, [0x20, 0x60, 0xa0]],
+      [570, [0xf0, 0xc0, 0x20]],
+    ] as const) {
+      // prettier-ignore
+      for (const [i, c] of colour.entries()) expect(Math.abs((at(x)[i] ?? 0) - c)).toBeLessThan(6);
+    }
+  });
+
+  it('stays light even when it is a noisy photo (REQ-REP-05)', async () => {
+    const noise = await sharp({
+      create: {
+        width: 700,
+        height: 280,
+        channels: 3,
+        background: '#808080',
+        noise: { type: 'gaussian', mean: 128, sigma: 60 },
+      },
+    })
+      .jpeg({ quality: 90 })
+      .toBuffer();
+    const out = await cleanLogo(noise);
+    expect(out.length).toBeLessThan(LOGO_OUT_BYTES);
+    const m = await sharp(out).metadata();
+    expect([m.width, m.height]).toEqual([LOGO_BOX.width, LOGO_BOX.height]);
+  });
+
+  it('wants 600 pixels across, the right way up, and something to see on white', async () => {
+    expect(await problem(await block(600, 100, '#101018'), cleanLogo)).toBe('blank');
+    const mark = async (width: number, height: number, orientation = 1) =>
+      sharp(await block(width, height, '#ffffff'))
+        .composite([{ input: await block(100, 40, '#101018'), left: 20, top: 20 }])
+        .withMetadata({ orientation })
+        .jpeg()
+        .toBuffer();
+    expect(await problem(await mark(600, 100), cleanLogo)).toBe('accepted');
+    expect(await problem(await mark(599, 700), cleanLogo)).toBe('too_small');
+    // Stored sideways: 700 across once it is upright.
+    expect(await problem(await mark(200, 700, 6), cleanLogo)).toBe('accepted');
+    expect(await problem(await mark(700, 200, 6), cleanLogo)).toBe('too_small');
+    expect(await problem(await block(700, 200, '#fffef8'), cleanLogo)).toBe('blank');
+    expect(await problem(Buffer.from('<svg/>'), cleanLogo)).toBe('not_an_image');
+    expect(await problem(new Uint8Array(1_048_577), cleanLogo)).toBe('too_big');
   });
 });

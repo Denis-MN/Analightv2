@@ -73,8 +73,8 @@ describe('the web server', () => {
 });
 
 describe('pictures (P1-01b)', () => {
-  const put = (size: number, page = 'signature') =>
-    fetch(`${WEB}/api/v1/labs/00000000-0000-4000-8000-000000000001/me/${page}`, {
+  const put = (size: number, page = 'me/signature') =>
+    fetch(`${WEB}/api/v1/labs/00000000-0000-4000-8000-000000000001/${page}`, {
       method: 'PUT',
       headers: { 'content-type': 'application/json', origin: WEB },
       body: JSON.stringify({ image: 'A'.repeat(size) }),
@@ -82,12 +82,14 @@ describe('pictures (P1-01b)', () => {
 
   it('lets a 1 MB picture through to the API, and stops anything over 2 MB', async () => {
     // 403: it reached the API, which wants a session first. nginx would say 413.
-    const fits = await put(1_398_000);
-    expect(fits.status).toBe(403);
-    expect(fits.headers.get('content-type')).toContain('problem+json');
-    expect((await put(2_200_000)).status).toBe(413);
+    for (const page of ['me/signature', 'settings/branding']) {
+      const fits = await put(1_398_000, page);
+      expect(fits.status, page).toBe(403);
+      expect(fits.headers.get('content-type')).toContain('problem+json');
+      expect((await put(2_200_000, page)).status, page).toBe(413);
+    }
     // Every other route stays at 1 MB.
-    expect((await put(1_398_000, 'leave')).status).toBe(413);
+    expect((await put(1_398_000, 'me/leave')).status).toBe(413);
   });
 
   it('cleans one from the API, in a service of its own that opens only PNG and JPEG', () => {
@@ -110,9 +112,10 @@ describe('pictures (P1-01b)', () => {
       'api',
       `const { pictureService } = await import('/app/apps/api/dist/pictures/client.js');
        const out = await pictureService(process.env.PICTURES_URL).cleanSignature(Buffer.from('${page}', 'base64'));
-       console.log(JSON.stringify([out.toString('latin1', 1, 4), out.length > 60]));`,
+       const logo = await pictureService(process.env.PICTURES_URL).cleanLogo(Buffer.from('${page}', 'base64'));
+       console.log(JSON.stringify([out.toString('latin1', 1, 4), out.length > 60, logo.toString('latin1', 1, 4)]));`,
     );
-    expect(cleaned).toEqual(['PNG', true]);
+    expect(cleaned).toEqual(['PNG', true, 'PNG']);
   });
 
   it('keeps the image library, the secrets and the network apart (SEC-C-62)', () => {

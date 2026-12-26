@@ -20,6 +20,7 @@ const ASKED = [
   '/context',
   '/members',
   '/settings',
+  '/settings/branding',
   '/settings/numbering',
   '/settings/payments',
   '/settings/security',
@@ -188,6 +189,31 @@ test('the admin chooses the patient ID prefix', async () => {
   await expect(adminPage.getByLabel('Next invoice', { exact: true })).toHaveValue(
     /^INV-\d{4}-0001$/,
   );
+});
+
+test('the admin puts a logo and a footer on the papers', async () => {
+  await adminPage.getByRole('link', { name: 'Branding' }).click();
+  // A picture of the page itself: wide enough, and nobody's logo (D-73).
+  const buffer = await adminPage.screenshot({ clip: { x: 0, y: 0, width: 900, height: 200 } });
+  await adminPage
+    .getByLabel('Logo file')
+    .setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer });
+  await adminPage.getByLabel('Report footer').fill('Synthetic footer');
+  const paper = adminPage.getByRole('figure', { name: 'Report' });
+  await expect(paper.getByText('Synthetic footer')).toBeVisible();
+  await adminPage.getByRole('button', { name: 'Save' }).click();
+  await expect(adminPage.getByText(/^Last changed .* by Test Admin$/)).toBeVisible();
+  // The one from the server now, cleaned and inside the answer.
+  const logo = paper.getByRole('img');
+  await expect(logo).toHaveJSProperty('naturalWidth', 600);
+  for (const width of [375, 800]) {
+    await adminPage.setViewportSize({ width, height: 760 });
+    expect(await adminPage.evaluate<number>('document.documentElement.scrollWidth')).toBe(width);
+    // The whole sheet of paper fits.
+    const box = await paper.boundingBox();
+    expect((box?.x ?? width) + (box?.width ?? 0)).toBeLessThanOrEqual(width - 16);
+  }
+  await adminPage.setViewportSize({ width: 1280, height: 720 });
 });
 
 test('the admin can ask for the pages another lab is refused below', async () => {

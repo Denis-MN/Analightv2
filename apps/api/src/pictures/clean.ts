@@ -1,11 +1,11 @@
-// A signature picture, made safe to keep and to draw on a report (P1-01b,
-// REQ-ACC-19, architecture/06). The upload itself is never stored. It is opened,
+// A signature or a logo, made safe to keep and to draw on a report (P1-01b, P1-02c,
+// REQ-ACC-19, REQ-SET-02, architecture/06). The upload itself is never stored. It is opened,
 // turned the right way up, put on white, trimmed and written again as a new PNG,
 // so hidden data, metadata (a phone's location) and tricks in the file are gone.
 // Runs in the picture service only (SEC-C-62, server.ts).
 import sharp from 'sharp';
-import { SIGNATURE_MAX_BYTES } from '@labflow/contracts';
-import { SIGNATURE_BOX, SignatureRefusedError } from './client.js';
+import { LOGO_MAX_BYTES, LOGO_MIN_WIDTH, SIGNATURE_MAX_BYTES } from '@labflow/contracts';
+import { LOGO_BOX, SIGNATURE_BOX, PictureRefusedError } from './client.js';
 
 const startsWith = (bytes: Uint8Array, start: readonly number[]): boolean =>
   start.every((b, i) => bytes[i] === b);
@@ -26,13 +26,22 @@ sharp.unblock({ operation: ['VipsForeignLoadPngBuffer', 'VipsForeignLoadJpegBuff
 sharp.cache(false);
 sharp.concurrency(1);
 
-export async function cleanSignature(bytes: Uint8Array): Promise<Uint8Array> {
-  if (bytes.length > SIGNATURE_MAX_BYTES) throw new SignatureRefusedError('too_big');
-  if (!isPicture(bytes)) throw new SignatureRefusedError('not_an_image');
+/**
+ * Opens a picture, turns it the right way up, puts it on white and cuts the empty
+ * edges. Throws when it isn't a picture, is too narrow, or shows nothing.
+ */
+async function opened(
+  bytes: Uint8Array,
+  { maxBytes, minWidth, edge }: { maxBytes: number; minWidth: number; edge: number },
+): Promise<Buffer> {
+  if (bytes.length > maxBytes) throw new PictureRefusedError('too_big');
+  if (!isPicture(bytes)) throw new PictureRefusedError('not_an_image');
   let upright: Buffer;
+  let width: number;
   let blank: boolean;
   try {
     const image = sharp(bytes, { limitInputPixels: MAX_PIXELS, failOn: 'error' });
+    width = (await image.metadata()).autoOrient.width;
     // Big pictures shrink first, so the steps after this are cheap.
     upright = await image
       .rotate()
@@ -45,18 +54,40 @@ export async function cleanSignature(bytes: Uint8Array): Promise<Uint8Array> {
     blank = channels.every((c) => c.max - c.min < 40);
   } catch {
     // The library's message could describe the file. Ours says enough.
-    throw new SignatureRefusedError('not_an_image');
+    throw new PictureRefusedError('not_an_image');
   }
-  if (blank) throw new SignatureRefusedError('blank');
+  if (width < minWidth) throw new PictureRefusedError('too_small');
+  if (blank) throw new PictureRefusedError('blank');
   const trimmed = await sharp(upright)
-    .trim({ threshold: 30 })
+    .trim({ threshold: edge })
     .png()
     .toBuffer({ resolveWithObject: true });
   if (trimmed.info.width < MIN_SIDE || trimmed.info.height < MIN_SIDE) {
-    throw new SignatureRefusedError('blank');
+    throw new PictureRefusedError('blank');
   }
-  return sharp(trimmed.data)
+  return trimmed.data;
+}
+
+export async function cleanSignature(bytes: Uint8Array): Promise<Uint8Array> {
+  const picture = await opened(bytes, { maxBytes: SIGNATURE_MAX_BYTES, minWidth: 1, edge: 30 });
+  return sharp(picture)
     .resize({ ...SIGNATURE_BOX, fit: 'inside', withoutEnlargement: true })
     .png({ compressionLevel: 9 })
+    .toBuffer();
+}
+
+/**
+ * At most 256 colours, one byte a pixel: a photo of a logo can't make reports heavy.
+ * Effort 3 looks the same as the default 7 and is eight times faster on a noisy one.
+ */
+export async function cleanLogo(bytes: Uint8Array): Promise<Uint8Array> {
+  const picture = await opened(bytes, {
+    maxBytes: LOGO_MAX_BYTES,
+    minWidth: LOGO_MIN_WIDTH,
+    edge: 10,
+  });
+  return sharp(picture)
+    .resize({ ...LOGO_BOX, fit: 'inside', withoutEnlargement: true })
+    .png({ compressionLevel: 9, palette: true, effort: 3 })
     .toBuffer();
 }

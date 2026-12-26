@@ -1,4 +1,5 @@
-// Lab settings pages with a table of their own (P1-02, REQ-SET-03, SET-04, SET-08).
+// Lab settings pages with a table of their own (P1-02, REQ-SET-02, SET-03, SET-04,
+// SET-08).
 //
 // Every function takes the TenantDb of a withTenant() transaction: RLS picks the
 // lab, and the context says who is saving. A lab that never saved a page has no
@@ -140,6 +141,38 @@ export async function getPayments(tx: TenantDb): Promise<PaymentValues & PageSta
 
 export const savePayments = (tx: TenantDb, values: PaymentValues, version: number) =>
   write(tx, PAYMENTS, values, version);
+
+export interface BrandingValues {
+  readonly logoFileId: string | null;
+  readonly reportHeader: string | null;
+  readonly reportFooter: string | null;
+  readonly invoiceFooter: string | null;
+}
+
+const BRANDING: Page<BrandingValues> = {
+  table: 'lab_branding_settings',
+  columns: {
+    logoFileId: 'logo_file_id',
+    reportHeader: 'report_header',
+    reportFooter: 'report_footer',
+    invoiceFooter: 'invoice_footer',
+  },
+};
+
+export async function getBranding(tx: TenantDb): Promise<BrandingValues & PageState> {
+  return (
+    (await read(tx, BRANDING)) ?? {
+      logoFileId: null,
+      reportHeader: null,
+      reportFooter: null,
+      invoiceFooter: null,
+      ...NOT_SAVED,
+    }
+  );
+}
+
+export const saveBranding = (tx: TenantDb, values: BrandingValues, version: number) =>
+  write(tx, BRANDING, values, version);
 
 export interface NumberingValues {
   readonly patientPrefix: string | null;

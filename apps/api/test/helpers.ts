@@ -21,13 +21,13 @@ import { altcha } from '../src/identity/captcha.js';
 import { emailQueue, type EmailQueue } from '../src/identity/email.js';
 import { IdentityProviderError, type IdentityProvider } from '../src/identity/idp.js';
 import { createIdentityKeys, type IdentityKeys } from '../src/identity/secrets.js';
-import { cleanSignature } from '../src/pictures/clean.js';
+import { cleanLogo, cleanSignature } from '../src/pictures/clean.js';
 import type { Pictures } from '../src/pictures/client.js';
 import { sessionManager } from '../src/identity/sessions.js';
 import type { IdentityDeps } from '../src/routes/auth.js';
 
 /** The real cleaning, without the service around it. */
-export const testPictures: Pictures = { cleanSignature };
+export const testPictures: Pictures = { cleanLogo, cleanSignature };
 
 export const WEB_ORIGIN = 'http://localhost:5173';
 export const CSRF = 'a'.repeat(43);

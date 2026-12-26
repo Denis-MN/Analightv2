@@ -13,6 +13,7 @@ import { Link } from '@tanstack/react-router';
 import { Upload } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
 import { call, isApiError } from '../../shared/lib/api.js';
+import { base64Of } from '../../shared/lib/files.js';
 import type { MyLab } from '../../shared/lib/session.js';
 import { actionError, withFreshCode } from '../../shared/lib/step-up.js';
 import { Button } from '../../shared/ui/button.js';
@@ -24,19 +25,6 @@ import { dayText, signatureQuery, useAccount } from './data.js';
 const RESULT_WORK: readonly Permission[] = ['results.enter', 'results.check', 'results.approve'];
 const WRONG_FILE = 'Choose a PNG or JPG under 1 MB.';
 const REASON = 'Changing your signature needs a fresh code.';
-
-/** The file as base64, without the "data:…," in front. */
-const base64Of = (file: File): Promise<string> =>
-  new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      resolve(typeof reader.result === 'string' ? reader.result.replace(/^[^,]*,/, '') : '');
-    };
-    reader.onerror = () => {
-      reject(new Error('The file could not be read'));
-    };
-    reader.readAsDataURL(file);
-  });
 
 export function AccountSignatures() {
   const { labs } = useAccount();

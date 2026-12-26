@@ -4,11 +4,12 @@
 // would not do: it could read the API's secrets from /proc.
 //
 //   POST /signature   the picture's bytes in, a clean PNG out, or 422 and a word
+//   POST /logo        the same for a lab's logo
 //   GET  /health      204
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { SIGNATURE_MAX_BYTES } from '@labflow/contracts';
-import { cleanSignature } from './clean.js';
-import { SignatureRefusedError } from './client.js';
+import { cleanLogo, cleanSignature } from './clean.js';
+import { PictureRefusedError } from './client.js';
 
 /** One at a time, so memory has a ceiling. Six of the biggest take under 8 s, and the API waits 10. */
 const MAX_WAITING = 6;
@@ -24,7 +25,13 @@ async function read(request: IncomingMessage): Promise<Buffer | null> {
   return Buffer.concat(parts);
 }
 
-export function pictureServer(clean = cleanSignature): Server {
+type Clean = (bytes: Uint8Array) => Promise<Uint8Array>;
+
+export function pictureServer(signature: Clean = cleanSignature, logo: Clean = cleanLogo): Server {
+  const pages = new Map([
+    ['/signature', signature],
+    ['/logo', logo],
+  ]);
   let waiting = 0;
   let last: Promise<unknown> = Promise.resolve();
   const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
@@ -42,7 +49,8 @@ export function pictureServer(clean = cleanSignature): Server {
       send(204);
       return;
     }
-    if (request.method !== 'POST' || request.url !== '/signature') {
+    const clean = request.method === 'POST' ? pages.get(request.url ?? '') : undefined;
+    if (!clean) {
       send(404);
       return;
     }
@@ -59,7 +67,7 @@ export function pictureServer(clean = cleanSignature): Server {
       }
       send(200, await inTurn(() => clean(bytes)));
     } catch (error) {
-      if (error instanceof SignatureRefusedError) send(422, error.problem);
+      if (error instanceof PictureRefusedError) send(422, error.problem);
       else send(500);
     } finally {
       waiting -= 1;

@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   pictureService,
   PictureServiceError,
-  SignatureRefusedError,
+  PictureRefusedError,
 } from '../src/pictures/client.js';
 import { pictureServer } from '../src/pictures/server.js';
 
@@ -40,7 +40,7 @@ const outcome = (work: Promise<Uint8Array>) =>
   work.then(
     () => 'accepted',
     (e: unknown) =>
-      e instanceof SignatureRefusedError
+      e instanceof PictureRefusedError
         ? e.problem
         : e instanceof PictureServiceError
           ? 'service'
@@ -58,11 +58,32 @@ describe('the picture service', () => {
     expect(await outcome(pictures.cleanSignature(new Uint8Array(1_048_577)))).toBe('too_big');
   });
 
-  it('has two addresses, and stops reading at 1 MB', async () => {
+  it('cleans a logo at an address of its own, and accepts only what fits its box', async () => {
+    const url = await listen(pictureServer());
+    const wide = await sharp(await blank(900, 300))
+      .composite([{ input: await blank(800, 100, '#2060a0'), left: 40, top: 40 }])
+      .png()
+      .toBuffer();
+    const m = await sharp(await pictureService(url).cleanLogo(wide)).metadata();
+    expect([m.format, m.width]).toEqual(['png', 600]);
+    expect(await outcome(pictureService(url).cleanLogo(await drawing()))).toBe('too_small');
+    for (const [answer, expected] of [
+      [await blank(600, 240), 'accepted'],
+      // Fine for a signature, too wide for a logo.
+      [await blank(840, 200), 'service'],
+      [Buffer.concat([await blank(600, 240), Buffer.alloc(150_000)]), 'service'],
+    ] as const) {
+      const pretended = await pretend((_request, response) => response.end(answer));
+      expect(await outcome(pictureService(pretended).cleanLogo(wide))).toBe(expected);
+    }
+  });
+
+  it('has three addresses, and stops reading at 1 MB', async () => {
     const url = await listen(pictureServer());
     expect((await fetch(`${url}/health`)).status).toBe(204);
     for (const [method, page] of [
       ['GET', '/signature'],
+      ['GET', '/logo'],
       ['GET', '/'],
       ['POST', '/health'],
     ]) {

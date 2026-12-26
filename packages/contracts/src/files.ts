@@ -43,7 +43,18 @@ export const downloadFile = defineRoute({
 
 /** The most a signature picture may weigh before we clean it (A-01). */
 export const SIGNATURE_MAX_BYTES = 1024 * 1024;
+/** The same for a lab's logo, which must also be this wide to print well (REQ-SET-02). */
+export const LOGO_MAX_BYTES = 1024 * 1024;
+export const LOGO_MIN_WIDTH = 600;
 const BASE64_MAX = Math.ceil(SIGNATURE_MAX_BYTES / 3) * 4;
+/** A picture on its way in, in base64. */
+export const pictureUpload = z
+  .string()
+  .min(1)
+  .max(BASE64_MAX)
+  .regex(/^[A-Za-z0-9+/]+={0,2}$/);
+/** Room for one picture and a little text. */
+export const PICTURE_BODY_BYTES = BASE64_MAX + 8192;
 
 const MySignature = z.strictObject({
   /** How the person is named on this lab's reports. A Lab Admin sets these. */
@@ -76,13 +87,9 @@ export const setMySignature = defineRoute({
     'Adds or replaces your own signature in this lab: a PNG or JPEG up to 1 MB, in base64. It is made into a new trimmed PNG. Needs a fresh code when two-step sign in is on, and sends an email (SEC-C-63). Released reports keep the old one (REQ-ACC-19).',
   access: { kind: 'lab', permission: 'profile.self' },
   body: z.strictObject({
-    image: z
-      .string()
-      .min(1)
-      .max(BASE64_MAX)
-      .regex(/^[A-Za-z0-9+/]+={0,2}$/),
+    image: pictureUpload,
   }),
-  maxBodyBytes: BASE64_MAX + 1024,
+  maxBodyBytes: PICTURE_BODY_BYTES,
   response: MySignature,
 });
 

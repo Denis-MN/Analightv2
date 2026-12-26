@@ -83,6 +83,15 @@ export async function signaturesToday(tx: TenantDb): Promise<number> {
   return rows[0]?.n ?? 0;
 }
 
+/** Logos anyone uploaded to this lab in the last day. */
+export async function logosToday(tx: TenantDb): Promise<number> {
+  const { rows } = await tx.execute<{ n: number }>(
+    sql`SELECT count(*)::int AS n FROM app.files
+         WHERE kind = 'logo' AND created_at > now() - interval '1 day'`,
+  );
+  return rows[0]?.n ?? 0;
+}
+
 /** Writes the audit event for a download link. Who and when are stamped by the database. */
 export async function recordDownload(tx: TenantDb, fileId: string, kind: string): Promise<void> {
   await tx.execute(

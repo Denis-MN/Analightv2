@@ -1,8 +1,9 @@
-// Lab settings pages that have a record of their own (P1-02). REQ-SET-03, SET-04,
-// SET-08. Screens: W-22 Payments, W-23 Numbering, W-26 Security. Profile and region are in tenancy.ts.
+// Lab settings pages that have a record of their own (P1-02). REQ-SET-02, SET-03,
+// SET-04, SET-08. Screens: W-21 Branding, W-22 Payments, W-23 Numbering, W-26 Security. Profile and region are in tenancy.ts.
 import { z } from 'zod';
+import { PICTURE_BODY_BYTES, pictureUpload } from './files.js';
 import { defineRoute } from './routes.js';
-import { line } from './text.js';
+import { line, lines } from './text.js';
 
 /** Minutes without activity before the screen locks (SEC-B-17: never under 5 or over 60). */
 export const IDLE_MINUTES = [5, 10, 15, 30] as const;
@@ -136,7 +137,57 @@ export const updateNumberingSettings = defineRoute({
   response: NumberingSettings,
 });
 
+export const REPORT_HEADER_LINES = 2;
+export const REPORT_HEADER_MAX = 200;
+export const FOOTER_LINES = 4;
+export const FOOTER_MAX = 300;
+
+const BrandingSettings = z.strictObject({
+  /** A data: URL of a PNG, for an <img>. */
+  logo: z.string().nullable(),
+  reportHeader: z.string().nullable(),
+  reportFooter: z.string().nullable(),
+  invoiceFooter: z.string().nullable(),
+  /** The lines under the logo, from the lab's profile. The PDFs print the same ones. */
+  letterhead: z.strictObject({
+    name: z.string(),
+    address: z.string().nullable(),
+    contact: z.string().nullable(),
+  }),
+  ...page,
+});
+
+export const getBrandingSettings = defineRoute({
+  id: 'getBrandingSettings',
+  method: 'GET',
+  path: '/labs/:labId/settings/branding',
+  summary: "The logo and the lab's own text on reports and invoices (REQ-SET-02).",
+  access: { kind: 'lab', permission: 'settings.read' },
+  response: BrandingSettings,
+});
+
+export const updateBrandingSettings = defineRoute({
+  id: 'updateBrandingSettings',
+  method: 'PUT',
+  path: '/labs/:labId/settings/branding',
+  summary:
+    'Changes them. A logo is a PNG or JPEG up to 1 MB and at least 600 pixels wide, in base64, and is made into a new PNG. Leave logo out to keep it, null removes it. Fresh MFA, because the invoice footer can tell people where to pay.',
+  access: { kind: 'lab', permission: 'settings.manage' },
+  stepUp: true,
+  body: z.strictObject({
+    version,
+    logo: pictureUpload.nullable().optional(),
+    reportHeader: lines(REPORT_HEADER_LINES, REPORT_HEADER_MAX).nullable(),
+    reportFooter: lines(FOOTER_LINES, FOOTER_MAX).nullable(),
+    invoiceFooter: lines(FOOTER_LINES, FOOTER_MAX).nullable(),
+  }),
+  maxBodyBytes: PICTURE_BODY_BYTES,
+  response: BrandingSettings,
+});
+
 export const LAB_SETTINGS_ROUTES = [
+  getBrandingSettings,
+  updateBrandingSettings,
   getNumberingSettings,
   updateNumberingSettings,
   getSecuritySettings,
