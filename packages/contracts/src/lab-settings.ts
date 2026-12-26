@@ -1,7 +1,9 @@
 // Lab settings pages that have a record of their own (P1-02). REQ-SET-02, SET-03,
-// SET-04, SET-08. Screens: W-21 Branding, W-22 Payments, W-23 Numbering, W-26 Security. Profile and region are in tenancy.ts.
+// SET-04, SET-08, REQ-ACC-22. Screens: W-21 Branding, W-22 Payments, W-23 Numbering,
+// W-26 Security, W-37 Roles. Profile and region are in tenancy.ts.
 import { z } from 'zod';
 import { PICTURE_BODY_BYTES, pictureUpload } from './files.js';
+import { ROLE_NAME_MAX, ROLE_NAME_MIN, roleNameTaken } from './roles.js';
 import { defineRoute } from './routes.js';
 import { line, lines } from './text.js';
 
@@ -185,7 +187,58 @@ export const updateBrandingSettings = defineRoute({
   response: BrandingSettings,
 });
 
+const RoleSettings = z.strictObject({
+  labManagerOn: z.boolean(),
+  /** What the lab calls them. null: the usual name. */
+  labManagerName: z.string().nullable(),
+  doctorName: z.string().nullable(),
+  /** Members who hold Lab Manager, suspended ones too. It can't be turned off before this is 0. */
+  labManagerHolders: z.number().int(),
+  ...page,
+});
+
+export const getRoleSettings = defineRoute({
+  id: 'getRoleSettings',
+  method: 'GET',
+  path: '/labs/:labId/settings/roles',
+  summary: 'What the lab calls Lab Manager and Doctor, and whether it uses Lab Manager.',
+  access: { kind: 'lab', permission: 'settings.read' },
+  response: RoleSettings,
+});
+
+const roleName = line(ROLE_NAME_MAX).min(ROLE_NAME_MIN).nullable();
+
+export const updateRoleSettings = defineRoute({
+  id: 'updateRoleSettings',
+  method: 'PUT',
+  path: '/labs/:labId/settings/roles',
+  summary:
+    'Changes them. A name is for display and never changes what a role may do. Turning Lab Manager on or off needs fresh MFA, and off is refused while anyone holds it (REQ-ACC-22).',
+  access: { kind: 'lab', permission: 'settings.manage' },
+  body: z
+    .strictObject({
+      version,
+      labManagerOn: z.boolean(),
+      labManagerName: roleName,
+      doctorName: roleName,
+    })
+    .superRefine((v, ctx) => {
+      const names = { lab_manager: v.labManagerName, pathologist: v.doctorName };
+      for (const [role, field] of [
+        ['lab_manager', 'labManagerName'],
+        ['pathologist', 'doctorName'],
+      ] as const) {
+        if (roleNameTaken(role, names)) {
+          ctx.addIssue({ code: 'custom', path: [field], message: 'taken' });
+        }
+      }
+    }),
+  response: RoleSettings,
+});
+
 export const LAB_SETTINGS_ROUTES = [
+  getRoleSettings,
+  updateRoleSettings,
   getBrandingSettings,
   updateBrandingSettings,
   getNumberingSettings,

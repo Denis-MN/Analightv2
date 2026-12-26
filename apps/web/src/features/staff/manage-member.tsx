@@ -8,6 +8,8 @@ import {
   signOutMember,
   suspendMember,
   updateMember,
+  roleLabel,
+  type LocalRoleNames,
   type RoleKey,
 } from '@labflow/contracts';
 import { LockKeyhole } from 'lucide-react';
@@ -77,7 +79,7 @@ export function ManageMember({
         if (isApiError(e, 'LAST_APPROVER')) {
           setQuestion({
             title: 'No one left to approve results',
-            text: `Reports can't be released without a Doctor. ${name} is the last person in this lab who can approve results.`,
+            text: `Reports can't be released without a ${roleLabel('pathologist', active.roleNames)}. ${name} is the last person in this lab who can approve results.`,
             confirm: 'Continue anyway',
             danger: true,
             go: () => attempt({ confirmLastApprover: true }),
@@ -139,6 +141,7 @@ export function ManageMember({
         {error && <ErrorNote>{error}</ErrorNote>}
         <EditRoles
           member={member}
+          names={active.roleNames}
           grantable={active.grantableRoles}
           busy={busy}
           onSave={saveRoles}
@@ -166,7 +169,7 @@ export function ManageMember({
       </div>
       <section className="flex flex-col items-start gap-2 border-t border-line pt-5">
         <h3 className="text-h3">Roles</h3>
-        <RoleChips roles={member.roles} />
+        <RoleChips roles={member.roles} names={active.roleNames} />
         {member.isYou ? (
           <p className="text-subtle">
             You can't change your own roles or access. Another Lab Admin can.
@@ -300,12 +303,14 @@ function Locked({
 
 function EditRoles({
   member,
+  names,
   grantable,
   busy,
   onSave,
   onCancel,
 }: {
   readonly member: Member;
+  readonly names: LocalRoleNames;
   readonly grantable: readonly RoleKey[];
   readonly busy: boolean;
   readonly onSave: (roles: RoleKey[]) => void;
@@ -315,7 +320,7 @@ function EditRoles({
   const same = roles.length === member.roles.length && roles.every((r) => member.roles.includes(r));
   return (
     <>
-      <RoleCards chosen={roles} grantable={grantable} onChange={setRoles} />
+      <RoleCards chosen={roles} names={names} grantable={grantable} onChange={setRoles} />
       {roles.length === 0 && <p className="text-danger">Tick at least one role.</p>}
       <div className="flex justify-end gap-2">
         <Button variant="secondary" onClick={onCancel}>
@@ -323,7 +328,7 @@ function EditRoles({
         </Button>
         <Button
           busy={busy}
-          disabled={same || roles.length === 0 || mixProblem(roles) !== null}
+          disabled={same || roles.length === 0 || mixProblem(roles, names) !== null}
           onClick={() => {
             onSave(roles);
           }}

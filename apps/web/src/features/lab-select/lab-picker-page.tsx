@@ -95,7 +95,7 @@ export function LabPickerPage({
               <InitialsTile name={lab.name} size="size-12" />
               <span className="flex min-w-0 flex-col items-start gap-1">
                 <span className="text-h3 break-words">{lab.name}</span>
-                <span className="text-muted">{roleNames(lab.roles)}</span>
+                <span className="text-muted">{roleNames(lab.roles, lab.roleNames)}</span>
                 {lab.status === 'suspended' && <Badge tone="red">Suspended, read only</Badge>}
                 {lab.id === last && <Badge tone="blue">Last used</Badge>}
               </span>

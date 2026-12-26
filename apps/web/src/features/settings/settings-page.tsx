@@ -1,5 +1,5 @@
 // W-20: the shell every settings page shares. Only pages that work are listed.
-// The rest arrive with Phase 1. REQ-SET-01, 02, 03, 04, 06, 08.
+// The rest arrive with Phase 1. REQ-SET-01, 02, 03, 04, 06, 08, REQ-ACC-22.
 import type { labContext } from '@labflow/contracts';
 import { type AnswerOf } from '@labflow/contracts';
 import { Link } from '@tanstack/react-router';
@@ -9,6 +9,7 @@ import {
   brandingQuery,
   numberingQuery,
   paymentsQuery,
+  rolesQuery,
   securityQuery,
   settingsQuery,
 } from './data.js';
@@ -17,6 +18,7 @@ import { NumberingForm } from './numbering-form.js';
 import { PaymentsForm } from './payments-form.js';
 import { ProfileForm } from './profile-form.js';
 import { RegionForm } from './region-form.js';
+import { RolesForm } from './roles-form.js';
 import { SecurityForm } from './security-form.js';
 
 const PAGES = [
@@ -25,11 +27,12 @@ const PAGES = [
   { to: '/l/$labSlug/settings/numbering', label: 'Numbering' },
   { to: '/l/$labSlug/settings/region', label: 'Region' },
   { to: '/l/$labSlug/settings/payments', label: 'Payments' },
+  { to: '/l/$labSlug/settings/roles', label: 'Roles' },
   { to: '/l/$labSlug/settings/security', label: 'Security' },
 ] as const;
 
 export type SettingsPageName =
-  'profile' | 'branding' | 'numbering' | 'region' | 'payments' | 'security';
+  'profile' | 'branding' | 'numbering' | 'region' | 'payments' | 'roles' | 'security';
 
 export function SettingsPage({
   active,
@@ -99,6 +102,18 @@ export function SettingsPage({
             <Loaded key="payments" query={paymentsQuery(lab.id)}>
               {(now) => (
                 <PaymentsForm key={now.version} labId={lab.id} saved={now} readOnly={readOnly} />
+              )}
+            </Loaded>
+          ) : page === 'roles' ? (
+            <Loaded key="roles" query={rolesQuery(lab.id)}>
+              {(now) => (
+                <RolesForm
+                  key={now.version}
+                  lab={lab}
+                  saved={now}
+                  readOnly={readOnly}
+                  onSaved={onSaved}
+                />
               )}
             </Loaded>
           ) : (

@@ -174,6 +174,51 @@ export async function getBranding(tx: TenantDb): Promise<BrandingValues & PageSt
 export const saveBranding = (tx: TenantDb, values: BrandingValues, version: number) =>
   write(tx, BRANDING, values, version);
 
+export interface RoleValues {
+  readonly labManagerOn: boolean;
+  /** null: the usual name. */
+  readonly labManagerName: string | null;
+  readonly doctorName: string | null;
+}
+
+const ROLES: Page<RoleValues> = {
+  table: 'lab_role_settings',
+  columns: {
+    labManagerOn: 'lab_manager_on',
+    labManagerName: 'lab_manager_name',
+    doctorName: 'doctor_name',
+  },
+};
+const USUAL_ROLES: RoleValues = { labManagerOn: true, labManagerName: null, doctorName: null };
+
+export async function getRoles(tx: TenantDb): Promise<RoleValues & PageState> {
+  return (await read(tx, ROLES)) ?? { ...USUAL_ROLES, ...NOT_SAVED };
+}
+
+/** Members who hold Lab Manager, suspended ones too. The database counts the same way. */
+export async function labManagers(tx: TenantDb): Promise<number> {
+  const { rows } = await tx.execute<{ n: number }>(
+    sql`SELECT count(*)::int AS n FROM app.membership_roles r
+          JOIN app.memberships m ON m.tenant_id = r.tenant_id AND m.id = r.membership_id
+         WHERE r.role = 'lab_manager' AND r.revoked_at IS NULL AND m.status <> 'removed'`,
+  );
+  return rows[0]?.n ?? 0;
+}
+
+/** Anything but 'saved' ends the transaction: throw, so it rolls back. */
+export async function saveRoles(
+  tx: TenantDb,
+  values: RoleValues,
+  version: number,
+): Promise<'saved' | 'conflict' | 'in_use'> {
+  try {
+    return (await write(tx, ROLES, values, version)) ? 'saved' : 'conflict';
+  } catch (error) {
+    if (brokenConstraint(error) === 'lab_role_settings_in_use') return 'in_use';
+    throw error;
+  }
+}
+
 export interface NumberingValues {
   readonly patientPrefix: string | null;
   /** A patient has a number, so the prefix is fixed. */

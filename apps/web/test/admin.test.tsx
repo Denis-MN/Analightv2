@@ -6,13 +6,16 @@ import {
   getBrandingSettings,
   getNumberingSettings,
   getPaymentSettings,
+  getRoleSettings,
   getSecuritySettings,
   grantableRoles,
   labContext,
   listInvitations,
   listMembers,
   permissionsOf,
+  USUAL_NAMES,
   type AnswerOf,
+  type LocalRoleNames,
   type RoleKey,
 } from '@labflow/contracts';
 import { QueryClientProvider } from '@tanstack/react-query';
@@ -92,7 +95,12 @@ function open(path: string) {
   );
   return router;
 }
-function inLabAs(roles: RoleKey[], status: 'active' | 'suspended' = 'active'): void {
+function inLabAs(
+  roles: RoleKey[],
+  status: 'active' | 'suspended' = 'active',
+  roleNames: LocalRoleNames = USUAL_NAMES,
+  managerOn = true,
+): void {
   withLabs(api, labA, labB);
   const permissions = permissionsOf(roles);
   api.answer(
@@ -101,8 +109,9 @@ function inLabAs(roles: RoleKey[], status: 'active' | 'suspended' = 'active'): v
       lab: { id: LAB_A, slug: labA.slug, name: labA.name, status },
       membershipId: admin.id,
       roles,
+      roleNames,
       permissions: [...permissions],
-      grantableRoles: grantableRoles(permissions),
+      grantableRoles: grantableRoles(permissions).filter((r) => managerOn || r !== 'lab_manager'),
       idleMinutes: 15,
     },
     `${LAB}/context`,
@@ -192,6 +201,7 @@ describe('staff (W-19)', () => {
         lab: { id: LAB_B, slug: labB.slug, name: labB.name, status: 'active' },
         membershipId: id(90),
         roles: ['lab_admin'],
+        roleNames: USUAL_NAMES,
         permissions: [...permissions],
         grantableRoles: grantableRoles(permissions),
         idleMinutes: 15,
@@ -1041,6 +1051,7 @@ describe('security (W-26, REQ-SET-08)', () => {
           lab: { id: LAB_A, slug: labA.slug, name: labA.name, status: 'active' },
           membershipId: admin.id,
           roles: ['lab_admin'],
+          roleNames: USUAL_NAMES,
           permissions: [...permissions],
           grantableRoles: grantableRoles(permissions),
           idleMinutes: 5,
@@ -1076,5 +1087,111 @@ describe('security (W-26, REQ-SET-08)', () => {
     expect(screen.queryByText('Test User 3')).toBeNull();
     await click('Show everyone', 'link');
     expect(await screen.findByText('Test User 1')).toBeTruthy();
+  });
+});
+
+describe('Settings, Roles (W-37, REQ-ACC-22)', () => {
+  type Roles = AnswerOf<typeof getRoleSettings>;
+  const route = `PUT ${LAB}/settings/roles`;
+  const fresh: Roles = {
+    labManagerOn: true,
+    labManagerName: null,
+    doctorName: null,
+    labManagerHolders: 0,
+    version: 0,
+    changedAt: null,
+    changedBy: null,
+  };
+  const openRoles = async (saved: Roles = fresh) => {
+    api.answer(getRoleSettings, saved, `${LAB}/settings/roles`);
+    const router = open('/l/test-lab-a/settings/roles');
+    await screen.findByText(/^Seven roles/);
+    return router;
+  };
+  const managerName = () => screen.getByLabelText<HTMLInputElement>('Name for Lab Manager');
+  const doctorName = () => screen.getByLabelText<HTMLInputElement>('Name for Doctor');
+
+  it('renames a role without a code, and an empty name is the usual one', async () => {
+    inLabAs(['lab_admin']);
+    await openRoles({ ...fresh, labManagerName: 'Test Lead' });
+    expect(screen.getAllByText('Always on')).toHaveLength(6);
+    api.on(route, { body: { ...fresh, doctorName: 'Test Reader', version: 1 } });
+    await user.clear(managerName());
+    await user.clear(doctorName());
+    await user.type(doctorName(), '  Test Reader ');
+    await click('Save');
+    await screen.findByText('Settings saved');
+    expect(api.calls(route).at(-1)?.body).toEqual({
+      version: 0,
+      labManagerOn: true,
+      labManagerName: null,
+      doctorName: 'Test Reader',
+    });
+    expect(managerName().value).toBe('Lab Manager');
+  });
+
+  it('refuses a name that is too short or already used', async () => {
+    inLabAs(['lab_admin']);
+    await openRoles();
+    await user.clear(doctorName());
+    await user.type(doctorName(), 'X');
+    await click('Save');
+    expect(screen.getByText('Use 2 to 30 characters.')).toBeTruthy();
+    await user.clear(doctorName());
+    await user.type(doctorName(), 'lab  ADMIN');
+    await click('Save');
+    expect(screen.getByText('Another role already has this name.')).toBeTruthy();
+    expect(api.calls(route)).toHaveLength(0);
+  });
+
+  it('turns Lab Manager off with a fresh code', async () => {
+    inLabAs(['lab_admin']);
+    await openRoles();
+    needsCode(route, { body: { ...fresh, labManagerOn: false, version: 1 } });
+    await click('Use Lab Manager', 'switch');
+    await click('Save');
+    await typeCode();
+    await screen.findByText('Settings saved');
+    expect(api.calls(route).at(-1)?.body).toMatchObject({ labManagerOn: false });
+  });
+
+  it('will not turn it off while people hold it, and shows who', async () => {
+    inLabAs(['lab_admin']);
+    staff([admin, person(2, { roles: ['lab_manager'] }), person(3)]);
+    await openRoles({ ...fresh, labManagerHolders: 1 });
+    await click('Use Lab Manager', 'switch');
+    expect(screen.getByRole('alert').textContent).toContain(
+      '1 person holds Lab Manager. Change their roles first.',
+    );
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(true);
+    await click('Cancel');
+    expect(screen.queryByRole('alert')).toBeNull();
+    await click('Use Lab Manager', 'switch');
+    await click('See who', 'link');
+    await click('Leave');
+    await screen.findByText(/Only people who hold Lab Manager/);
+    expect(screen.getByRole('row', { name: /Test User 2/ })).toBeTruthy();
+    expect(screen.queryByRole('row', { name: /Test User 3/ })).toBeNull();
+  });
+
+  it('an Auditor reads it and changes nothing', async () => {
+    inLabAs(['auditor']);
+    await openRoles();
+    expect(managerName().disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+  });
+
+  it("shows the lab's own names on the Staff page, and hides Lab Manager when it is off", async () => {
+    inLabAs(['lab_admin'], 'active', { lab_manager: null, pathologist: 'Test Reader' }, false);
+    staff([admin, person(2, { roles: ['pathologist'] })]);
+    open('/l/test-lab-a/staff');
+    expect(await screen.findByRole('row', { name: /Test User 2.*Test Reader/ })).toBeTruthy();
+    await click('Manage Test User 2');
+    await click('Change roles');
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Test Reader' }).checked).toBe(
+      true,
+    );
+    expect(screen.getAllByRole('checkbox')).toHaveLength(6);
+    expect(screen.queryByRole('checkbox', { name: 'Lab Manager' })).toBeNull();
   });
 });

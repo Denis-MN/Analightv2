@@ -71,7 +71,7 @@ function LabRow({ lab, onLeave }: { readonly lab: MyLab; readonly onLeave: () =>
         <div className="min-w-0 flex-1">
           <p className="font-medium break-words">{lab.name}</p>
           <p className="flex flex-wrap items-center gap-2 text-muted">
-            {roleNames(lab.roles)} · Joined {dayText(lab.joinedAt)}
+            {roleNames(lab.roles, lab.roleNames)} · Joined {dayText(lab.joinedAt)}
             {suspended && <Badge tone="red">Suspended</Badge>}
           </p>
         </div>

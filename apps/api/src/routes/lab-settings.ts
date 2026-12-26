@@ -1,16 +1,18 @@
 // Lab settings pages with a record of their own (P1-02). REQ-SET-02, SET-03, SET-04,
-// SET-08,
-// REQ-ACC-16, REQ-ACC-18, SEC-B-17, SEC-B-27.
+// SET-08, REQ-ACC-16, REQ-ACC-18, REQ-ACC-22, SEC-B-17, SEC-B-27.
 import type { FastifyInstance } from 'fastify';
 import {
   getBrandingSettings,
   getNumberingSettings,
   getPaymentSettings,
+  getRoleSettings,
   getSecuritySettings,
   updateBrandingSettings,
   updateNumberingSettings,
   updatePaymentSettings,
+  updateRoleSettings,
   updateSecuritySettings,
+  ROLE_LABELS,
   type BodyOf,
   type ResponseOf,
 } from '@labflow/contracts';
@@ -25,6 +27,7 @@ import {
 import { storeFile } from '../files/files.js';
 import type { FileStorage } from '../files/storage.js';
 import { AppError } from '../http/errors.js';
+import { isMfaFresh } from '../http/guards.js';
 import type { addRoute, RouteDeps } from '../http/routes.js';
 import type { EmailQueue } from '../identity/email.js';
 import { PictureRefusedError, type PictureProblem, type Pictures } from '../pictures/client.js';
@@ -204,6 +207,40 @@ export function registerLabSettingsRoutes(
         throw new AppError('PREFIX_LOCKED');
       case 'saved':
         return numbering(db);
+    }
+  });
+
+  const roleSettings = async (db: TenantDb) => {
+    const { labManagerOn, labManagerName, doctorName, ...page } = await labSettings.getRoles(db);
+    return {
+      labManagerOn,
+      labManagerName,
+      doctorName,
+      labManagerHolders: await labSettings.labManagers(db),
+      ...saved(page),
+    };
+  };
+  add(app, deps, getRoleSettings, ({ db }) => roleSettings(db));
+  add(app, deps, updateRoleSettings, async ({ db, session, body }) => {
+    const now = await labSettings.getRoles(db);
+    if (now.version !== body.version) throw new AppError('VERSION_CONFLICT');
+    // A new name is only words. The switch changes who can hold what (W-37).
+    if (now.labManagerOn !== body.labManagerOn && !isMfaFresh(session)) {
+      throw new AppError('MFA_REQUIRED');
+    }
+    const own = (name: string | null, usual: string) => (name === usual ? null : name);
+    const values = {
+      labManagerOn: body.labManagerOn,
+      labManagerName: own(body.labManagerName, ROLE_LABELS.lab_manager),
+      doctorName: own(body.doctorName, ROLE_LABELS.pathologist),
+    };
+    switch (await labSettings.saveRoles(db, values, body.version)) {
+      case 'conflict':
+        throw new AppError('VERSION_CONFLICT');
+      case 'in_use':
+        throw new AppError('ROLE_IN_USE');
+      case 'saved':
+        return roleSettings(db);
     }
   });
 

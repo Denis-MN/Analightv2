@@ -8,6 +8,7 @@ import {
   login,
   myLabs,
   ProblemSchema,
+  USUAL_NAMES,
   type AnswerOf,
   type ErrorCode,
   type RouteContract,
@@ -110,6 +111,7 @@ export const labA: Lab = {
   name: 'Test Lab A',
   status: 'active',
   roles: ['receptionist'],
+  roleNames: USUAL_NAMES,
   joinedAt: '2026-01-01T00:00:00.000Z',
   onlyLabAdmin: false,
 };
@@ -119,13 +121,14 @@ export const labB: Lab = {
   name: 'Test Lab B',
   status: 'active',
   roles: ['lab_technician'],
+  roleNames: USUAL_NAMES,
   joinedAt: '2026-01-01T00:00:00.000Z',
   onlyLabAdmin: false,
 };
 
 export function withLabs(api: FakeApi, ...labs: Lab[]): FakeApi {
   api.answer(myLabs, { data: labs });
-  for (const { id, slug, name, status, roles } of labs) {
+  for (const { id, slug, name, status, roles, roleNames } of labs) {
     const lab = { id, slug, name, status };
     api.answer(
       labContext,
@@ -133,6 +136,7 @@ export function withLabs(api: FakeApi, ...labs: Lab[]): FakeApi {
         lab,
         membershipId: '00000000-0000-4000-8000-0000000000e1',
         roles,
+        roleNames,
         permissions: ['profile.self'],
         grantableRoles: [],
         idleMinutes: 15,

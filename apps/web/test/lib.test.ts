@@ -1,7 +1,7 @@
 // The small rules behind the web shell. REQ-ACC-04, ACC-05, ACC-14, ACC-18.
 import { createHmac } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
-import { captchaChallenge, me, ROLE_KEYS } from '@labflow/contracts';
+import { captchaChallenge, me, ROLE_KEYS, USUAL_NAMES } from '@labflow/contracts';
 import { createChallenge, verifySolution } from 'altcha-lib';
 import { deriveKey } from 'altcha-lib/algorithms/pbkdf2';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
@@ -153,7 +153,7 @@ describe('navigation', () => {
 
 describe('labels', () => {
   it('has words for every role and initials for any name', () => {
-    expect(roleNames(ROLE_KEYS)).not.toMatch(/undefined|_/);
+    expect(roleNames(ROLE_KEYS, USUAL_NAMES)).not.toMatch(/undefined|_/);
     expect(initials('Test Middle User')).toBe('TU');
     expect(initials('Test')).toBe('T');
     expect(initials('  ')).toBe('');

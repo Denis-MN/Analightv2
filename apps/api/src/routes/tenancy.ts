@@ -42,6 +42,7 @@ import {
 } from '@labflow/contracts';
 import {
   brokenConstraint,
+  labSettings,
   tenancy,
   type Invitation,
   type Lab,
@@ -194,12 +195,28 @@ function checkMix(held: readonly RoleKey[]): void {
   if (refusedMix(held)) throw new AppError('ROLES_CONFLICT');
 }
 
-/** The database has the last word when two changes meet (migration 0018). */
+/** What the lab calls two of its roles, and whether it uses Lab Manager (REQ-ACC-22). */
+async function roleUse(db: TenantDb) {
+  const now = await labSettings.getRoles(db);
+  return {
+    names: { lab_manager: now.labManagerName, pathologist: now.doctorName },
+    isOn: (role: RoleKey) => role !== 'lab_manager' || now.labManagerOn,
+  };
+}
+
+/** A lab that has Lab Manager off can't give it to anyone (REQ-ACC-22). */
+async function checkOn(db: TenantDb, wanted: readonly RoleKey[]): Promise<void> {
+  if (!wanted.every((await roleUse(db)).isOn)) throw new AppError('ROLE_OFF');
+}
+
+/** The database has the last word when two changes meet (migrations 0018 and 0019). */
 async function givingRoles<T>(work: () => Promise<T>): Promise<T> {
   try {
     return await work();
   } catch (error) {
-    if (brokenConstraint(error) === 'membership_roles_mix') throw new AppError('ROLES_CONFLICT');
+    const rule = brokenConstraint(error);
+    if (rule === 'membership_roles_mix') throw new AppError('ROLES_CONFLICT');
+    if (rule === 'membership_roles_off') throw new AppError('ROLE_OFF');
     throw error;
   }
 }
@@ -257,6 +274,7 @@ export function registerTenancyRoutes(
           own: await tenancy.findOwnMembership(db),
           lab: await tenancy.getLab(db),
           onlyLabAdmin: await tenancy.isOnlyLabAdmin(db),
+          roleNames: (await roleUse(db)).names,
         }),
       );
       if (found.own?.status !== 'active' || !found.lab) continue;
@@ -267,6 +285,7 @@ export function registerTenancyRoutes(
       data.push({
         ...labSummary(found.lab),
         roles: held,
+        roleNames: found.roleNames,
         joinedAt: found.own.joinedAt.toISOString(),
         onlyLabAdmin: found.onlyLabAdmin,
       });
@@ -278,12 +297,14 @@ export function registerTenancyRoutes(
   add(app, deps, labContext, async ({ db, lab: me, session }) => {
     const current = labSummary(await lab(db));
     const idleMinutes = await tenancy.rememberOpened(db, session.sessionId);
+    const use = await roleUse(db);
     return {
       lab: current,
       membershipId: me.membershipId,
       roles: [...me.roles].sort(),
+      roleNames: use.names,
       permissions: [...me.permissions].sort(),
-      grantableRoles: grantableRoles(me.permissions),
+      grantableRoles: grantableRoles(me.permissions).filter(use.isOn),
       idleMinutes,
     };
   });
@@ -337,6 +358,7 @@ export function registerTenancyRoutes(
     checkGrantable(me, [...added, ...removed]);
     stepUpForAdmin(session, added);
     checkMix(wanted);
+    await checkOn(db, added);
     await checkLoss(db, target, wanted, body.confirmLastApprover);
     if (removed.includes('lab_admin')) await tellAdmins(db, me, target, 'demoted');
     await givingRoles(() => tenancy.setMemberRoles(db, target.id, wanted));
@@ -455,6 +477,7 @@ export function registerTenancyRoutes(
     const all = wanted.flatMap((i) => i.roles);
     checkGrantable(me, all);
     for (const i of wanted) checkMix(i.roles);
+    await checkOn(db, all);
     const current = await lab(db);
     stepUpForInvite(session, status(current.status), all);
     await checkInviteLimits(db, status(current.status), wanted.length);
@@ -478,6 +501,7 @@ export function registerTenancyRoutes(
     const again = roles(found.roles);
     checkGrantable(me, again);
     checkMix(again);
+    await checkOn(db, again);
     const current = await lab(db);
     stepUpForInvite(session, status(current.status), again);
     await checkInviteLimits(db, status(current.status), 1);
@@ -535,6 +559,10 @@ export function registerTenancyRoutes(
         // Whoever sent it must still be able to give these roles (SEC-C-58).
         const inviter = permissionsOf(roles(await tenancy.activeRolesOf(db, pending.invitedBy)));
         if (!roles(pending.roles).every((r) => canGrant(inviter, r))) {
+          throw new AppError('INVITATION_INACTIVE');
+        }
+        // The lab stopped using this role after it sent the invitation (REQ-ACC-22).
+        if (!roles(pending.roles).every((await roleUse(db)).isOn)) {
           throw new AppError('INVITATION_INACTIVE');
         }
         // Accepting adds to what a member of this lab already holds (SEC-C-61).

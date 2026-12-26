@@ -1,7 +1,13 @@
 // P-08: accept an invite. REQ-ACC-06, REQ-ACC-12, SEC-B-03, SEC-B-32.
 // The API never says whether the invited address has an account, so the page
 // offers both: create one, or sign in.
-import { acceptInvitation, previewInvitation, register, type AnswerOf } from '@labflow/contracts';
+import {
+  acceptInvitation,
+  previewInvitation,
+  register,
+  USUAL_NAMES,
+  type AnswerOf,
+} from '@labflow/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { LockKeyhole } from 'lucide-react';
@@ -161,7 +167,7 @@ function InviteHeader({ invite }: { readonly invite: Invite }) {
         <span className="break-words">{invite.inviterName} invited you as</span>
         {invite.roles.map((role) => (
           <Badge key={role} tone="blue">
-            {roleNames([role])}
+            {roleNames([role], USUAL_NAMES)}
           </Badge>
         ))}
       </div>
