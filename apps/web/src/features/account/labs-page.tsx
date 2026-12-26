@@ -6,7 +6,7 @@ import { useId, useState } from 'react';
 import { call, isApiError } from '../../shared/lib/api.js';
 import { ADDON_LABELS, dayOf, roleNames } from '../../shared/lib/labels.js';
 import { myLabsQuery, type MyLab } from '../../shared/lib/session.js';
-import { actionError } from '../../shared/lib/step-up.js';
+import { actionError, withFreshCode } from '../../shared/lib/step-up.js';
 import { Button } from '../../shared/ui/button.js';
 import { Dialog } from '../../shared/ui/dialog.js';
 import { Checkbox } from '../../shared/ui/field.js';
@@ -144,10 +144,14 @@ function LeaveDialog({
     setBusy(true);
     setError(null);
     try {
-      await call(leaveLab, {
-        params: { labId: lab.id },
-        body: lastApprover ? { confirmLastApprover: true } : {},
-      });
+      await withFreshCode(
+        'Leaving a lab you run needs a fresh code. Every Lab Admin there gets an email.',
+        () =>
+          call(leaveLab, {
+            params: { labId: lab.id },
+            body: lastApprover ? { confirmLastApprover: true } : {},
+          }),
+      );
       onLeft();
     } catch (e) {
       if (isApiError(e, 'LAST_APPROVER')) setLastApprover(true);

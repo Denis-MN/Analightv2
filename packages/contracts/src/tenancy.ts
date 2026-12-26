@@ -126,7 +126,7 @@ export const leaveLab = defineRoute({
   method: 'POST',
   path: '/labs/:labId/me/leave',
   summary:
-    'The signed-in person leaves this lab. Their name stays on past records. Coming back needs a new invitation (REQ-ACC-19).',
+    'The signed-in person leaves this lab. Their name stays on past records. Coming back needs a new invitation (REQ-ACC-19). A Lab Admin needs a fresh code, and every Lab Admin gets an email (SEC-C-68).',
   access: { kind: 'lab', permission: 'profile.self' },
   body: z.strictObject({ confirmLastApprover: z.boolean().optional() }),
   status: 204,

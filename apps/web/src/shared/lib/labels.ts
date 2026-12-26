@@ -23,6 +23,10 @@ export const ROLE_ABOUT: Readonly<Record<RoleKey, string>> = {
   auditor: 'Sees everything, changes nothing.',
 };
 
+/** Pasted text can carry characters nobody sees (SEC-C-67, SEC-C-69). */
+export const HIDDEN_DIRECTION =
+  'This has hidden characters that change the reading order. Delete it and type it again.';
+
 /** Extra permissions on top of a role (REQ-ACC-24, W-19). */
 export const ADDON_LABELS: Readonly<Record<AddonPermission, string>> = {
   'bookings.manage': 'Manage bookings',

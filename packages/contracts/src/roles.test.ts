@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { API_ROUTES } from './api.js';
+import { line, lines } from './text.js';
 import { PERMISSIONS, type Permission } from './permissions.js';
 import {
   ADDON_PERMISSIONS,
@@ -203,6 +204,22 @@ describe('names a lab gives its roles (REQ-ACC-22)', () => {
     expect(roleNameTaken('lab_manager', names('Test Reader', 'test reader'))).toBe(true);
     expect(roleNameTaken('pathologist', names('Test Reader', 'Test Lead'))).toBe(false);
     expect(roleNameTaken('pathologist', names(null, null))).toBe(false);
+  });
+});
+
+describe('plain text (SEC-B-20, SEC-C-67, SEC-C-69)', () => {
+  it('takes no character that turns the reading order around', () => {
+    for (const code of [0x61c, 0x200e, 0x200f, 0x202a, 0x202d, 0x202e, 0x2066, 0x2069]) {
+      const text = `Test${String.fromCharCode(code)} Name`;
+      expect(line(40).safeParse(text).success, code.toString(16)).toBe(false);
+      expect(lines(2, 40).safeParse(`One\n${text}`).success, code.toString(16)).toBe(false);
+    }
+  });
+
+  it('takes letters of any script', () => {
+    for (const text of ['Zoë Nyaguthĩ', '\u0627\u062e\u062a\u0628\u0627\u0631', '試験']) {
+      expect(line(40).safeParse(text).success).toBe(true);
+    }
   });
 });
 

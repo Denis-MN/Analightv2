@@ -3,6 +3,7 @@
 import {
   FOOTER_LINES,
   FOOTER_MAX,
+  hidesDirection,
   LOGO_MAX_BYTES,
   REPORT_HEADER_LINES,
   REPORT_HEADER_MAX,
@@ -13,6 +14,7 @@ import { Upload } from 'lucide-react';
 import { useId, useRef, useState, type SyntheticEvent } from 'react';
 import { call } from '../../shared/lib/api.js';
 import { base64Of } from '../../shared/lib/files.js';
+import { HIDDEN_DIRECTION } from '../../shared/lib/labels.js';
 import { withFreshCode } from '../../shared/lib/step-up.js';
 import { Button } from '../../shared/ui/button.js';
 import { TextArea } from '../../shared/ui/field.js';
@@ -90,6 +92,7 @@ export function BrandingForm({
       if (values[name].trim().split('\n').length > LINES[name]) {
         found[name] = `Use ${String(LINES[name])} lines at most.`;
       }
+      if (hidesDirection(values[name])) found[name] = HIDDEN_DIRECTION;
     }
     setErrors(found);
     if (Object.keys(found).length > 0) return;

@@ -495,6 +495,22 @@ describe('my labs', () => {
     });
   });
 
+  it('asks a Lab Admin for a fresh code first (SEC-C-68)', async () => {
+    api.on('GET /me', { body: person(TWO_STEP) });
+    needsFreshCode(leave, () => {
+      labs(labA);
+      return { status: 204 };
+    });
+    open('/account/labs');
+    await press('Leave Test Lab B');
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Leave lab' }),
+    );
+    expect(await screen.findByText(/^Leaving a lab you run needs a fresh code/)).toBeTruthy();
+    await giveCode();
+    expect(await screen.findByText('You left Test Lab B')).toBeTruthy();
+  });
+
   it.each<ErrorCode>(['LAST_LAB_ADMIN', 'RATE_LIMITED'])('shows %s in the dialog', async (code) => {
     api.on(leave, problem(code));
     open('/account/labs');

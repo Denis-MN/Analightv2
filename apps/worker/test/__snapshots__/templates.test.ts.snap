@@ -168,6 +168,24 @@ This is an automatic email. Nobody reads replies to it.
 "
 `;
 
+exports[`renderEmail() > invoice_footer_changed 1`] = `
+"Subject: Your lab's invoice footer was changed
+
+Hello,
+
+Test User 2 changed the text at the bottom of invoices of Test Lab A. New invoices show the new text.
+
+When: 25 Dec 2026, 10:42 (East Africa Time)
+
+Every Lab Admin gets this email. If you did not expect the change, open Lab settings, then Branding, and read the invoice footer now. Look for payment details that are not yours.
+
+If it is wrong, correct it and talk to the person named above. If that person didn't make the change, they should set a new password at once.
+
+LabFlow, built by Analight
+This is an automatic email. Nobody reads replies to it.
+"
+`;
+
 exports[`renderEmail() > lab_admin_lost 1`] = `
 "Subject: A Lab Admin of your lab lost access
 
@@ -210,6 +228,24 @@ exports[`renderEmail() > lab_admin_lost 3`] = `
 Hello,
 
 Test User 2 took the Lab Admin role away from Test User 3 in Test Lab A.
+
+When: 25 Dec 2026, 10:42 (East Africa Time)
+
+Every Lab Admin gets this email, and so does the person it is about.
+
+If you did not expect this, talk to the person who did it. If you are still a Lab Admin, open Staff and Lab settings and check what else changed. If that person didn't make the change, they should set a new password at once.
+
+LabFlow, built by Analight
+This is an automatic email. Nobody reads replies to it.
+"
+`;
+
+exports[`renderEmail() > lab_admin_lost 4`] = `
+"Subject: A Lab Admin of your lab lost access
+
+Hello,
+
+Test User 3, a Lab Admin of Test Lab A, left the lab.
 
 When: 25 Dec 2026, 10:42 (East Africa Time)
 

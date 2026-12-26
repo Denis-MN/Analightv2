@@ -28,7 +28,7 @@ import { storeFile } from '../files/files.js';
 import type { FileStorage } from '../files/storage.js';
 import { AppError } from '../http/errors.js';
 import { isMfaFresh } from '../http/guards.js';
-import type { addRoute, RouteDeps } from '../http/routes.js';
+import type { addRoute, LabContext, RouteDeps } from '../http/routes.js';
 import type { EmailQueue } from '../identity/email.js';
 import { PictureRefusedError, type PictureProblem, type Pictures } from '../pictures/client.js';
 
@@ -102,6 +102,34 @@ export function registerLabSettingsRoutes(
   email: EmailQueue,
   add: typeof addRoute,
 ): void {
+  /**
+   * Whoever changes how patients pay can send their money elsewhere, so every
+   * Lab Admin hears about it, the one who did it included (SEC-B-27, SEC-C-67).
+   * The email goes out with the change or not at all, and never says what the
+   * new details are.
+   */
+  const tellAdmins = async (
+    db: TenantDb,
+    me: LabContext,
+    kind: 'payment_details_changed' | 'invoice_footer_changed',
+  ): Promise<void> => {
+    const lab = await tenancy.getLab(db);
+    const members = await tenancy.listMembers(db);
+    const by = members.find((m) => m.id === me.membershipId);
+    if (!lab || !by) throw new AppError('LAB_NOT_FOUND');
+    const at = new Date().toISOString();
+    for (const admin of members) {
+      if (admin.status !== 'active' || !admin.roles.includes('lab_admin')) continue;
+      await email.identityFromLab(db, {
+        kind,
+        to: admin.email,
+        at,
+        labName: lab.name,
+        changedBy: by.fullName,
+      });
+    }
+  };
+
   const security = async (db: TenantDb): Promise<ResponseOf<typeof getSecuritySettings>> => {
     const now = await labSettings.getSecurity(db);
     const staff = (await tenancy.listMembers(db)).filter((m) => m.status === 'active');
@@ -177,6 +205,9 @@ export function registerLabSettingsRoutes(
           : await newLogo(db, lab.labId, logo);
     if (!(await labSettings.saveBranding(db, { logoFileId, ...text }, version))) {
       throw new AppError('VERSION_CONFLICT');
+    }
+    if (text.invoiceFooter !== before.invoiceFooter) {
+      await tellAdmins(db, lab, 'invoice_footer_changed');
     }
     return branding(db, lab.labId);
   });
@@ -255,24 +286,7 @@ export function registerLabSettingsRoutes(
     if (!(await labSettings.savePayments(db, values, body.version))) {
       throw new AppError('VERSION_CONFLICT');
     }
-    // Whoever changes these can send patients' money elsewhere, so every Lab
-    // Admin hears about it, the one who did it included (SEC-B-27). The email
-    // goes out with the change or not at all, and holds no numbers.
-    const lab = await tenancy.getLab(db);
-    const members = await tenancy.listMembers(db);
-    const by = members.find((m) => m.id === me.membershipId);
-    if (!lab || !by) throw new AppError('LAB_NOT_FOUND');
-    const at = new Date().toISOString();
-    for (const admin of members) {
-      if (admin.status !== 'active' || !admin.roles.includes('lab_admin')) continue;
-      await email.identityFromLab(db, {
-        kind: 'payment_details_changed',
-        to: admin.email,
-        at,
-        labName: lab.name,
-        changedBy: by.fullName,
-      });
-    }
+    await tellAdmins(db, me, 'payment_details_changed');
     return toView(await labSettings.getPayments(db));
   });
 }

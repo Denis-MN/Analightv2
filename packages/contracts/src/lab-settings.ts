@@ -173,7 +173,7 @@ export const updateBrandingSettings = defineRoute({
   method: 'PUT',
   path: '/labs/:labId/settings/branding',
   summary:
-    'Changes them. A logo is a PNG or JPEG up to 1 MB and at least 600 pixels wide, in base64, and is made into a new PNG. Leave logo out to keep it, null removes it. Fresh MFA, because the invoice footer can tell people where to pay.',
+    'Changes them. A logo is a PNG or JPEG up to 1 MB and at least 600 pixels wide, in base64, and is made into a new PNG. Leave logo out to keep it, null removes it. Fresh MFA, because the invoice footer can tell people where to pay. A new invoice footer emails every Lab Admin (SEC-C-67).',
   access: { kind: 'lab', permission: 'settings.manage' },
   stepUp: true,
   body: z.strictObject({
