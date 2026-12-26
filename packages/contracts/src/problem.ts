@@ -79,6 +79,33 @@ export const ERRORS = {
     title: 'Forbidden',
     detail: 'This lab is read only at the moment.',
   },
+  /** D-30, SEC-B-03. */
+  LAB_NOT_VERIFIED: {
+    status: 403,
+    title: 'Forbidden',
+    detail:
+      "This lab's licence is still being checked. Real patients can be registered once it is verified.",
+  },
+  PREFIX_MISSING: {
+    status: 409,
+    title: 'Conflict',
+    detail: 'A Lab Admin has to choose the patient ID prefix first, in Lab settings, Numbering.',
+  },
+  PRIVACY_NOTICE_MISSING: {
+    status: 409,
+    title: 'Conflict',
+    detail: 'A Lab Admin has to publish the privacy notice first, in Lab settings, Privacy notice.',
+  },
+  PRIVACY_NOTICE_CHANGED: {
+    status: 409,
+    title: 'Conflict',
+    detail: 'The privacy notice was just updated. Give the patient the new one, then save again.',
+  },
+  PATIENT_STATE_CONFLICT: {
+    status: 409,
+    title: 'Conflict',
+    detail: 'This patient was deactivated or brought back in the meantime. Reload and try again.',
+  },
   MFA_ALREADY_ENABLED: {
     status: 409,
     title: 'Conflict',
