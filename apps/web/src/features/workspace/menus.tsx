@@ -17,7 +17,7 @@ const ITEM =
  * To the list of labs. A page with unsaved changes can stop it, so lab data is
  * dropped only once the person has really left (REQ-ACC-05).
  */
-function useToPicker(): () => Promise<void> {
+export function useToPicker(): () => Promise<void> {
   const client = useQueryClient();
   const navigate = useNavigate();
   const router = useRouter();
@@ -28,7 +28,20 @@ function useToPicker(): () => Promise<void> {
   };
 }
 
-const NAME = 'min-w-0 flex-1 truncate font-semibold max-lg:md:sr-only';
+export function useSignOut(): () => void {
+  const client = useQueryClient();
+  const navigate = useNavigate();
+  return () => {
+    signOut(client).then(
+      () => void navigate({ to: '/login', replace: true }),
+      () => {
+        toast("We couldn't sign you out. Check your connection and try again.");
+      },
+    );
+  };
+}
+
+const NAME = 'min-w-0 flex-1 truncate font-semibold max-lg:sr-only';
 
 export function LabSwitcher({ labs }: { readonly labs: readonly MyLab[] }) {
   const { lab } = useLab();
@@ -44,7 +57,7 @@ export function LabSwitcher({ labs }: { readonly labs: readonly MyLab[] }) {
     </>
   );
   const frame =
-    'flex w-full items-center gap-3 rounded-md border border-line p-2 text-left max-lg:md:p-1';
+    'flex w-full items-center gap-3 rounded-md border border-line p-2 text-left max-lg:p-1';
   if (labs.length < 2) return <div className={frame}>{card}</div>;
 
   const open = async (next: MyLab): Promise<void> => {
@@ -63,7 +76,7 @@ export function LabSwitcher({ labs }: { readonly labs: readonly MyLab[] }) {
     <DropdownMenu.Root modal={false}>
       <DropdownMenu.Trigger className={`${frame} hover:bg-sunken`}>
         {card}
-        <ChevronsUpDown aria-hidden className="size-4 shrink-0 text-subtle max-lg:md:hidden" />
+        <ChevronsUpDown aria-hidden className="size-4 shrink-0 text-subtle max-lg:hidden" />
         <span className="sr-only">Switch lab</span>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal container={portal}>
@@ -108,22 +121,14 @@ export function AccountMenu({
 }) {
   const { roles, roleNames: names } = useLab();
   const portal = usePortal();
-  const client = useQueryClient();
   const navigate = useNavigate();
   const toPicker = useToPicker();
-  const leave = (): void => {
-    signOut(client).then(
-      () => void navigate({ to: '/login', replace: true }),
-      () => {
-        toast("We couldn't sign you out. Check your connection and try again.");
-      },
-    );
-  };
+  const leave = useSignOut();
   return (
     <DropdownMenu.Root modal={false}>
       <DropdownMenu.Trigger
         aria-label={`Your account, ${fullName}`}
-        className="flex w-full shrink-0 items-center gap-3 rounded-md p-2 text-left hover:bg-sunken max-md:w-auto"
+        className="flex w-full shrink-0 items-center gap-3 rounded-md p-2 text-left hover:bg-sunken"
       >
         <InitialsTile name={fullName} round />
         <span className="min-w-0 flex-1 max-lg:hidden">

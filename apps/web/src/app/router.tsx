@@ -408,30 +408,15 @@ const staffRoute = createRoute({
   },
 });
 
-const patientsRoute = createRoute({
-  getParentRoute: () => labRoute,
-  path: '/patients',
-  component: function Patients() {
-    const active = useLab();
-    return useCan()('patients.read') ? <PatientsPage active={active} /> : <NoAccess />;
-  },
-});
-const patientRoute = createRoute({
-  getParentRoute: () => labRoute,
-  path: '/patients/$patientId',
-  component: function OnePatient() {
-    const active = useLab();
-    const { patientId } = patientRoute.useParams();
-    // The key: nothing of one patient, typed or loaded, is ever shown on another.
-    return useCan()('patients.read') ? (
-      <PatientPage key={patientId} active={active} patientId={patientId} />
-    ) : (
-      <NoAccess />
-    );
-  },
-});
-
 // Loaded when first opened, so signing in stays quick (architecture/07 section 9).
+const BookingsPage = lazyRouteComponent(
+  () => import('../features/bookings/bookings-page.js'),
+  'BookingsPage',
+);
+const PatientBookings = lazyRouteComponent(
+  () => import('../features/bookings/patient-bookings.js'),
+  'PatientBookings',
+);
 const CataloguePage = lazyRouteComponent(
   () => import('../features/catalogue/catalogue-page.js'),
   'CataloguePage',
@@ -451,6 +436,69 @@ const Later = ({ children }: { readonly children: ReactNode }) => (
     {children}
   </Suspense>
 );
+const patientsRoute = createRoute({
+  getParentRoute: () => labRoute,
+  path: '/patients',
+  component: function Patients() {
+    const active = useLab();
+    return useCan()('patients.read') ? <PatientsPage active={active} /> : <NoAccess />;
+  },
+});
+const patientRoute = createRoute({
+  getParentRoute: () => labRoute,
+  path: '/patients/$patientId',
+  component: function OnePatient() {
+    const active = useLab();
+    const { patientId } = patientRoute.useParams();
+    const can = useCan();
+    // The key: nothing of one patient, typed or loaded, is ever shown on another.
+    return can('patients.read') ? (
+      <PatientPage
+        key={patientId}
+        active={active}
+        patientId={patientId}
+        below={
+          can('bookings.read') && (
+            <Later>
+              <PatientBookings labId={active.lab.id} patientId={patientId} />
+            </Later>
+          )
+        }
+      />
+    ) : (
+      <NoAccess />
+    );
+  },
+});
+
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const bookingsRoute = createRoute({
+  getParentRoute: () => labRoute,
+  path: '/bookings',
+  // From "Book a visit" on a patient's page. An id, never a name (SEC-B-06).
+  validateSearch: (search): { patient?: string } => {
+    const { patient } = search;
+    return typeof patient === 'string' && UUID.test(patient) ? { patient } : {};
+  },
+  component: function LabBookings() {
+    const active = useLab();
+    const { patient } = bookingsRoute.useSearch();
+    const navigate = bookingsRoute.useNavigate();
+    return useCan()('bookings.read') ? (
+      <Later>
+        <BookingsPage
+          active={active}
+          patientId={patient ?? null}
+          onPatientUsed={() => {
+            if (patient) void navigate({ search: {}, replace: true });
+          }}
+        />
+      </Later>
+    ) : (
+      <NoAccess />
+    );
+  },
+});
 const catalogueRoute = createRoute({
   getParentRoute: () => labRoute,
   path: '/catalogue',
@@ -578,6 +626,7 @@ const routeTree = rootRoute.addChildren([
       dashboardRoute,
       patientsRoute,
       patientRoute,
+      bookingsRoute,
       catalogueRoute,
       categoriesRoute,
       staffRoute,

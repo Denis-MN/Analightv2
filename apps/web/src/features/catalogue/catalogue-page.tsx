@@ -18,7 +18,7 @@ import {
   type ActiveLab,
   type Catalogue,
   type Row,
-} from './data.js';
+} from '../../shared/data/catalogue.js';
 import { Editor } from './editor.js';
 
 const ROWS = 100;

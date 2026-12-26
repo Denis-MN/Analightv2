@@ -4,9 +4,11 @@ import { LockKeyhole } from 'lucide-react';
 import { Tooltip } from 'radix-ui';
 import { Fragment, type ReactNode } from 'react';
 import { lockNow, type MyLab } from '../../shared/lib/session.js';
+import { useWide } from '../../shared/lib/hooks.js';
 import { useLab } from './lab.js';
 import { AccountMenu, LabSwitcher } from './menus.js';
 import { NavLink } from './nav-link.js';
+import { PhoneBar } from './phone-bar.js';
 import { visibleItems } from './navigation.js';
 
 export function Shell({
@@ -20,6 +22,7 @@ export function Shell({
 }) {
   const { lab, permissions } = useLab();
   const items = visibleItems(permissions);
+  const wide = useWide();
   return (
     <div className="flex min-h-full max-md:flex-col-reverse">
       <a
@@ -28,41 +31,44 @@ export function Shell({
       >
         Skip to content
       </a>
-      <aside className="no-print sticky flex border-line bg-surface max-md:bottom-0 max-md:items-center max-md:gap-2 max-md:border-t max-md:p-2 md:top-0 md:h-screen md:w-(--sidebar-collapsed) md:flex-col md:gap-5 md:border-r md:px-2 md:py-5 lg:w-(--sidebar-width) lg:px-3.5">
-        <div className="max-md:w-40 max-md:shrink-0">
+      {wide ? (
+        <aside className="no-print sticky top-0 flex h-screen w-(--sidebar-collapsed) flex-col gap-5 border-r border-line bg-surface px-2 py-5 lg:w-(--sidebar-width) lg:px-3.5">
           <LabSwitcher labs={labs} />
-        </div>
-        <nav aria-label="Main" className="relative min-w-0 flex-1 max-md:overflow-x-auto">
-          <Tooltip.Provider delayDuration={300}>
-            <ul className="flex gap-1 md:flex-col">
-              {items.map((item, i) => (
-                <Fragment key={item.key}>
-                  {item.group !== null && item.group !== items[i - 1]?.group && (
-                    <li className="px-3 pt-4 pb-1 text-[11px] font-semibold tracking-[0.08em] text-subtle uppercase max-lg:hidden">
-                      {item.group}
+          <nav aria-label="Main" className="relative min-w-0 flex-1">
+            <Tooltip.Provider delayDuration={300}>
+              <ul className="flex flex-col gap-1">
+                {items.map((item, i) => (
+                  <Fragment key={item.key}>
+                    {item.group !== null && item.group !== items[i - 1]?.group && (
+                      <li className="px-3 pt-4 pb-1 text-[11px] font-semibold tracking-[0.08em] text-subtle uppercase max-lg:hidden">
+                        {item.group}
+                      </li>
+                    )}
+                    <li>
+                      <NavLink item={item} labSlug={lab.slug} />
                     </li>
-                  )}
-                  <li>
-                    <NavLink item={item} labSlug={lab.slug} />
-                  </li>
-                </Fragment>
-              ))}
-            </ul>
-          </Tooltip.Provider>
-        </nav>
-        <AccountMenu
-          fullName={user.fullName}
-          mfaEnabled={user.mfaEnabled}
-          severalLabs={labs.length > 1}
-        />
-      </aside>
+                  </Fragment>
+                ))}
+              </ul>
+            </Tooltip.Provider>
+          </nav>
+          <AccountMenu
+            fullName={user.fullName}
+            mfaEnabled={user.mfaEnabled}
+            severalLabs={labs.length > 1}
+          />
+        </aside>
+      ) : (
+        <PhoneBar labs={labs} fullName={user.fullName} />
+      )}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="no-print flex h-(--topbar-height) items-center justify-end border-b border-line bg-surface px-7">
+        <header className="no-print flex h-(--topbar-height) items-center justify-end gap-3 border-b border-line bg-surface px-7 max-md:px-4">
+          {!wide && <p className="min-w-0 flex-1 truncate font-semibold">{lab.name}</p>}
           <button
             type="button"
             aria-label="Lock screen"
             onClick={() => void lockNow()}
-            className="grid size-10 place-items-center rounded-md border border-line hover:bg-sunken"
+            className="grid size-10 shrink-0 place-items-center rounded-md border border-line hover:bg-sunken"
           >
             <LockKeyhole aria-hidden className="size-5" />
           </button>

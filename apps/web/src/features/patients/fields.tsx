@@ -3,7 +3,13 @@ import { useId, type ReactNode } from 'react';
 import { SEXES } from '@labflow/contracts';
 import { Checkbox, Field, SelectField } from '../../shared/ui/field.js';
 import { Badge } from '../../shared/ui/surface.js';
-import { ageLabel, ID_LABELS, optionsOf, RELATION_LABELS, SEX_LABELS } from './data.js';
+import {
+  ageLabel,
+  ID_LABELS,
+  optionsOf,
+  RELATION_LABELS,
+  SEX_LABELS,
+} from '../../shared/data/patients.js';
 import { ageOn, dayFrom, type FormErrors, type PatientForm } from './form.js';
 
 const RELATIONS = [{ value: '', label: 'Pick one' }, ...optionsOf(RELATION_LABELS)];

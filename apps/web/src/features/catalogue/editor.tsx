@@ -28,7 +28,7 @@ import {
   type ActiveLab,
   type Catalogue,
   type Item,
-} from './data.js';
+} from '../../shared/data/catalogue.js';
 import {
   check,
   emptyTest,

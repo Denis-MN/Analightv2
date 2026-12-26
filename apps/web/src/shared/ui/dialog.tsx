@@ -16,6 +16,8 @@ const PLACES = {
   wide: 'top-1/2 left-1/2 max-h-[calc(100vh-32px)] w-[640px] -translate-x-1/2 -translate-y-1/2 rounded-lg',
   form: 'top-1/2 left-1/2 max-h-[calc(100vh-32px)] w-[680px] -translate-x-1/2 -translate-y-1/2 rounded-lg',
   side: 'inset-y-0 right-0 w-[480px]',
+  // The menu on phones.
+  bottom: 'inset-x-0 bottom-0 max-h-[85vh] w-full max-w-none! rounded-t-lg',
 } as const;
 const FRAME =
   'fixed z-30 flex max-w-[calc(100vw-32px)] flex-col gap-5 overflow-y-auto bg-surface p-6 shadow-lg';

@@ -42,6 +42,8 @@ export const isApiError = (error: unknown, ...codes: ApiError['code'][]): error 
 interface CallOptions {
   readonly params?: Readonly<Record<string, string>>;
   readonly body?: unknown;
+  /** Days and pages only, never anything about a person (SEC-B-06). */
+  readonly query?: Readonly<Record<string, string>>;
   /** Polling. The API doesn't count it as activity, so it can't keep a screen unlocked. */
   readonly background?: boolean;
   readonly signal?: AbortSignal;
@@ -118,7 +120,8 @@ async function send(contract: RouteContract, options: CallOptions): Promise<unkn
 
   let response: Response;
   try {
-    response = await fetch(urlFor(contract, options.params), {
+    const search = options.query ? `?${new URLSearchParams(options.query).toString()}` : '';
+    response = await fetch(`${urlFor(contract, options.params)}${search}`, {
       method: contract.method,
       headers,
       credentials: 'same-origin',

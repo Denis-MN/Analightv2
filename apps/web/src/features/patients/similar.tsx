@@ -6,7 +6,13 @@ import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useSettled } from '../../shared/lib/hooks.js';
 import { Button } from '../../shared/ui/button.js';
-import { ageLabel, SEX_LABELS, similarQuery, type ActiveLab, type Patient } from './data.js';
+import {
+  ageLabel,
+  SEX_LABELS,
+  similarQuery,
+  type ActiveLab,
+  type Patient,
+} from '../../shared/data/patients.js';
 import { dayFrom, formOf, type PatientForm } from './form.js';
 
 /** What to look for, or null. When editing, only what changed. */

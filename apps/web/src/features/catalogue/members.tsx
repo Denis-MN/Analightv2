@@ -1,11 +1,10 @@
 // The tests in a package (W-17, REQ-CAT-01). Never another package.
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import { LinkButton } from '../../shared/ui/button.js';
-import { Field } from '../../shared/ui/field.js';
+import { PickField } from '../../shared/ui/pick-field.js';
 import { Badge } from '../../shared/ui/surface.js';
-import { find, testsLabel, type Row } from './data.js';
+import { find, testsLabel, type Row } from '../../shared/data/catalogue.js';
 
-const SUGGESTED = 8;
 const MOST = 100;
 
 export function Members({
@@ -21,7 +20,6 @@ export function Members({
   readonly disabled: boolean;
   readonly onChange: (tests: readonly string[]) => void;
 }) {
-  const id = useId();
   const [typed, setTyped] = useState('');
   const chosen = tests.flatMap((t) => items.find((i) => i.id === t) ?? []);
   const free = items.filter((i) => i.kind !== 'package' && !tests.includes(i.id));
@@ -59,54 +57,32 @@ export function Members({
         {testsLabel(chosen.length)} {chosen.length === 1 ? 'goes' : 'go'} to the bench
       </p>
       {(!disabled || error) && (
-        <Field
+        <PickField
           label="Add a test"
-          type="search"
           placeholder="Name or code"
-          autoComplete="off"
-          maxLength={100}
-          value={typed}
+          typed={typed}
+          onTyped={setTyped}
+          picks={matches.map((t) => ({
+            id: t.id,
+            label: `Add ${t.code} ${t.name}`,
+            content: (
+              <>
+                <span className="font-mono font-semibold">{t.code}</span> {t.name}
+              </>
+            ),
+          }))}
+          none={
+            typed.trim() !== '' && (
+              <p className="text-muted">No active test matches, or it is already in the package.</p>
+            )
+          }
           error={error}
           disabled={disabled || tests.length >= MOST}
-          aria-controls={`${id}-matches`}
-          onChange={(e) => {
-            setTyped(e.target.value);
-          }}
-          // Enter adds the first match. It doesn't save the package.
-          onKeyDown={(e) => {
-            if (e.key !== 'Enter') return;
-            e.preventDefault();
-            const [first] = matches;
-            if (!first) return;
-            onChange([...tests, first.id]);
-            setTyped('');
+          onPick={(id) => {
+            onChange([...tests, id]);
           }}
         />
       )}
-      <div id={`${id}-matches`} aria-live="polite">
-        {typed.trim() !== '' && matches.length === 0 && (
-          <p className="text-muted">No active test matches, or it is already in the package.</p>
-        )}
-        {matches.length > 0 && (
-          <ul className="rounded-md border border-line-strong">
-            {matches.slice(0, SUGGESTED).map((t) => (
-              <li key={t.id} className="border-b border-line last:border-0">
-                <button
-                  type="button"
-                  aria-label={`Add ${t.code} ${t.name}`}
-                  onClick={() => {
-                    onChange([...tests, t.id]);
-                    setTyped('');
-                  }}
-                  className="w-full px-3 py-2 text-left break-words hover:bg-sunken"
-                >
-                  <span className="font-mono font-semibold">{t.code}</span> {t.name}
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
     </fieldset>
   );
 }
