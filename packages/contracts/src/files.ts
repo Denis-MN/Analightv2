@@ -73,7 +73,7 @@ export const setMySignature = defineRoute({
   method: 'PUT',
   path: '/labs/:labId/me/signature',
   summary:
-    'Adds or replaces your own signature in this lab: a PNG or JPEG up to 1 MB, in base64. It is made into a new trimmed PNG. Released reports keep the old one (REQ-ACC-19).',
+    'Adds or replaces your own signature in this lab: a PNG or JPEG up to 1 MB, in base64. It is made into a new trimmed PNG. Needs a fresh code when two-step sign in is on, and sends an email (SEC-C-63). Released reports keep the old one (REQ-ACC-19).',
   access: { kind: 'lab', permission: 'profile.self' },
   body: z.strictObject({
     image: z
@@ -90,7 +90,8 @@ export const removeMySignature = defineRoute({
   id: 'removeMySignature',
   method: 'DELETE',
   path: '/labs/:labId/me/signature',
-  summary: 'New reports stop carrying your signature. Released reports keep it.',
+  summary:
+    'New reports stop carrying your signature. Released reports keep it. Needs a fresh code when two-step sign in is on, and sends an email (SEC-C-63).',
   access: { kind: 'lab', permission: 'profile.self' },
   status: 204,
   response: z.null(),

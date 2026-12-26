@@ -4,7 +4,30 @@
 import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import type { TenantDb } from '../tenant/with-tenant.js';
-import { INVITATION_TOPIC, type EmailSealer, type InvitationEmail } from './email.js';
+import {
+  IDENTITY_TOPIC,
+  INVITATION_TOPIC,
+  type EmailSealer,
+  type IdentityEmail,
+  type InvitationEmail,
+} from './email.js';
+
+/**
+ * An email to one person about their own account, from inside a lab's
+ * transaction (SEC-C-63). It goes to the platform outbox through the same
+ * function withIdentity() uses, on this connection.
+ */
+export async function queueIdentityEmail(
+  tx: TenantDb,
+  sealer: EmailSealer,
+  o: { ttlSeconds: number; email: IdentityEmail },
+): Promise<void> {
+  const id = randomUUID();
+  await tx.execute(
+    sql`SELECT identity.email_enqueue(${id}::uuid, ${sealer.seal(id, IDENTITY_TOPIC, o.email)},
+                                      make_interval(secs => ${o.ttlSeconds}))`,
+  );
+}
 
 /** Asks for an invitation email. Call it in the transaction that made the invitation. */
 export async function queueInvitationEmail(

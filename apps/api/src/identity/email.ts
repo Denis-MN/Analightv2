@@ -5,6 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   IDENTITY_TOPIC,
+  queueIdentityEmail,
   queueInvitationEmail,
   type Email,
   type EmailSealer,
@@ -31,6 +32,7 @@ export const EMAIL_TTL_SECONDS: Readonly<Record<Email['kind'], number>> = {
   backup_codes_replaced: DAY,
   mfa_moved: DAY,
   mfa_turned_off: DAY,
+  signature_changed: DAY,
   platform_owner_added: DAY,
   failed_sign_ins: DAY,
   session_reuse: DAY,
@@ -46,6 +48,8 @@ export const EMAIL_TTL_SECONDS: Readonly<Record<Email['kind'], number>> = {
 export interface EmailQueue {
   /** Call it inside withIdentity(), with that transaction's store. */
   identity(store: IdentityStore, email: IdentityEmail): Promise<void>;
+  /** The same, from inside withTenant(): a change in a lab that its person must hear about. */
+  identityFromLab(db: TenantDb, email: IdentityEmail): Promise<void>;
   /** Call it inside withTenant(), in the transaction that made the invitation. */
   invitation(db: TenantDb, invitationId: string, email: InvitationEmail): Promise<void>;
 }
@@ -60,6 +64,8 @@ export function emailQueue(sealer: EmailSealer): EmailQueue {
         ttlSeconds: EMAIL_TTL_SECONDS[email.kind],
       });
     },
+    identityFromLab: (db, email) =>
+      queueIdentityEmail(db, sealer, { ttlSeconds: EMAIL_TTL_SECONDS[email.kind], email }),
     invitation: (db, invitationId, email) =>
       queueInvitationEmail(db, sealer, {
         invitationId,

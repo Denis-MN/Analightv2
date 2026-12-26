@@ -124,6 +124,15 @@ function words(email: Email): { subject: string; body: string[] } {
           email.resetLink,
         ],
       };
+    case 'signature_changed':
+      return {
+        subject: `Your signature was ${email.change}`,
+        body: [
+          `Your signature in ${email.labName} was just ${email.change}.`,
+          when(email.at),
+          NOT_YOU,
+        ],
+      };
     case 'platform_owner_added':
       return {
         subject: `You are now a platform owner of ${PRODUCT_NAME}`,

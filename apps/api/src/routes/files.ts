@@ -13,7 +13,9 @@ import { files, tenancy, type TenantDb } from '@labflow/db';
 import { downloadLink, storeFile } from '../files/files.js';
 import { cleanSignature, SignatureRefusedError } from '../files/signature.js';
 import type { FileStorage } from '../files/storage.js';
+import type { EmailQueue } from '../identity/email.js';
 import { AppError } from '../http/errors.js';
+import { isMfaFresh, type Session } from '../http/guards.js';
 import { type addRoute, type RouteDeps } from '../http/routes.js';
 
 /** Files are kept for ever, so one person can't fill the storage. */
@@ -31,6 +33,7 @@ export function registerFileRoutes(
   app: FastifyInstance,
   deps: RouteDeps,
   storage: FileStorage,
+  email: EmailQueue,
   add: typeof addRoute,
 ): void {
   add(app, deps, downloadFile, async ({ db, lab, params }) => {
@@ -45,9 +48,13 @@ export function registerFileRoutes(
 
   // Your own signature in this lab (P1-01b, REQ-ACC-19). The picture goes to its
   // owner inside the answer, never as a link, and to nobody else.
-  const mine = async (db: TenantDb, membershipId: string, labId: string) => {
+  const person = async (db: TenantDb, membershipId: string) => {
     const own = await tenancy.getMember(db, membershipId);
     if (!own) throw new AppError('NOT_FOUND');
+    return own;
+  };
+  const mine = async (db: TenantDb, membershipId: string, labId: string) => {
+    const own = await person(db, membershipId);
     const found = await files.ownSignature(db);
     const bytes = found
       ? await storage.get({ tenantId: labId, key: found.file.storageKey })
@@ -67,7 +74,24 @@ export function registerFileRoutes(
 
   add(app, deps, getMySignature, ({ db, lab }) => mine(db, lab.membershipId, lab.labId));
 
-  add(app, deps, setMySignature, async ({ db, lab, body }) => {
+  /**
+   * It is drawn on clinical reports, so a stolen open session must not swap it
+   * quietly (SEC-C-63): a fresh code when two-step is on, and always an email.
+   */
+  const confirmed = async (db: TenantDb, membershipId: string, session: Session) => {
+    const own = await person(db, membershipId);
+    if (own.mfaEnabled && !isMfaFresh(session)) throw new AppError('MFA_REQUIRED');
+    return own;
+  };
+  const tell = async (db: TenantDb, to: string, change: 'added' | 'replaced' | 'removed') => {
+    const labName = (await tenancy.getLab(db))?.name;
+    if (labName === undefined) throw new AppError('LAB_NOT_FOUND');
+    const at = new Date().toISOString();
+    await email.identityFromLab(db, { kind: 'signature_changed', to, at, labName, change });
+  };
+
+  add(app, deps, setMySignature, async ({ db, lab, session, body }) => {
+    const own = await confirmed(db, lab.membershipId, session);
     if ((await files.signaturesToday(db)) >= SIGNATURES_PER_DAY) {
       throw new AppError('RATE_LIMITED', undefined, { retryAfter: 3600 });
     }
@@ -85,12 +109,17 @@ export function registerFileRoutes(
       ]);
     }
     const file = await storeFile(db, storage, { tenantId: lab.labId, kind: 'signature', bytes });
+    const had = await files.ownSignature(db);
     await files.setOwnSignature(db, file.id);
+    await tell(db, own.email, had ? 'replaced' : 'added');
     return mine(db, lab.membershipId, lab.labId);
   });
 
-  add(app, deps, removeMySignature, async ({ db }) => {
+  add(app, deps, removeMySignature, async ({ db, lab, session }) => {
+    const own = await confirmed(db, lab.membershipId, session);
+    if (!(await files.ownSignature(db))) return null;
     await files.setOwnSignature(db, null);
+    await tell(db, own.email, 'removed');
     return null;
   });
 }

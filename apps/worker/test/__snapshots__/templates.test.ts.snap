@@ -288,6 +288,22 @@ This is an automatic email. Nobody reads replies to it.
 "
 `;
 
+exports[`renderEmail() > signature_changed 1`] = `
+"Subject: Your signature was replaced
+
+Hello,
+
+Your signature in Test Lab A was just replaced.
+
+When: 25 Dec 2026, 10:42 (East Africa Time)
+
+If this wasn't you, open LabFlow, choose "Forgot password" and set a new one now.
+
+LabFlow, built by Analight
+This is an automatic email. Nobody reads replies to it.
+"
+`;
+
 exports[`renderEmail() > verify_email 1`] = `
 "Subject: Confirm your email address
 

@@ -28,6 +28,7 @@ function testUrl(key: 'DATABASE_TEST_OWNER_URL' | 'DATABASE_TEST_URL'): string {
 let db: Database;
 let ownerDb: Database;
 let app: FastifyInstance;
+let identity: ReturnType<typeof testIdentity>;
 const storage = new MemoryStorage();
 const logs: string[] = [];
 type Row = Record<string, unknown>;
@@ -86,9 +87,10 @@ const download = (lab: string, file: string, user?: string, mfa = true) =>
 beforeAll(async () => {
   db = createDatabase({ connectionString: testUrl('DATABASE_TEST_URL'), max: 4 });
   ownerDb = createDatabase({ connectionString: testUrl('DATABASE_TEST_OWNER_URL'), max: 2 });
+  identity = testIdentity(db);
   app = buildApp({
     database: db,
-    identity: testIdentity(db),
+    identity,
     storage,
     authenticator: headerSessions,
     webOrigins: [WEB_ORIGIN],
@@ -226,13 +228,19 @@ describe('own signature per lab (P1-01b, REQ-ACC-19)', () => {
       .toBuffer();
     return page.toString('base64');
   };
-  const call = (method: 'GET' | 'PUT' | 'DELETE', lab: string, user?: string, payload?: object) =>
+  const call = (
+    method: 'GET' | 'PUT' | 'DELETE',
+    lab: string,
+    user?: string,
+    payload?: object,
+    freshCode = true,
+  ) =>
     send(app, {
       method,
       url: `/api/v1/labs/${lab}/me/signature`,
       ...(user ? { user } : {}),
       ...(payload ? { payload } : {}),
-      headers: { [MFA_AGE_HEADER]: '0' },
+      headers: freshCode ? { [MFA_AGE_HEADER]: '0' } : {},
     });
   interface Answer {
     name: string;
@@ -323,6 +331,43 @@ describe('own signature per lab (P1-01b, REQ-ACC-19)', () => {
     }
     expect((await call('PUT', lab, tech, { image: 'A'.repeat(1_600_000) })).statusCode).toBe(413);
     expect(await run(ownerDb, lab, sql`SELECT 1 FROM app.files`)).toEqual([]);
+  });
+
+  it('asks for a fresh code when two-step is on, and always sends an email (SEC-C-63)', async () => {
+    const lab = await newLab();
+    const tech = await member(lab, 'lab_technician');
+    const to = `person-${tech.slice(0, 8)}@example.test`;
+    const told = () =>
+      identity.email.sent.flatMap((m) =>
+        m.kind === 'signature_changed' && m.to === to ? [[m.labName, m.change]] : [],
+      );
+    // Two-step sign in is off: no code, but an email each time.
+    expect((await call('DELETE', lab, tech, undefined, false)).statusCode).toBe(204);
+    expect(told()).toEqual([]);
+    const body = { image: await picture() };
+    expect((await call('PUT', lab, tech, body, false)).statusCode).toBe(200);
+    expect((await call('PUT', lab, tech, body, false)).statusCode).toBe(200);
+    expect((await call('DELETE', lab, tech, undefined, false)).statusCode).toBe(204);
+    const all = ['added', 'replaced', 'removed'].map((change) => ['Synthetic Lab', change]);
+    expect(told()).toEqual(all);
+
+    await run(
+      ownerDb,
+      lab,
+      sql`INSERT INTO identity.mfa_factors (user_id, secret_enc, key_id, enabled_at)
+          VALUES (${tech}, repeat('A', 60), 'test', now())`,
+    );
+    for (const method of ['PUT', 'DELETE'] as const) {
+      const r = await call(method, lab, tech, method === 'PUT' ? body : undefined, false);
+      expect(r.statusCode).toBe(401);
+      expect(r.json()).toMatchObject({ code: 'MFA_REQUIRED' });
+    }
+    // Looking needs no code. A refused or failed change sends nothing.
+    expect((await call('GET', lab, tech, undefined, false)).statusCode).toBe(200);
+    expect((await call('PUT', lab, tech, { image: 'AAAA' })).statusCode).toBe(400);
+    expect(told()).toEqual(all);
+    expect((await call('PUT', lab, tech, body)).statusCode).toBe(200);
+    expect(told()).toHaveLength(4);
   });
 
   it('changes nothing in a suspended lab', async () => {

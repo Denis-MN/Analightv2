@@ -17,6 +17,18 @@ export function webServerConfig(headers = WEB_SECURITY_HEADERS) {
   // gets the whole list.
   const secure = lines.join('\n');
 
+  const toApi = `    proxy_pass http://labflow_api;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Host "";
+    proxy_set_header X-Forwarded-Proto "";
+    proxy_set_header X-Real-IP "";
+    proxy_set_header Forwarded "";
+    proxy_connect_timeout 5s;
+    proxy_read_timeout 30s;`;
+
   return `# Made by scripts/web-server-config.mjs. Don't edit.
 server_tokens off;
 resolver \${NGINX_LOCAL_RESOLVERS} valid=10s;
@@ -52,19 +64,13 @@ ${secure}
   # The API sets its own headers. What the caller claims about its address or
   # origin is replaced or dropped, never passed on.
   location /api/ {
-    # The API has its own, smaller limit for each route.
+${toApi}
+  }
+
+  # A 1 MB signature picture is bigger than that in base64. This route only.
+  location ~ ^/api/v1/labs/[0-9a-f-]+/me/signature$ {
     client_max_body_size 2m;
-    proxy_pass http://labflow_api;
-    proxy_http_version 1.1;
-    proxy_set_header Connection "";
-    proxy_set_header Host $http_host;
-    proxy_set_header X-Forwarded-For $remote_addr;
-    proxy_set_header X-Forwarded-Host "";
-    proxy_set_header X-Forwarded-Proto "";
-    proxy_set_header X-Real-IP "";
-    proxy_set_header Forwarded "";
-    proxy_connect_timeout 5s;
-    proxy_read_timeout 30s;
+${toApi}
   }
 
   # Names carry a hash of the content, so they never change.

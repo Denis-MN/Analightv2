@@ -40,7 +40,7 @@ export function registerRoutes(
   });
   registerAuthRoutes(app, deps, identity, add);
   registerTenancyRoutes(app, deps, identity, add);
-  registerFileRoutes(app, deps, storage, add);
+  registerFileRoutes(app, deps, storage, identity.email, add);
 
   const missing = API_ROUTES.filter((r) => !served.includes(r)).map((r) => r.id);
   if (missing.length > 0) throw new Error(`Routes without a handler: ${missing.join(', ')}`);

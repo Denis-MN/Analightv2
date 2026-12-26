@@ -66,7 +66,7 @@ export type {
 } from './tenancy/store.js';
 export * as files from './files/store.js';
 export type { FileRecord } from './files/store.js';
-export { queueInvitationEmail } from './outbox/store.js';
+export { queueIdentityEmail, queueInvitationEmail } from './outbox/store.js';
 export {
   createEmailSealer,
   IDENTITY_TOPIC,

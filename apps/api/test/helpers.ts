@@ -112,6 +112,10 @@ export class RecordingQueue implements EmailQueue {
     await this.real.identity(store, email);
     this.sent.push(email);
   }
+  async identityFromLab(db: TenantDb, email: IdentityEmail): Promise<void> {
+    await this.real.identityFromLab(db, email);
+    this.sent.push(email);
+  }
   async invitation(db: TenantDb, id: string, email: InvitationEmail): Promise<void> {
     await this.real.invitation(db, id, email);
     this.sent.push(email);
