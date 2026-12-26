@@ -2,6 +2,7 @@
 // SEC-C-32). Storage is in memory here; test/storage covers the real thing.
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
+import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { sql, type SQL } from 'drizzle-orm';
 import type { FileKind, RoleKey } from '@labflow/contracts';
@@ -206,5 +207,200 @@ describe('file records', () => {
     ]) {
       await expect(run(db, lab, q)).rejects.toMatchObject({ cause: { code: '42501' } });
     }
+  });
+});
+
+describe('own signature per lab (P1-01b, REQ-ACC-19)', () => {
+  /** Plain blocks of ink. Never a real signature (D-45). */
+  const picture = async (width = 120): Promise<string> => {
+    const ink = await sharp({
+      create: { width, height: 40, channels: 3, background: '#101018' },
+    })
+      .png()
+      .toBuffer();
+    const page = await sharp({
+      create: { width: 400, height: 200, channels: 3, background: '#ffffff' },
+    })
+      .composite([{ input: ink, left: 40, top: 40 }])
+      .png()
+      .toBuffer();
+    return page.toString('base64');
+  };
+  const call = (method: 'GET' | 'PUT' | 'DELETE', lab: string, user?: string, payload?: object) =>
+    send(app, {
+      method,
+      url: `/api/v1/labs/${lab}/me/signature`,
+      ...(user ? { user } : {}),
+      ...(payload ? { payload } : {}),
+      headers: { [MFA_AGE_HEADER]: '0' },
+    });
+  interface Answer {
+    name: string;
+    signature: { image: string; uploadedAt: string } | null;
+  }
+  const mine = async (lab: string, user: string) =>
+    (await call('GET', lab, user)).json<Answer>().signature;
+
+  it('adds, shows, replaces and removes it, and keeps every old file', async () => {
+    const lab = await newLab();
+    const tech = await member(lab, 'lab_technician');
+    expect((await call('GET', lab, tech)).json()).toEqual({
+      name: 'Synthetic Person',
+      title: null,
+      registrationNumber: null,
+      signature: null,
+    });
+    const first = await call('PUT', lab, tech, { image: await picture() });
+    expect(first.statusCode).toBe(200);
+    expect(first.headers['cache-control']).toContain('no-store');
+    const image = first.json<Answer>().signature?.image ?? '';
+    expect(image).toMatch(/^data:image\/png;base64,/);
+    expect((await mine(lab, tech))?.image).toBe(image);
+
+    await call('PUT', lab, tech, { image: await picture(200) });
+    expect((await mine(lab, tech))?.image).not.toBe(image);
+    expect((await call('DELETE', lab, tech)).statusCode).toBe(204);
+    expect(await mine(lab, tech)).toBeNull();
+
+    const kept = await run(ownerDb, lab, sql`SELECT uploaded_by FROM app.files`);
+    expect(kept).toEqual([{ uploaded_by: tech }, { uploaded_by: tech }]);
+    const audited = await run(
+      ownerDb,
+      lab,
+      sql`SELECT actor_user_id FROM audit.audit_events
+           WHERE entity_type = 'memberships' AND action = 'update'`,
+    );
+    expect(audited).toEqual(Array.from({ length: 3 }, () => ({ actor_user_id: tech })));
+    expect(logs.join('')).not.toContain('base64');
+  });
+
+  it('is one per lab, and nobody else can see it: not an admin, not by link', async () => {
+    const [lab, labB] = [await newLab(), await newLab()];
+    const tech = await member(lab, 'lab_technician');
+    const admin = await member(lab, 'lab_admin');
+    await run(
+      ownerDb,
+      labB,
+      sql`INSERT INTO app.memberships (tenant_id, user_id) VALUES (${labB}, ${tech})`,
+    );
+    await run(
+      ownerDb,
+      labB,
+      sql`INSERT INTO app.membership_roles (tenant_id, membership_id, role)
+          SELECT tenant_id, id, 'lab_technician' FROM app.memberships`,
+    );
+    await call('PUT', lab, tech, { image: await picture() });
+    expect(await mine(labB, tech)).toBeNull();
+    expect(await mine(lab, admin)).toBeNull();
+    expect((await call('GET', lab)).statusCode).toBe(401);
+    expect((await call('PUT', lab, randomUUID(), { image: 'AAAA' })).statusCode).toBe(404);
+    const [file] = await run(ownerDb, lab, sql`SELECT id FROM app.files`);
+    expect((await download(lab, String(file?.['id']), admin)).statusCode).toBe(404);
+    expect((await download(lab, String(file?.['id']), tech)).statusCode).toBe(404);
+  });
+
+  it('refuses bad pictures and extra fields, and stores nothing', async () => {
+    const lab = await newLab();
+    const tech = await member(lab, 'lab_technician');
+    const blank = await sharp({
+      create: { width: 200, height: 100, channels: 3, background: '#ffffff' },
+    })
+      .png()
+      .toBuffer();
+    const cases: [object, string?][] = [
+      [{ image: Buffer.from('%PDF-1.7 synthetic').toString('base64') }, 'not_an_image'],
+      [{ image: blank.toString('base64') }, 'blank'],
+      [{ image: 'not base64!' }],
+      [{}],
+      [{ image: await picture(), membershipId: randomUUID() }],
+    ];
+    for (const [body, why] of cases) {
+      const r = await call('PUT', lab, tech, body);
+      expect(r.statusCode).toBe(400);
+      if (why) {
+        expect(r.json()).toMatchObject({ errors: [{ pointer: '/body/image', code: why }] });
+      }
+    }
+    expect((await call('PUT', lab, tech, { image: 'A'.repeat(1_600_000) })).statusCode).toBe(413);
+    expect(await run(ownerDb, lab, sql`SELECT 1 FROM app.files`)).toEqual([]);
+  });
+
+  it('changes nothing in a suspended lab', async () => {
+    const lab = await newLab('suspended');
+    const admin = await member(lab, 'lab_admin');
+    expect((await call('GET', lab, admin)).statusCode).toBe(200);
+    expect((await call('PUT', lab, admin, { image: await picture() })).statusCode).toBe(403);
+    expect((await call('DELETE', lab, admin)).statusCode).toBe(403);
+  });
+
+  it('says try later when storage is down, and changes nothing', async () => {
+    const lab = await newLab();
+    const tech = await member(lab, 'lab_technician');
+    await call('PUT', lab, tech, { image: await picture() });
+    const before = await mine(lab, tech);
+    storage.down = true;
+    try {
+      expect((await call('GET', lab, tech)).statusCode).toBe(503);
+      expect((await call('PUT', lab, tech, { image: await picture(200) })).statusCode).toBe(503);
+    } finally {
+      storage.down = false;
+    }
+    expect(await mine(lab, tech)).toEqual(before);
+    expect(await run(ownerDb, lab, sql`SELECT id FROM app.files`)).toHaveLength(1);
+  });
+
+  it('stops at 20 a day', async () => {
+    const lab = await newLab();
+    const tech = await member(lab, 'lab_technician');
+    await run(
+      ownerDb,
+      lab,
+      sql`INSERT INTO app.files (tenant_id, kind, storage_key, mime_type, size_bytes, sha256, uploaded_by)
+          SELECT ${lab}, 'signature', 'tenants/' || ${lab} || '/signature/2026/12/' || gen_random_uuid() || '.png',
+                 'image/png', 10, repeat('0', 64), ${tech}::uuid FROM generate_series(1, 20)`,
+    );
+    const r = await call('PUT', lab, tech, { image: await picture() });
+    expect(r.statusCode).toBe(429);
+  });
+
+  it('the database refuses it from anyone else, or with a file that is not theirs', async () => {
+    const lab = await newLab();
+    const tech = await member(lab, 'lab_technician');
+    const admin = await member(lab, 'lab_admin');
+    await call('PUT', lab, tech, { image: await picture() });
+    await call('PUT', lab, admin, { image: await picture() });
+    const as = (user: string, query: SQL) =>
+      db.withTenant({ tenantId: lab, userId: user, requestId: 'test-sig' }, (t) =>
+        t.execute(query),
+      );
+    const point = (fileOf: SQL) => sql`
+      UPDATE app.memberships SET signature_file_id = (${fileOf})
+       WHERE user_id = ${tech}`;
+    const adminFile = sql`SELECT id FROM app.files WHERE uploaded_by = ${admin}`;
+    await expect(as(admin, point(adminFile))).rejects.toMatchObject({ cause: { code: '42501' } });
+    await expect(as(tech, point(adminFile))).rejects.toMatchObject({ cause: { code: '23514' } });
+    await expect(
+      as(
+        admin,
+        sql`UPDATE app.memberships SET signature_file_id = NULL
+             WHERE user_id = ${tech}`,
+      ),
+    ).rejects.toMatchObject({ cause: { code: '42501' } });
+    // The same rule for a new membership.
+    const newcomer = randomUUID();
+    await run(
+      ownerDb,
+      lab,
+      sql`INSERT INTO identity.users (id, email, full_name)
+          VALUES (${newcomer}, ${`person-${newcomer.slice(0, 8)}@example.test`}, 'Synthetic Person')`,
+    );
+    await expect(
+      as(
+        admin,
+        sql`INSERT INTO app.memberships (tenant_id, user_id, signature_file_id)
+            SELECT ${lab}, ${newcomer}, id FROM app.files WHERE uploaded_by = ${admin}`,
+      ),
+    ).rejects.toMatchObject({ cause: { code: '42501' } });
+    expect(await mine(lab, tech)).not.toBeNull();
   });
 });

@@ -51,6 +51,8 @@ export interface RouteContract {
   readonly allowStates?: readonly ExtraSessionState[];
   /** Lab routes only: needs an MFA code from the last 15 minutes (REQ-ACC-16, SEC-B-07). */
   readonly stepUp?: boolean;
+  /** The largest body, for a route that takes a picture. Default: the API's 1 MB. */
+  readonly maxBodyBytes?: number;
 }
 
 /** The parameter names in a path template. */
@@ -81,6 +83,8 @@ export class ContractError extends Error {
 
 const SEGMENT = /^(:[a-z][A-Za-z0-9]{0,31}|[a-z][a-z0-9-]{0,31})$/;
 const ID = /^[a-z][A-Za-z0-9]{0,63}$/;
+/** No route takes more than this. The web server refuses anything above 2 MB. */
+export const MAX_BODY_BYTES = 1_500_000;
 const LAB_PREFIX = '/labs/:labId';
 /** Body keys an idempotent route may never have (SEC-C-28). */
 export const CREDENTIAL_KEY_PATTERN = /password|secret|code|pin|token|otp/i;
@@ -192,6 +196,10 @@ function check(contract: RouteContract): void {
   if (contract.idempotent && contract.body) {
     const secret = schemaKeys(contract.body).filter((k) => CREDENTIAL_KEY_PATTERN.test(k));
     if (secret.length > 0) fail(`idempotent body carries a credential: ${secret.join(', ')}`);
+  }
+  const max = contract.maxBodyBytes;
+  if (max !== undefined && (!contract.body || max <= 0 || max > MAX_BODY_BYTES)) {
+    fail('maxBodyBytes needs a body and has a ceiling');
   }
   if (contract.allowStates && access?.kind !== 'user') {
     fail('allowStates is for signed-in user routes only');

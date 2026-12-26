@@ -49,6 +49,13 @@ describe('object storage', () => {
     expect(r.headers.get('content-disposition')).toBe('attachment; filename="report-pdf-1.pdf"');
   });
 
+  it('gives the API the bytes back, and nothing for a missing file or another lab', async () => {
+    const s = s3Storage(options);
+    expect(await s.get(file)).toEqual(body);
+    await expect(s.get({ tenantId: lab, key: keyFor(lab) })).rejects.toThrow(StorageError);
+    await expect(s.get({ tenantId: other, key: file.key })).rejects.toThrow(StorageError);
+  });
+
   it('can run the bucket setup twice', async () => {
     await expect(setupLocalBucket(process.env['LABFLOW_ENV'], options)).resolves.toBeUndefined();
   });

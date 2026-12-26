@@ -36,6 +36,12 @@ describe('defineRoute', () => {
       /unknown permission/,
     ],
     ['a name in the path', { path: '/labs/:labId/patients/Synthetic Person' }, /path segments/],
+    [
+      'a huge body',
+      { method: 'POST', body: z.strictObject({}), maxBodyBytes: 2_000_000 },
+      /ceiling/,
+    ],
+    ['a body size with no body', { maxBodyBytes: 1000 }, /needs a body/],
     ['a trailing slash', { path: '/labs/:labId/things/' }, /not end with/],
     ['a repeated parameter', { path: '/labs/:labId/x/:id/y/:id' }, /appears twice/],
     ['a bad id', { id: 'Test-Route' }, /camelCase/],

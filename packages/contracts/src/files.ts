@@ -41,4 +41,64 @@ export const downloadFile = defineRoute({
   response: z.strictObject({ url: z.url(), expiresAt: z.iso.datetime() }),
 });
 
-export const FILE_ROUTES = [downloadFile] as const;
+/** The most a signature picture may weigh before we clean it (A-01). */
+export const SIGNATURE_MAX_BYTES = 1024 * 1024;
+const BASE64_MAX = Math.ceil(SIGNATURE_MAX_BYTES / 3) * 4;
+
+const MySignature = z.strictObject({
+  /** How the person is named on this lab's reports. A Lab Admin sets these. */
+  name: z.string(),
+  title: z.string().nullable(),
+  registrationNumber: z.string().nullable(),
+  signature: z
+    .strictObject({
+      /** A data: URL of a PNG, for an <img>. */
+      image: z.string(),
+      uploadedAt: z.iso.datetime(),
+    })
+    .nullable(),
+});
+
+export const getMySignature = defineRoute({
+  id: 'getMySignature',
+  method: 'GET',
+  path: '/labs/:labId/me/signature',
+  summary: "The signed-in person's own signature in this lab. Nobody else can ask for it.",
+  access: { kind: 'lab', permission: 'profile.self' },
+  response: MySignature,
+});
+
+export const setMySignature = defineRoute({
+  id: 'setMySignature',
+  method: 'PUT',
+  path: '/labs/:labId/me/signature',
+  summary:
+    'Adds or replaces your own signature in this lab: a PNG or JPEG up to 1 MB, in base64. It is made into a new trimmed PNG. Released reports keep the old one (REQ-ACC-19).',
+  access: { kind: 'lab', permission: 'profile.self' },
+  body: z.strictObject({
+    image: z
+      .string()
+      .min(1)
+      .max(BASE64_MAX)
+      .regex(/^[A-Za-z0-9+/]+={0,2}$/),
+  }),
+  maxBodyBytes: BASE64_MAX + 1024,
+  response: MySignature,
+});
+
+export const removeMySignature = defineRoute({
+  id: 'removeMySignature',
+  method: 'DELETE',
+  path: '/labs/:labId/me/signature',
+  summary: 'New reports stop carrying your signature. Released reports keep it.',
+  access: { kind: 'lab', permission: 'profile.self' },
+  status: 204,
+  response: z.null(),
+});
+
+export const FILE_ROUTES = [
+  downloadFile,
+  getMySignature,
+  setMySignature,
+  removeMySignature,
+] as const;

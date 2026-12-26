@@ -50,6 +50,39 @@ export async function getFile(tx: TenantDb, id: string): Promise<FileRecord | nu
   };
 }
 
+/** The caller's own signature in this lab, or null (P1-01b). */
+export async function ownSignature(
+  tx: TenantDb,
+): Promise<{ readonly file: FileRecord; readonly uploadedAt: Date } | null> {
+  const { rows } = await tx.execute<{ id: string; at: string | Date }>(
+    sql`SELECT f.id, f.created_at AS at FROM app.memberships m
+          JOIN app.files f ON f.tenant_id = m.tenant_id AND f.id = m.signature_file_id
+         WHERE m.user_id = app.current_user_id()`,
+  );
+  const r = rows[0];
+  const file = r ? await getFile(tx, r.id) : null;
+  return r && file ? { file, uploadedAt: new Date(r.at) } : null;
+}
+
+/** Points the caller's membership at this file, or at none. The file stays. */
+export async function setOwnSignature(tx: TenantDb, fileId: string | null): Promise<void> {
+  await tx.execute(
+    sql`UPDATE app.memberships
+           SET signature_file_id = ${fileId}::uuid, updated_at = now()
+         WHERE user_id = app.current_user_id() AND status = 'active'`,
+  );
+}
+
+/** Signatures the caller uploaded to this lab in the last day. Files are never deleted. */
+export async function signaturesToday(tx: TenantDb): Promise<number> {
+  const { rows } = await tx.execute<{ n: number }>(
+    sql`SELECT count(*)::int AS n FROM app.files
+         WHERE kind = 'signature' AND uploaded_by = app.current_user_id()
+           AND created_at > now() - interval '1 day'`,
+  );
+  return rows[0]?.n ?? 0;
+}
+
 /** Writes the audit event for a download link. Who and when are stamped by the database. */
 export async function recordDownload(tx: TenantDb, fileId: string, kind: string): Promise<void> {
   await tx.execute(
