@@ -73,8 +73,8 @@ describe('the web server', () => {
 });
 
 describe('pictures (P1-01b)', () => {
-  const put = (size: number) =>
-    fetch(`${WEB}/api/v1/labs/00000000-0000-4000-8000-000000000001/me/signature`, {
+  const put = (size: number, page = 'signature') =>
+    fetch(`${WEB}/api/v1/labs/00000000-0000-4000-8000-000000000001/me/${page}`, {
       method: 'PUT',
       headers: { 'content-type': 'application/json', origin: WEB },
       body: JSON.stringify({ image: 'A'.repeat(size) }),
@@ -86,6 +86,8 @@ describe('pictures (P1-01b)', () => {
     expect(fits.status).toBe(403);
     expect(fits.headers.get('content-type')).toContain('problem+json');
     expect((await put(2_200_000)).status).toBe(413);
+    // Every other route stays at 1 MB.
+    expect((await put(1_398_000, 'leave')).status).toBe(413);
   });
 
   it('has an image library that works here and opens only PNG and JPEG', () => {

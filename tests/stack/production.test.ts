@@ -196,9 +196,14 @@ describe('the web server settings', () => {
   it('carry the whole header list in every block that answers by itself', () => {
     const config = webServerConfig();
     const blocks = [...config.matchAll(/^ {2}location ([^{]+) \{\n([\s\S]*?)^ {2}\}/gm)];
-    expect(blocks.map((b) => b[1])).toEqual(['= /healthz', '= /api/v1/ready', '/api/', '/assets/', '/']); // prettier-ignore
+    const picture = '~ ^/api/v1/labs/[0-9a-f-]+/me/signature$';
+    expect(blocks.map((b) => b[1])).toEqual(['= /healthz', '= /api/v1/ready', '/api/', picture, '/assets/', '/']); // prettier-ignore
+    const toApi = (name: string) => blocks.find((b) => b[1] === name)?.[2]?.replace(/^\s*client_max_body_size 2m;\n/, ''); // prettier-ignore
+    // The bigger limit is the only difference: the same address and origin rules.
+    expect(toApi(picture)).toBe(toApi('/api/'));
+    expect(config.match(/client_max_body_size \S+;/g)).toEqual(['client_max_body_size 1m;', 'client_max_body_size 2m;']); // prettier-ignore
     for (const [, name, body] of blocks) {
-      if (name === '/api/') continue;
+      if (name === '/api/' || name === picture) continue;
       for (const [header, value] of Object.entries(WEB_SECURITY_HEADERS)) {
         expect(body, name).toContain(`add_header ${header} "${value}" always;`);
       }
