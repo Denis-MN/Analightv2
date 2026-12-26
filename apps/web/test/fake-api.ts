@@ -91,6 +91,7 @@ export const meAs = (state: Me['session']['state'] = 'active', sharedComputer = 
     fullName: 'Test User',
     phone: null,
     mfaEnabled: false,
+    mfaEnabledAt: null,
     emailVerified: true,
     backupCodesLeft: 0,
   },

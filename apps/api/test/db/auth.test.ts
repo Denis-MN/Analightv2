@@ -177,6 +177,34 @@ async function withMfa(): Promise<{
   return { b, email, secret, codes };
 }
 
+/** Sets a new password from the emailed link, then signs in. */
+async function resetAndSignIn(email: string) {
+  const next = 'brand-new-password-for-test';
+  await new Browser().call('POST', '/auth/forgot-password', { email });
+  const sent = identity.email.last('reset_password', email);
+  const r = await new Browser().call('POST', '/auth/reset-password', {
+    token: sent?.kind === 'reset_password' ? fragmentToken(sent.link) : '',
+    password: next,
+  });
+  expect(r.statusCode).toBe(204);
+  return signIn(email, next);
+}
+
+/** A lab with this person in it. */
+async function labWith(userId: string, role: string, name = 'Test Lab A'): Promise<string> {
+  const lab = randomUUID();
+  const ctx = { tenantId: lab, userId, requestId: 'test-setup' };
+  await ownerDb.withTenant(ctx, async (t) => {
+    await t.execute(sql`INSERT INTO app.tenants (id, slug, name, status)
+                        VALUES (${lab}, ${`lab-${lab.slice(0, 8)}`}, ${name}, 'active')`);
+    await t.execute(sql`WITH m AS (INSERT INTO app.memberships (tenant_id, user_id)
+                                   VALUES (${lab}, ${userId}) RETURNING id)
+                        INSERT INTO app.membership_roles (tenant_id, membership_id, role)
+                        SELECT ${lab}, m.id, ${role}::app.role_key FROM m`);
+  });
+  return lab;
+}
+
 async function sessionRow(token: string | undefined): Promise<DbRow | undefined> {
   const rows = await asOwner(
     sql`SELECT * FROM identity.sessions
@@ -204,6 +232,8 @@ beforeAll(async () => {
     memberships: noMemberships,
     webOrigins: [WEB_ORIGIN],
     logLevel: 'info',
+    // Every test here calls from one address. The limit itself is tested in app.test.ts.
+    rateLimitPerMinute: 10_000,
     logStream: { write: (line) => logs.push(JSON.parse(line) as Record<string, unknown>) },
   });
   await app.ready();
@@ -567,14 +597,9 @@ describe('rotation, reuse, idle and expiry (REQ-ACC-18, C8)', () => {
 
   it('a session is never bound to an IP, but records it (C7)', async () => {
     const { b } = await signedUpUser();
-    const list = await b.call('GET', '/me/sessions');
-    const sessions = list.json<{
-      sessions: { ip: string; userAgent: string; current: boolean }[];
-    }>().sessions;
-    expect(sessions[0]).toMatchObject({
+    expect(await sessionRow(b.session)).toMatchObject({
       ip: '127.0.0.1',
-      userAgent: 'synthetic-browser/1.0',
-      current: true,
+      user_agent: 'synthetic-browser/1.0',
     });
   });
 });
@@ -938,7 +963,10 @@ describe('changing the email (P1-01a, REQ-ACC-08, REQ-ACC-19, SEC-B-01, C5)', ()
     expect(r.json()).toEqual({ status: 'cancelled' });
     expect([r.headers['set-cookie']].flat().join()).not.toContain('labflow-session');
     expect((await b.call('GET', '/me')).statusCode).toBe(401);
-    const again = await signIn(email);
+    // Whoever asked knew the password, so it stops, and the new address is told (SEC-C-60).
+    expect((await signIn(email)).r.statusCode).toBe(401);
+    expect(identity.email.last('email_change_undone', next)).toBeDefined();
+    const again = await resetAndSignIn(email);
     expect(again.r.statusCode).toBe(200);
     expect((await confirm(again.b, confirmToken(next))).statusCode).toBe(400);
     expect((await cancel(token)).json()).toMatchObject({ code: 'TOKEN_INVALID' });
@@ -951,7 +979,7 @@ describe('changing the email (P1-01a, REQ-ACC-08, REQ-ACC-19, SEC-B-01, C5)', ()
     expect((await cancel(undo)).statusCode).toBe(200);
     expect((await b.call('GET', '/me')).statusCode).toBe(401);
     expect((await signIn(next)).r.statusCode).toBe(401);
-    expect((await signIn(email)).r.statusCode).toBe(200);
+    expect((await signIn(email)).r.statusCode).toBe(401);
     // The reset link sent to the new address no longer opens the account.
     const r = await new Browser().call('POST', '/auth/reset-password', {
       token: reset?.kind === 'reset_password' ? fragmentToken(reset.link) : '',
@@ -975,8 +1003,11 @@ describe('changing the email (P1-01a, REQ-ACC-08, REQ-ACC-19, SEC-B-01, C5)', ()
     const thiefUndo = cancelToken(next);
     expect((await confirm(b, confirmToken(third))).statusCode).toBe(200);
     expect((await cancel(undo)).statusCode).toBe(200);
-    expect((await signIn(email)).r.statusCode).toBe(200);
+    expect((await resetAndSignIn(email)).r.statusCode).toBe(200);
     expect((await signIn(third)).r.statusCode).toBe(401);
+    for (const to of [next, third]) {
+      expect(identity.email.last('email_change_undone', to)).toBeDefined();
+    }
     expect((await cancel(thiefUndo)).statusCode).toBe(400);
   });
 
@@ -1008,7 +1039,7 @@ describe('changing the email (P1-01a, REQ-ACC-08, REQ-ACC-19, SEC-B-01, C5)', ()
     expect((await ask(other.b, email)).statusCode).toBe(202);
     expect(identity.email.last('new_email_taken', email)).toBeDefined();
     expect((await cancel(undo)).statusCode).toBe(200);
-    expect((await signIn(email)).r.statusCode).toBe(200);
+    expect((await resetAndSignIn(email)).r.statusCode).toBe(200);
   });
 
   it('the person can go back to their own old address', async () => {
@@ -1150,6 +1181,246 @@ describe('own name, phone and backup codes (P1-01b, REQ-ACC-17, REQ-ACC-19)', ()
     expect(stale.json()).toMatchObject({ code: 'MFA_REQUIRED' });
     // Nothing changed: an old code still works.
     expect((await b.call('POST', '/auth/step-up', { backupCode: codes[0] })).statusCode).toBe(200);
+  });
+});
+
+describe('name changes are kept with both names (SEC-C-57)', () => {
+  it('records the old and new name, never a phone number, and nothing when nothing changed', async () => {
+    const { b, userId } = await signedUpUser();
+    await b.call('PATCH', '/me', { fullName: 'Test User 1', phone: '+254 700 000 000' });
+    await b.call('PATCH', '/me', { fullName: 'Test User 1' });
+    const rows = await asOwner(
+      sql`SELECT details, session_id FROM identity.auth_events
+           WHERE user_id = ${userId} AND event = 'auth.profile_changed'`,
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.['details']).toEqual({
+      old_name: 'Synthetic Person',
+      new_name: 'Test User 1',
+      phone_changed: true,
+    });
+    expect(rows[0]?.['session_id']).not.toBeNull();
+    expect(JSON.stringify(logs)).not.toContain('Synthetic Person');
+  });
+
+  it('the chain covers the names', async () => {
+    const digest = (details: string) => sql`
+      SELECT identity.auth_event_digest('x', jsonb_populate_record(e, ${details}::jsonb), e.seq) AS h
+        FROM identity.auth_events e WHERE e.details IS NOT NULL ORDER BY e.seq LIMIT 1`;
+    const [real] = await asOwner(digest('{}'));
+    const [forged] = await asOwner(digest('{"details": {"old_name": "Someone Else"}}'));
+    const [blank] = await asOwner(digest('{"details": null}'));
+    expect(new Set([real?.['h'], forged?.['h'], blank?.['h']]).size).toBe(3);
+  });
+});
+
+describe('devices (P1-01b, REQ-ACC-18, REQ-ACC-19)', () => {
+  it('signs out every other device and keeps this one', async () => {
+    const { b, email, userId } = await signedUpUser();
+    const [x, y] = [await signIn(email), await signIn(email)];
+    const stranger = await signedUpUser();
+    expect((await b.call('POST', '/auth/logout-others')).statusCode).toBe(204);
+    expect((await b.call('GET', '/me')).statusCode).toBe(200);
+    expect((await stranger.b.call('GET', '/me')).statusCode).toBe(200);
+    for (const d of [x, y]) expect((await d.b.call('GET', '/me')).statusCode).toBe(401);
+    const [event] = await asOwner(
+      sql`SELECT 1 AS ok FROM identity.auth_events
+           WHERE user_id = ${userId} AND event = 'auth.logout_others'`,
+    );
+    expect(event).toBeDefined();
+    expect((await new Browser().call('POST', '/auth/logout-others')).statusCode).toBe(401);
+  });
+
+  it('names the lab each device opened last, while the person belongs to it, and no IP', async () => {
+    const { b, email, userId } = await signedUpUser();
+    const lab = await labWith(userId, 'receptionist', 'Test Lab Devices');
+    const notMine = await labWith((await signedUpUser()).userId, 'receptionist');
+    const other = await signIn(email);
+    // The same people and sessions, with real memberships.
+    const labs = buildApp({
+      database: db,
+      identity,
+      storage: new MemoryStorage(),
+      webOrigins: [WEB_ORIGIN],
+      logLevel: 'silent',
+    });
+    try {
+      const open = (id: string) =>
+        labs.inject({
+          method: 'GET',
+          url: `/api/v1/labs/${id}/context`,
+          headers: { cookie: other.b.cookieHeader() },
+        });
+      expect((await open(lab)).statusCode).toBe(200);
+      expect((await open(notMine)).statusCode).toBe(404);
+    } finally {
+      await labs.close();
+    }
+    const devices = async () =>
+      (await b.call('GET', '/me/sessions')).json<{
+        sessions: { current: boolean; lastLab: string | null }[];
+      }>().sessions;
+    const list = await devices();
+    expect(list.find((d) => !d.current)?.lastLab).toBe('Test Lab Devices');
+    expect(list.find((d) => d.current)?.lastLab).toBeNull();
+    expect(JSON.stringify(list)).not.toContain('127.0.0.1');
+
+    await ownerDb.withTenant({ tenantId: lab, userId, requestId: 'test-setup' }, (t) =>
+      t.execute(sql`UPDATE app.memberships SET status = 'removed', removed_at = now()`),
+    );
+    expect((await devices()).every((d) => d.lastLab === null)).toBe(true);
+  });
+});
+
+describe('moving two-step sign in, or turning it off (P1-01b, REQ-ACC-15 to ACC-17)', () => {
+  const idOf = (email: string) => identity.idp.users.get(email)?.id ?? '';
+  const stale = (email: string) =>
+    asOwner(
+      sql`UPDATE identity.sessions SET mfa_verified_at = now() - interval '20 minutes'
+           WHERE user_id = ${idOf(email)}`,
+    );
+  const begin = async (b: Browser) => {
+    const r = await b.call('POST', '/me/mfa/move');
+    expect(r.statusCode).toBe(200);
+    expect(r.headers['cache-control']).toContain('no-store');
+    return r.json<{ key: string }>().key.replace(/ /g, '');
+  };
+  const finish = (b: Browser, code: string) => b.call('POST', '/me/mfa/move/confirm', { code });
+  const turnOff = (b: Browser, currentPassword = GOOD_PASSWORD) =>
+    b.call('POST', '/me/mfa/turn-off', { currentPassword });
+  const second = async (email: string, code: string) => {
+    const { b } = await signIn(email);
+    return { b, r: await b.call('POST', '/auth/mfa/verify', { code }) };
+  };
+
+  it('needs a session, two-step sign in on, and a fresh code', async () => {
+    const paths: [string, object?][] = [
+      ['/me/mfa/move'],
+      ['/me/mfa/move/confirm', { code: '123456' }],
+      ['/me/mfa/turn-off', { currentPassword: GOOD_PASSWORD }],
+    ];
+    const plain = await signedUpUser();
+    const { b, email } = await withMfa();
+    await stale(email);
+    for (const [path, body] of paths) {
+      expect((await new Browser().call('POST', path, body)).statusCode, path).toBe(401);
+      expect((await b.call('POST', path, body)).json(), path).toMatchObject({
+        code: 'MFA_REQUIRED',
+      });
+    }
+    for (const r of [await plain.b.call('POST', '/me/mfa/move'), await turnOff(plain.b)]) {
+      expect(r.json()).toMatchObject({ code: 'MFA_NOT_STARTED' });
+    }
+  });
+
+  it('keeps the old phone until the new one gives a code, then stops it', async () => {
+    const { b, email, secret, codes } = await withMfa();
+    const before = await second(email, totpCodeAt(secret, Date.now() + 30_000));
+    expect(before.r.statusCode).toBe(200);
+    const next = await begin(b);
+    expect(next).not.toBe(secret);
+    expect((await finish(b, totpCodeAt(secret, Date.now()))).json()).toMatchObject({
+      code: 'MFA_CODE_INVALID',
+    });
+    // Not moved yet: the old backup codes still work.
+    expect((await b.call('POST', '/auth/step-up', { backupCode: codes[0] })).statusCode).toBe(200);
+
+    const done = await finish(b, totpCodeAt(next, Date.now()));
+    expect(done.statusCode).toBe(200);
+    const fresh = done.json<{ backupCodes: string[] }>().backupCodes;
+    expect(new Set([...fresh, ...codes]).size).toBe(16);
+    expect((await before.b.call('GET', '/me')).statusCode).toBe(401);
+    expect((await b.call('GET', '/me')).json()).toMatchObject({
+      user: { mfaEnabled: true, backupCodesLeft: 8 },
+      session: { mfaFresh: true },
+    });
+    expect(identity.email.last('mfa_moved', email)).toBeDefined();
+
+    expect((await second(email, totpCodeAt(secret, Date.now() + 30_000))).r.statusCode).toBe(401);
+    expect((await second(email, totpCodeAt(next, Date.now() + 30_000))).r.statusCode).toBe(200);
+    const old = await b.call('POST', '/auth/step-up', { backupCode: codes[1] });
+    expect(old.json()).toMatchObject({ code: 'MFA_CODE_INVALID' });
+    expect(JSON.stringify(logs)).not.toContain(next);
+  });
+
+  it('only the newest move counts, once, and only for 15 minutes', async () => {
+    const { b, email } = await withMfa();
+    expect((await finish(b, '123456')).json()).toMatchObject({ code: 'MFA_NOT_STARTED' });
+    const first = await begin(b);
+    const newest = await begin(b);
+    expect((await finish(b, totpCodeAt(first, Date.now()))).statusCode).toBe(401);
+    expect((await finish(b, totpCodeAt(newest, Date.now()))).statusCode).toBe(200);
+    expect((await finish(b, totpCodeAt(newest, Date.now()))).json()).toMatchObject({
+      code: 'MFA_NOT_STARTED',
+    });
+    const late = await begin(b);
+    await asOwner(
+      sql`UPDATE identity.mfa_factors SET pending_at = now() - interval '16 minutes'
+           WHERE user_id = ${idOf(email)}`,
+    );
+    expect((await finish(b, totpCodeAt(late, Date.now()))).json()).toMatchObject({
+      code: 'MFA_NOT_STARTED',
+    });
+  });
+
+  it('wrong codes for the new phone are slowed down like any other code', async () => {
+    const { b } = await withMfa();
+    const next = await begin(b);
+    const answers: number[] = [];
+    for (let i = 0; i < 8; i++) answers.push((await finish(b, '000000')).statusCode);
+    expect(answers[0]).toBe(401);
+    expect(answers.at(-1)).toBe(429);
+    expect((await finish(b, totpCodeAt(next, Date.now()))).statusCode).toBe(429);
+  });
+
+  it('turns it off with the password, ends the other devices and the standing of the code', async () => {
+    const { b, email, secret } = await withMfa();
+    const other = await second(email, totpCodeAt(secret, Date.now() + 30_000));
+    expect((await turnOff(b, 'not-the-current-one')).json()).toMatchObject({
+      code: 'PASSWORD_REJECTED',
+      errors: [{ pointer: '/body/currentPassword', code: 'wrong_password' }],
+    });
+    expect((await turnOff(b)).statusCode).toBe(204);
+    expect((await other.b.call('GET', '/me')).statusCode).toBe(401);
+    expect((await b.call('GET', '/me')).json()).toMatchObject({
+      user: { mfaEnabled: false, mfaEnabledAt: null, backupCodesLeft: 0 },
+      session: { mfaFresh: false },
+    });
+    expect((await sessionRow(b.session))?.['aal']).toBe(1);
+    expect((await signIn(email)).r.json()).toMatchObject({ next: 'done' });
+    expect(identity.email.last('mfa_turned_off', email)).toBeDefined();
+    // It can be turned on again.
+    expect((await b.call('POST', '/auth/mfa/enroll')).statusCode).toBe(200);
+  });
+
+  it('wants a password that is long enough on its own first (REQ-ACC-12)', async () => {
+    const { b } = await withMfa();
+    const short = 'zzyy-xxww-1';
+    const changed = await b.call('PUT', '/me/password', {
+      currentPassword: GOOD_PASSWORD,
+      newPassword: short,
+    });
+    expect(changed.statusCode).toBe(204);
+    expect((await turnOff(b, short)).json()).toMatchObject({
+      code: 'PASSWORD_REJECTED',
+      errors: [{ pointer: '/body/currentPassword', code: 'too_short' }],
+    });
+    expect((await b.call('GET', '/me')).json()).toMatchObject({ user: { mfaEnabled: true } });
+  });
+
+  it('is refused for roles that need it, in any lab, and for platform owners', async () => {
+    for (const role of ['lab_admin', 'pathologist', 'auditor']) {
+      const { b, email } = await withMfa();
+      await labWith(idOf(email), 'receptionist');
+      await labWith(idOf(email), role);
+      expect((await turnOff(b)).json(), role).toMatchObject({ code: 'MFA_NEEDED_BY_ROLE' });
+    }
+    const { b, email } = await withMfa();
+    await labWith(idOf(email), 'lab_technician');
+    await asOwner(sql`INSERT INTO platform.owners (user_id) VALUES (${idOf(email)})`);
+    expect((await turnOff(b)).json()).toMatchObject({ code: 'MFA_NEEDED_BY_ROLE' });
+    await asOwner(sql`DELETE FROM platform.owners WHERE user_id = ${idOf(email)}`);
+    expect((await turnOff(b)).statusCode).toBe(204);
   });
 });
 

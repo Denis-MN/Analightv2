@@ -16,7 +16,7 @@ const REQUEST_ID = /^[A-Za-z0-9._:-]{1,128}$/;
 const DIGEST = /^[0-9a-f]{64}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export type TokenPurpose = 'verify_email' | 'reset_password' | 'setup_account' | 'invitation';
+export type TokenPurpose = 'verify_email' | 'reset_password' | 'invitation';
 export type SessionState = 'mfa_pending' | 'active' | 'locked';
 export type UserStatus = 'active' | 'disabled';
 
@@ -32,6 +32,7 @@ export interface UserProfile {
   readonly fullName: string;
   readonly status: UserStatus;
   readonly mfaEnabled: boolean;
+  readonly mfaEnabledAt: Date | null;
   readonly emailVerified: boolean;
   readonly codesLeft: number;
   readonly phone: string | null;
@@ -71,7 +72,8 @@ export interface DeviceSession {
   readonly expiresAt: Date;
   readonly sharedComputer: boolean;
   readonly userAgent: string | null;
-  readonly ip: string | null;
+  /** The lab it opened last. A pointer only: check it with withTenant(). */
+  readonly lastLabId: string | null;
 }
 
 export interface MfaFactor {
@@ -121,10 +123,11 @@ export interface IdentityStore {
     phone: string | null;
   }): Promise<boolean>;
   userProfile(userId: string): Promise<UserProfile | null>;
-  /** Fields left out stay as they are. A null phone takes it off. */
+  /** Fields left out stay as they are. A null phone takes it off. Records the change. */
   updateProfile(
     userId: string,
     changes: { fullName?: string | undefined; phone?: string | null | undefined },
+    from: Pick<AuthEvent, 'sessionId' | 'ip' | 'userAgent'>,
   ): Promise<boolean>;
   markEmailVerified(userId: string): Promise<void>;
 
@@ -145,6 +148,19 @@ export interface IdentityStore {
   mfaBegin(userId: string, secretEnc: string, keyId: string): Promise<boolean>;
   mfaEnable(userId: string, step: number, codeHashes: readonly string[]): Promise<boolean>;
   mfaAcceptStep(userId: string, step: number): Promise<boolean>;
+  /** Puts a new secret beside the one in use. False when two-step sign in is off. */
+  mfaMoveBegin(userId: string, secretEnc: string, keyId: string): Promise<boolean>;
+  /** The waiting secret, for 15 minutes. */
+  mfaMoveGet(userId: string): Promise<{ secretEnc: string; keyId: string } | null>;
+  /** Swaps the secrets and the backup codes. False if another move started since. */
+  mfaMoveFinish(
+    userId: string,
+    secretEnc: string,
+    step: number,
+    codeHashes: readonly string[],
+  ): Promise<boolean>;
+  /** Removes the secret and codes. False when it is off, or for a platform owner. */
+  mfaTurnOff(userId: string): Promise<boolean>;
   useRecoveryCode(userId: string, codeHash: string): Promise<boolean>;
   /** Every old code stops. False when two-step sign in is off. */
   replaceRecoveryCodes(userId: string, codeHashes: readonly string[]): Promise<boolean>;
@@ -183,8 +199,11 @@ export interface IdentityStore {
   /** Makes the change. The old address, or null when it can't be made. */
   confirmEmailChange(userId: string, confirmHash: string): Promise<string | null>;
   peekEmailChangeCancel(cancelHash: string): Promise<{ userId: string; oldEmail: string } | null>;
-  /** Puts the old address back and ends every session and open link. True once per link. */
-  cancelEmailChange(cancelHash: string): Promise<boolean>;
+  /**
+   * Puts the old address back and ends every session and open link. The new
+   * addresses to tell, or null when the link does nothing.
+   */
+  cancelEmailChange(cancelHash: string): Promise<readonly string[] | null>;
 
   /** The labs this person has a membership in. Pointers only: check each with withTenant(). */
   labsOfUser(userId: string): Promise<string[]>;
@@ -248,9 +267,11 @@ type Column =
   | 'ip'
   | 'key_id'
   | 'last_activity_at'
+  | 'last_lab_id'
   | 'last_step'
   | 'matched_previous'
   | 'mfa_enabled'
+  | 'mfa_enabled_at'
   | 'mfa_verified_at'
   | 'n'
   | 'not_before'
@@ -265,6 +286,7 @@ type Column =
   | 'shared_computer'
   | 'state'
   | 'status'
+  | 'told'
   | 'tenant_id'
   | 'user_agent'
   | 'user_id';
@@ -314,15 +336,19 @@ function storeFor(client: PoolClient): IdentityStore {
         mfaEnabled: r.mfa_enabled === true,
         emailVerified: r.email_verified === true,
         codesLeft: Number(r.codes_left),
+        mfaEnabledAt: dateOrNull(r.mfa_enabled_at),
         phone: textOrNull(r.phone),
       };
     },
-    updateProfile(userId, changes) {
-      return flag('SELECT identity.profile_update($1, $2, $3, $4) AS ok', [
+    updateProfile(userId, changes, from) {
+      return flag('SELECT identity.profile_update($1, $2, $3, $4, $5, $6::inet, $7) AS ok', [
         uuid(userId),
         changes.fullName ?? null,
         changes.phone !== undefined,
         changes.phone ?? null,
+        from.sessionId === null ? null : uuid(from.sessionId),
+        from.ip,
+        from.userAgent,
       ]);
     },
     async markEmailVerified(userId) {
@@ -412,7 +438,7 @@ function storeFor(client: PoolClient): IdentityStore {
         expiresAt: date(r.expires_at),
         sharedComputer: r.shared_computer === true,
         userAgent: textOrNull(r.user_agent),
-        ip: textOrNull(r.ip),
+        lastLabId: textOrNull(r.last_lab_id),
       }));
     },
     revokeOwnSession(userId, sessionId) {
@@ -444,6 +470,28 @@ function storeFor(client: PoolClient): IdentityStore {
     },
     mfaAcceptStep(userId, step) {
       return flag('SELECT identity.mfa_accept_step($1, $2) AS ok', [uuid(userId), step]);
+    },
+    mfaMoveBegin(userId, secretEnc, keyId) {
+      return flag('SELECT identity.mfa_move_begin($1, $2, $3) AS ok', [
+        uuid(userId),
+        secretEnc,
+        keyId,
+      ]);
+    },
+    async mfaMoveGet(userId) {
+      const r = await one('SELECT * FROM identity.mfa_move_get($1)', [uuid(userId)]);
+      return r ? { secretEnc: text(r.secret_enc), keyId: text(r.key_id) } : null;
+    },
+    mfaMoveFinish(userId, secretEnc, step, codeHashes) {
+      return flag('SELECT identity.mfa_move_finish($1, $2, $3, $4) AS ok', [
+        uuid(userId),
+        secretEnc,
+        step,
+        codeHashes.map(digest),
+      ]);
+    },
+    mfaTurnOff(userId) {
+      return flag('SELECT identity.mfa_turn_off($1) AS ok', [uuid(userId)]);
     },
     useRecoveryCode(userId, codeHash) {
       return flag('SELECT identity.recovery_code_use($1, $2) AS ok', [
@@ -517,8 +565,9 @@ function storeFor(client: PoolClient): IdentityStore {
       ]);
       return r ? { userId: text(r.user_id), oldEmail: text(r.old_email) } : null;
     },
-    cancelEmailChange(cancelHash) {
-      return flag('SELECT identity.email_change_cancel($1) AS ok', [digest(cancelHash)]);
+    async cancelEmailChange(cancelHash) {
+      const r = await one('SELECT identity.email_change_cancel($1) AS told', [digest(cancelHash)]);
+      return (r?.told ?? null) as string[] | null;
     },
 
     async labsOfUser(userId) {

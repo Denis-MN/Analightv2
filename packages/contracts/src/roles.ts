@@ -234,6 +234,9 @@ export function canGrant(granter: ReadonlySet<Permission>, role: RoleKey): boole
   return ROLE_PERMISSIONS[role].every((p) => SIGN_OFF_PERMISSIONS.has(p) || granter.has(p));
 }
 
+/** Nobody holding one of these can turn two-step sign in off (REQ-ACC-15, D-37, SEC-C-35). */
+export const MFA_ROLES: readonly RoleKey[] = ['lab_admin', 'pathologist', 'auditor'];
+
 /** The roles this member may hand out, for the invite dialog. */
 export function grantableRoles(granter: ReadonlySet<Permission>): RoleKey[] {
   return ROLE_KEYS.filter((r) => canGrant(granter, r));

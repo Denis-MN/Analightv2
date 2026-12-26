@@ -29,6 +29,8 @@ export const EMAIL_TTL_SECONDS: Readonly<Record<Email['kind'], number>> = {
   reset_password: 30 * 60,
   password_changed: DAY,
   backup_codes_replaced: DAY,
+  mfa_moved: DAY,
+  mfa_turned_off: DAY,
   platform_owner_added: DAY,
   failed_sign_ins: DAY,
   session_reuse: DAY,
@@ -38,6 +40,7 @@ export const EMAIL_TTL_SECONDS: Readonly<Record<Email['kind'], number>> = {
   email_change_asked: DAY,
   email_changed: DAY,
   email_change_cancelled: DAY,
+  email_change_undone: DAY,
 };
 
 export interface EmailQueue {

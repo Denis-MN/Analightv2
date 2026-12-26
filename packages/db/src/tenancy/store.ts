@@ -130,6 +130,11 @@ export async function findOwnMembership(tx: TenantDb): Promise<OwnMembership | n
   };
 }
 
+/** Notes on the caller's session that it opened this lab, for their device list (A-01). */
+export async function rememberOpened(tx: TenantDb, sessionId: string): Promise<void> {
+  await tx.execute(sql`SELECT identity.session_opened_lab(${sessionId})`);
+}
+
 /** True when the calling user is the one active Lab Admin of the current lab (REQ-ACC-10). */
 export async function isOnlyLabAdmin(tx: TenantDb): Promise<boolean> {
   const [r] = await rows(
@@ -322,6 +327,7 @@ export async function setMemberStatus(
   );
   if ((r.rowCount ?? 0) !== 1) return false;
   if (to === 'removed') await revokeAllRoles(tx, membershipId);
+  if (to !== 'active') await revokeInvitationsFrom(tx, membershipId);
   return true;
 }
 
@@ -437,6 +443,31 @@ export async function revokeInvitation(tx: TenantDb, id: string): Promise<boolea
   if (!r) return false;
   await tx.execute(sql`SELECT identity.invitation_void(${str(r['token_hash'])})`);
   return true;
+}
+
+/**
+ * Ends the waiting invitations this member sent, and their links. For when they
+ * lose the right to invite, so nobody comes back through an address they invited
+ * earlier (SEC-C-58).
+ */
+export async function revokeInvitationsFrom(tx: TenantDb, membershipId: string): Promise<void> {
+  const sent = await rows(
+    tx,
+    sql`SELECT i.id FROM app.invitations i JOIN app.memberships m ON m.user_id = i.invited_by
+         WHERE m.id = ${membershipId} AND i.status = 'pending' ORDER BY i.id`,
+  );
+  for (const r of sent) await revokeInvitation(tx, str(r['id']));
+}
+
+/** The roles a person holds in this lab now. None unless their membership is active. */
+export async function activeRolesOf(tx: TenantDb, userId: string): Promise<string[]> {
+  const found = await rows(
+    tx,
+    sql`SELECT r.role::text AS role FROM app.memberships m
+          JOIN app.membership_roles r ON r.tenant_id = m.tenant_id AND r.membership_id = m.id
+         WHERE m.user_id = ${userId} AND m.status = 'active' AND r.revoked_at IS NULL`,
+  );
+  return found.map((r) => str(r['role']));
 }
 
 /** A pending, unexpired invitation by its token hash, for acceptance. */

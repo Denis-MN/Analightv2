@@ -104,6 +104,26 @@ function words(email: Email): { subject: string; body: string[] } {
           NOT_YOU,
         ],
       };
+    case 'mfa_moved':
+      return {
+        subject: 'Two-step sign in moved to a new phone',
+        body: [
+          `Codes for your ${PRODUCT_NAME} account now come from a different authenticator app. The old one and your old backup codes no longer work.`,
+          when(email.at),
+          "If this wasn't you, set a new password now, then contact LabFlow support:",
+          email.resetLink,
+        ],
+      };
+    case 'mfa_turned_off':
+      return {
+        subject: 'Two-step sign in is off',
+        body: [
+          `Two-step sign in was turned off for your ${PRODUCT_NAME} account. Only your password protects it now.`,
+          when(email.at),
+          "If this wasn't you, set a new password now, then turn two-step sign in on again:",
+          email.resetLink,
+        ],
+      };
     case 'platform_owner_added':
       return {
         subject: `You are now a platform owner of ${PRODUCT_NAME}`,
@@ -179,8 +199,16 @@ function words(email: Email): { subject: string; body: string[] } {
         subject: 'Your email address stays the same',
         body: [
           `The change of email address on your ${PRODUCT_NAME} account was cancelled. Your account uses this address, and every device was signed out.`,
-          "If you didn't ask for that change, someone else knows your password. Set a new one now:",
+          'Your old password no longer works, because whoever asked for the change knew it. Set a new one here:',
           email.resetLink,
+        ],
+      };
+    case 'email_change_undone':
+      return {
+        subject: 'The change to this address was cancelled',
+        body: [
+          `Someone asked to use this address for a ${PRODUCT_NAME} account. That was cancelled from the account's own address, so the account doesn't use this one.`,
+          "You don't need to do anything.",
         ],
       };
     case 'invitation':

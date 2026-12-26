@@ -85,9 +85,23 @@ Hello,
 
 The change of email address on your LabFlow account was cancelled. Your account uses this address, and every device was signed out.
 
-If you didn't ask for that change, someone else knows your password. Set a new one now:
+Your old password no longer works, because whoever asked for the change knew it. Set a new one here:
 
 https://app.example.test/forgot-password
+
+LabFlow, built by Analight
+This is an automatic email. Nobody reads replies to it.
+"
+`;
+
+exports[`renderEmail() > email_change_undone 1`] = `
+"Subject: The change to this address was cancelled
+
+Hello,
+
+Someone asked to use this address for a LabFlow account. That was cancelled from the account's own address, so the account doesn't use this one.
+
+You don't need to do anything.
 
 LabFlow, built by Analight
 This is an automatic email. Nobody reads replies to it.
@@ -148,6 +162,42 @@ https://app.example.test/x#t=synthetic-token
 The link lasts 72 hours and only works for this email address.
 
 If you don't know this person or lab, ignore this email.
+
+LabFlow, built by Analight
+This is an automatic email. Nobody reads replies to it.
+"
+`;
+
+exports[`renderEmail() > mfa_moved 1`] = `
+"Subject: Two-step sign in moved to a new phone
+
+Hello,
+
+Codes for your LabFlow account now come from a different authenticator app. The old one and your old backup codes no longer work.
+
+When: 25 Dec 2026, 10:42 (East Africa Time)
+
+If this wasn't you, set a new password now, then contact LabFlow support:
+
+https://app.example.test/forgot-password
+
+LabFlow, built by Analight
+This is an automatic email. Nobody reads replies to it.
+"
+`;
+
+exports[`renderEmail() > mfa_turned_off 1`] = `
+"Subject: Two-step sign in is off
+
+Hello,
+
+Two-step sign in was turned off for your LabFlow account. Only your password protects it now.
+
+When: 25 Dec 2026, 10:42 (East Africa Time)
+
+If this wasn't you, set a new password now, then turn two-step sign in on again:
+
+https://app.example.test/forgot-password
 
 LabFlow, built by Analight
 This is an automatic email. Nobody reads replies to it.

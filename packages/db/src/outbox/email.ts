@@ -15,6 +15,9 @@ export type IdentityEmail =
   | { kind: 'password_changed'; to: string; at: string }
   /** The old codes stopped (P1-01b). */
   | { kind: 'backup_codes_replaced'; to: string; at: string }
+  /** Two-step sign in now uses another phone, or is off (P1-01b). */
+  | { kind: 'mfa_moved'; to: string; at: string; resetLink: string }
+  | { kind: 'mfa_turned_off'; to: string; at: string; resetLink: string }
   /** To each of the first two platform owners (P1-01d). */
   | { kind: 'platform_owner_added'; to: string; resetLink: string }
   | { kind: 'failed_sign_ins'; to: string; at: string; resetLink: string }
@@ -28,7 +31,9 @@ export type IdentityEmail =
   /** To the old address: the change was made. */
   | { kind: 'email_changed'; to: string; at: string }
   /** To the old address: it is the account's address again. */
-  | { kind: 'email_change_cancelled'; to: string; resetLink: string };
+  | { kind: 'email_change_cancelled'; to: string; resetLink: string }
+  /** To the new address: the change to it was cancelled (SEC-C-60). */
+  | { kind: 'email_change_undone'; to: string };
 
 /** P0-08. Lab name, inviter name and roles only. */
 export interface InvitationEmail {
