@@ -32,6 +32,7 @@ describe('loadConfig', () => {
       captchaCost: 1000,
       captchaMaxCounter: 5000,
       authMinResponseMs: 400,
+      picturesUrl: 'http://127.0.0.1:3100',
       storage: {
         endpoint: DB.S3_ENDPOINT,
         region: DB.S3_REGION,

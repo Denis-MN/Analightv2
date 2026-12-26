@@ -90,23 +90,84 @@ describe('pictures (P1-01b)', () => {
     expect((await put(1_398_000, 'leave')).status).toBe(413);
   });
 
-  it('has an image library that works here and opens only PNG and JPEG', () => {
-    const r = inside('api', [
+  it('cleans one from the API, in a service of its own that opens only PNG and JPEG', () => {
+    const drawn = inside('pictures', [
       'node',
       '--input-type=module',
       '-e',
-      `const { cleanSignature } = await import('/app/apps/api/dist/files/signature.js');
-       const { createRequire } = await import('node:module');
+      `const { createRequire } = await import('node:module');
+       await import('/app/apps/api/dist/pictures/clean.js');
        const sharp = createRequire('/app/apps/api/dist/main.js')('sharp');
-       const ink = await sharp({ create: { width: 90, height: 30, channels: 3, background: '#111111' } }).png().toBuffer();
-       const page = await sharp({ create: { width: 400, height: 200, channels: 3, background: '#ffffff' } })
-         .composite([{ input: ink, left: 50, top: 50 }]).jpeg().toBuffer();
-       const m = await sharp(await cleanSignature(page)).metadata();
        const svg = await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>')).png().toBuffer().then(() => 'opened', () => 'refused');
-       console.log(m.format, m.width < 110, svg);`,
+       const ink = await sharp({ create: { width: 90, height: 30, channels: 3, background: '#111111' } }).png().toBuffer();
+       const page = await sharp({ create: { width: 4000, height: 3000, channels: 3, background: '#ffffff' } })
+         .composite([{ input: ink, left: 50, top: 50 }]).jpeg().toBuffer();
+       console.log(JSON.stringify({ svg, page: page.toString('base64') }));`,
     ]);
-    expect(r.out.trim(), r.err).toBe('png true refused');
+    const { svg, page } = JSON.parse(drawn.out) as { svg: string; page: string };
+    expect(svg).toBe('refused');
+    const cleaned = script(
+      'api',
+      `const { pictureService } = await import('/app/apps/api/dist/pictures/client.js');
+       const out = await pictureService(process.env.PICTURES_URL).cleanSignature(Buffer.from('${page}', 'base64'));
+       console.log(JSON.stringify([out.toString('latin1', 1, 4), out.length > 60]));`,
+    );
+    expect(cleaned).toEqual(['PNG', true]);
   });
+
+  it('keeps the image library, the secrets and the network apart (SEC-C-62)', () => {
+    // What every process in the container has loaded and was started with.
+    const look = (service: string) => {
+      const r = inside(service, ['sh', '-c', 'cat /proc/[0-9]*/maps; echo; echo ENV; cat /proc/[0-9]*/environ | tr "\\\\0" "\\\\n"']); // prettier-ignore
+      const [maps = '', env = ''] = r.out.split('\nENV\n');
+      return { library: maps.includes('vips'), names: env.split('\n').map((l) => l.split('=')[0]) };
+    };
+    const api = look('api');
+    expect(api.library).toBe(false);
+    expect(api.names).toContain('DATABASE_URL');
+    const pictures = look('pictures');
+    expect(pictures.library).toBe(true);
+    expect(pictures.names).toContain('PICTURES_PORT');
+    expect(
+      pictures.names.filter((n) => /URL|SECRET|KEY|TOKEN|PASSWORD|SMTP|S3/.test(n ?? '')),
+    ).toEqual([]);
+
+    // By address, one at a time: a name that isn't found would prove little.
+    const at = (service: string, port: number) => {
+      const joined = inspect(`labflow-prod-${service}-1`, '.NetworkSettings.Networks') as Record<
+        string,
+        { IPAddress: string }
+      >;
+      return Object.values(joined).map((n) => ({ service, host: n.IPAddress, port }));
+    };
+    const targets = [
+      ...at('api', 3000),
+      ...at('postgres', 5432),
+      ...at('gotrue', 9999),
+      ...at('objectstore', 9000),
+      ...at('mailpit', 1025),
+      ...at('web', 8080),
+      { service: 'internet', host: '1.1.1.1', port: 80 },
+    ];
+    const probe = `
+      const net = require('node:net');
+      const reaches = ({ host, port }) => new Promise((done) => {
+        const s = net.connect({ host, port, timeout: 1500 });
+        const end = (yes) => { s.destroy(); done(yes); };
+        s.on('connect', () => end(true)).on('error', () => end(false)).on('timeout', () => end(false));
+      });
+      (async () => {
+        const found = [];
+        for (const t of ${JSON.stringify(targets)}) if (await reaches(t)) found.push(t.service);
+        console.log(JSON.stringify(found));
+      })();`;
+    const found = (service: string) =>
+      JSON.parse(inside(service, ['node', '-e', probe]).out) as string[];
+    // The API is its only neighbour, and there it is a stranger like any other.
+    expect(found('pictures')).toEqual(['api']);
+    // The same probe finds them from where they can be found.
+    expect(found('worker')).toEqual(expect.arrayContaining(['postgres', 'gotrue', 'objectstore']));
+  }, 40_000);
 });
 
 describe('the login service', () => {
@@ -306,7 +367,16 @@ describe('the storage keys (SEC-C-36, architecture/20)', () => {
 });
 
 describe('the containers', () => {
-  const NAMES = ['api', 'worker', 'web', 'postgres', 'gotrue', 'objectstore', 'mailpit'];
+  const NAMES = [
+    'api',
+    'pictures',
+    'worker',
+    'web',
+    'postgres',
+    'gotrue',
+    'objectstore',
+    'mailpit',
+  ];
 
   it.each(NAMES)('%s is healthy', (name) => {
     expect(inspect(`labflow-prod-${name}-1`, '.State.Health.Status')).toBe('healthy');

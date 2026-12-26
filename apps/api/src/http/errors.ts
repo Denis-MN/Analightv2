@@ -10,6 +10,7 @@ import {
   type Problem,
 } from '@labflow/contracts';
 import { StorageError } from '../files/storage.js';
+import { PictureServiceError } from '../pictures/client.js';
 
 /** Extra parts of a problem: a Retry-After header and the captcha hint (P0-07). */
 export interface ProblemExtra {
@@ -100,8 +101,8 @@ export function installErrorHandlers(app: FastifyInstance): void {
     const code = frameworkCode(error) ?? databaseRuleCode(error);
     if (code) return sendProblem(request, reply, code);
     request.log.error({ err: error }, 'request.failed');
-    // File storage being down is not a fault in the request. Trying later helps.
-    const down = error instanceof StorageError;
+    // File storage or the picture service being down is not a fault in the request. Trying later helps.
+    const down = error instanceof StorageError || error instanceof PictureServiceError;
     return sendProblem(request, reply, down ? 'SERVICE_UNAVAILABLE' : 'INTERNAL_ERROR');
   });
   app.setNotFoundHandler((request, reply) => sendProblem(request, reply, 'NOT_FOUND'));

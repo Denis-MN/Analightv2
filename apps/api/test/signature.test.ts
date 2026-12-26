@@ -2,7 +2,8 @@
 // plain shapes, never a real signature (D-45).
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
-import { cleanSignature, SignatureRefusedError } from '../src/files/signature.js';
+import { cleanSignature } from '../src/pictures/clean.js';
+import { SignatureRefusedError } from '../src/pictures/client.js';
 
 const block = (width: number, height: number, background: string) =>
   sharp({ create: { width, height, channels: 3, background } })

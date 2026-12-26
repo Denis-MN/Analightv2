@@ -25,6 +25,7 @@ import {
   STATE_HEADER,
   testIdentity,
   WEB_ORIGIN,
+  testPictures,
 } from '../helpers.js';
 
 let db: Database;
@@ -144,6 +145,7 @@ beforeEach(async () => {
     database: db,
     identity,
     storage: new MemoryStorage(),
+    pictures: testPictures,
     authenticator: headerSessions,
     webOrigins: [WEB_ORIGIN],
     logLevel: 'silent',

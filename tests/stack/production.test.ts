@@ -42,7 +42,7 @@ const env = (name: string): Record<string, string | number> => services[name]?.e
 
 describe('docker-compose.prod.yml', () => {
   it('has the whole system, and the one-off commands on their own', () => {
-    expect(running.map(([n]) => n).sort()).toEqual(['api', 'gotrue', 'mailpit', 'objectstore', 'postgres', 'web', 'worker']); // prettier-ignore
+    expect(running.map(([n]) => n).sort()).toEqual(['api', 'gotrue', 'mailpit', 'objectstore', 'pictures', 'postgres', 'web', 'worker']); // prettier-ignore
     expect(all.length - running.length).toBe(3);
     expect(services['migrate']?.profiles).toEqual(['setup']);
     expect(services['platform-owners']?.profiles).toEqual(['setup']);
@@ -66,7 +66,7 @@ describe('docker-compose.prod.yml', () => {
     }
     const total = running.reduce((sum, [, s]) => sum + Number.parseInt(s.mem_limit ?? '', 10), 0);
     // With the local stack (960 MB) it still fits Docker's 4 GB (doc 18).
-    expect(total).toBeLessThanOrEqual(1536);
+    expect(total).toBeLessThanOrEqual(1792);
   });
 
   it.each(ours)('%s: read only, with no source mounted', (_name, s) => {
@@ -79,7 +79,8 @@ describe('docker-compose.prod.yml', () => {
   });
 
   it('starts the app only when what it needs is healthy', () => {
-    for (const [name, s] of ours.filter(([, o]) => !o.profiles)) {
+    // The picture service needs nothing.
+    for (const [name, s] of ours.filter(([n, o]) => !o.profiles && n !== 'pictures')) {
       const needs = Object.values(s.depends_on ?? {});
       expect(needs.length, name).toBeGreaterThan(0);
       for (const n of needs) expect(n.condition, name).toBe('service_healthy');
@@ -100,6 +101,17 @@ describe('docker-compose.prod.yml', () => {
       expect(services[name]?.networks, name).toEqual(['data']);
       expect(services[name]?.ports, name).toBeUndefined();
     }
+  });
+
+  it('gives the picture service no secrets, no files and no neighbour but the API (SEC-C-62)', () => {
+    const s = services['pictures'];
+    expect(s?.environment).toEqual({ PICTURES_HOST: '0.0.0.0', PICTURES_PORT: 3100 });
+    expect(s?.volumes).toEqual([]);
+    expect(s?.ports).toBeUndefined();
+    expect(s?.networks).toEqual(['pictures']);
+    expect(networks['pictures']?.internal).toBe(true);
+    const near = all.filter(([, o]) => Object.values(o.networks ?? {}).includes('pictures'));
+    expect(near.map(([n]) => n).sort()).toEqual(['api', 'pictures']);
   });
 
   it('checks the database certificate on every connection (SEC-C-14)', () => {
