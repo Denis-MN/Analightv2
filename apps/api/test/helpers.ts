@@ -14,7 +14,7 @@ import {
   type TenantDb,
 } from '@labflow/db';
 import { buildApp, type AppOptions } from '../src/app.js';
-import type { FileStorage } from '../src/files/storage.js';
+import { StorageError, type FileStorage } from '../src/files/storage.js';
 import type { Authenticator, Membership, MembershipSource, Session } from '../src/http/guards.js';
 import { bundledList } from '../src/identity/breached.js';
 import { altcha } from '../src/identity/captcha.js';
@@ -149,8 +149,13 @@ export class MemoryStorage implements FileStorage {
     return this.down ? Promise.reject(new Error('storage is down')) : Promise.resolve();
   }
   put(o: { key: string; body: Uint8Array }): Promise<void> {
+    if (this.down) return Promise.reject(new StorageError('storage is down'));
     this.objects.set(o.key, o.body);
     return Promise.resolve();
+  }
+  get(o: { key: string }): Promise<Uint8Array> {
+    const body = this.down ? undefined : this.objects.get(o.key);
+    return body ? Promise.resolve(body) : Promise.reject(new StorageError('no such object'));
   }
   signedDownload(o: { key: string; expiresInSeconds: number }) {
     return {

@@ -72,6 +72,41 @@ describe('the web server', () => {
   });
 });
 
+describe('pictures (P1-01b)', () => {
+  const put = (size: number) =>
+    fetch(`${WEB}/api/v1/labs/00000000-0000-4000-8000-000000000001/me/signature`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', origin: WEB },
+      body: JSON.stringify({ image: 'A'.repeat(size) }),
+    });
+
+  it('lets a 1 MB picture through to the API, and stops anything over 2 MB', async () => {
+    // 403: it reached the API, which wants a session first. nginx would say 413.
+    const fits = await put(1_398_000);
+    expect(fits.status).toBe(403);
+    expect(fits.headers.get('content-type')).toContain('problem+json');
+    expect((await put(2_200_000)).status).toBe(413);
+  });
+
+  it('has an image library that works here and opens only PNG and JPEG', () => {
+    const r = inside('api', [
+      'node',
+      '--input-type=module',
+      '-e',
+      `const { cleanSignature } = await import('/app/apps/api/dist/files/signature.js');
+       const { createRequire } = await import('node:module');
+       const sharp = createRequire('/app/apps/api/dist/main.js')('sharp');
+       const ink = await sharp({ create: { width: 90, height: 30, channels: 3, background: '#111111' } }).png().toBuffer();
+       const page = await sharp({ create: { width: 400, height: 200, channels: 3, background: '#ffffff' } })
+         .composite([{ input: ink, left: 50, top: 50 }]).jpeg().toBuffer();
+       const m = await sharp(await cleanSignature(page)).metadata();
+       const svg = await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>')).png().toBuffer().then(() => 'opened', () => 'refused');
+       console.log(m.format, m.width < 110, svg);`,
+    ]);
+    expect(r.out.trim(), r.err).toBe('png true refused');
+  });
+});
+
 describe('the login service', () => {
   it('refuses public sign up (REQ-ACC-21, CTL-23)', () => {
     const status = script(

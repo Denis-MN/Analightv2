@@ -52,6 +52,8 @@ ${secure}
   # The API sets its own headers. What the caller claims about its address or
   # origin is replaced or dropped, never passed on.
   location /api/ {
+    # The API has its own, smaller limit for each route.
+    client_max_body_size 2m;
     proxy_pass http://labflow_api;
     proxy_http_version 1.1;
     proxy_set_header Connection "";

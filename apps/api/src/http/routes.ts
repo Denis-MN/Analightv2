@@ -222,6 +222,7 @@ export function addRoute<const C extends RouteContract>(
     method: contract.method,
     url: API_PREFIX + contract.path,
     config: { [ROUTE_MARK]: contract },
+    ...(contract.maxBodyBytes ? { bodyLimit: contract.maxBodyBytes } : {}),
     handler: async (request, reply) => {
       const { session, lab } = await authorise(request, reply);
 

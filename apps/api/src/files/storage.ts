@@ -1,7 +1,7 @@
 // Private object storage behind an adapter (P0-09, REQ-TEN-05, ADR-016).
 //
 // Speaks the S3 API with Signature Version 4: RustFS on a laptop, an S3
-// compatible service in Kenya in staging and production. Only the two calls
+// compatible service in Kenya in staging and production. Only the few calls
 // we need are here, so there is no SDK to audit and update.
 //
 // Every call names the lab and refuses a key outside that lab's prefix. The
@@ -26,6 +26,8 @@ export interface FileStorage {
   put(
     object: StoredObject & { readonly body: Uint8Array; readonly mimeType: string },
   ): Promise<void>;
+  /** The bytes of one small file, for the API's own use. */
+  get(object: StoredObject): Promise<Uint8Array>;
   /** A link that works without a session until it expires. Never log it. */
   signedDownload(
     object: StoredObject & {
@@ -77,6 +79,16 @@ export function s3Storage(options: S3Options): FileStorage {
       if (!response.ok) {
         throw new StorageError(`object storage refused the file (${String(response.status)})`);
       }
+    },
+
+    async get(object) {
+      pathOf(object);
+      const response = await s3Request(options, { method: 'GET', key: object.key });
+      if (!response.ok) {
+        await response.body?.cancel();
+        throw new StorageError(`object storage has no such file (${String(response.status)})`);
+      }
+      return new Uint8Array(await response.arrayBuffer());
     },
 
     signedDownload(object) {
