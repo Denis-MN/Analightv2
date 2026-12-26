@@ -5,6 +5,7 @@ const VARIANTS = {
   primary: 'bg-primary text-on-primary not-disabled:hover:bg-primary-hover',
   secondary: 'border border-line-strong bg-surface text-ink not-disabled:hover:bg-sunken',
   danger: 'bg-danger text-on-primary',
+  dangerOutline: 'border border-danger bg-surface text-danger not-disabled:hover:bg-badge-red-bg',
 } as const;
 
 const SHAPE =

@@ -131,6 +131,12 @@ export function AccountMenu({
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal container={portal}>
         <DropdownMenu.Content align="start" side="top" sideOffset={6} className={MENU}>
+          <DropdownMenu.Item
+            className={ITEM}
+            onSelect={() => void navigate({ to: '/account/profile' })}
+          >
+            Your account
+          </DropdownMenu.Item>
           {!mfaEnabled && (
             <DropdownMenu.Item
               className={ITEM}

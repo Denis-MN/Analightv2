@@ -9,10 +9,10 @@ const WORDS: Readonly<Record<string, string>> = {
 };
 
 /** Why the API refused the password, or null when that wasn't the problem. */
-export function passwordProblem(error: ApiError): string | null {
-  const field = error.fields.find((f) => f.pointer === '/body/password');
-  if (error.code !== 'PASSWORD_REJECTED' || !field) return null;
-  return WORDS[field.code] ?? field.message;
+export function passwordProblem(error: ApiError, field = 'password'): string | null {
+  const wrong = error.fields.find((f) => f.pointer === `/body/${field}`);
+  if (error.code !== 'PASSWORD_REJECTED' || !wrong) return null;
+  return WORDS[wrong.code] ?? wrong.message;
 }
 
 export interface Strength {

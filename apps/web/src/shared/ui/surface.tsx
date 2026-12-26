@@ -12,7 +12,7 @@ export function ButtonLink({
   variant = 'primary',
   children,
 }: {
-  readonly to: '/labs' | '/login';
+  readonly to: '/labs' | '/login' | '/forgot-password' | '/account/profile';
   readonly variant?: 'primary' | 'secondary';
   readonly children: ReactNode;
 }) {
@@ -74,6 +74,15 @@ export function GoodNote({ children }: { readonly children: ReactNode }) {
   );
 }
 
+/** Something to know before going on. Not an error. */
+export function WarnNote({ children }: { readonly children: ReactNode }) {
+  return <p className="rounded-sm bg-badge-amber-bg px-3 py-2 text-badge-amber-fg">{children}</p>;
+}
+
+export function QuietNote({ children }: { readonly children: ReactNode }) {
+  return <p className="rounded-sm bg-sunken px-3 py-2 text-muted">{children}</p>;
+}
+
 export function Badge({
   tone,
   children,
@@ -98,14 +107,24 @@ export function Badge({
 /** A white card on a workspace page. */
 export function Card({
   title,
+  end,
   children,
 }: {
   readonly title: string;
+  /** On the title row, at the right. */
+  readonly end?: ReactNode;
   readonly children: ReactNode;
 }) {
   return (
     <section className="flex flex-col gap-5 rounded-lg border border-line bg-surface p-6 shadow-sm">
-      <h2 className="text-h3">{title}</h2>
+      {end === undefined ? (
+        <h2 className="text-h3">{title}</h2>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-h3">{title}</h2>
+          {end}
+        </div>
+      )}
       {children}
     </section>
   );

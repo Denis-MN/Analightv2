@@ -3,7 +3,13 @@
 //
 // One story in order, so each step can use what the last one made. It never
 // ticks "I'm not a robot": that box is for people, and has its own tests.
-import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import {
+  expect,
+  test,
+  type APIRequestContext,
+  type BrowserContext,
+  type Page,
+} from '@playwright/test';
 import { Secret, TOTP } from 'otpauth';
 import { logs, MAIL } from '../prod/stack.js';
 import { makeWorld, type Person, type World } from './people.js';
@@ -39,6 +45,30 @@ async function signIn(page: Page, who: Person): Promise<void> {
   await page.getByLabel('Email').fill(who.email);
   await page.getByLabel('Password', { exact: true }).fill(who.password);
   await page.getByRole('button', { name: 'Sign in' }).click();
+}
+
+/** The newest email to this address whose words match, and the link in it. */
+async function mailTo(
+  request: APIRequestContext,
+  address: string,
+  words = /./,
+): Promise<{ readonly link: string }> {
+  let text = '';
+  const look = async (): Promise<boolean> => {
+    const found = await request.get(`${MAIL}/api/v1/search?query=${encodeURIComponent(`to:${address}`)}`); // prettier-ignore
+    for (const { ID } of ((await found.json()) as { messages: { ID: string }[] }).messages) {
+      const one = await request.get(`${MAIL}/api/v1/message/${ID}`);
+      const mail = (await one.json()) as { Text: string; HTML: string };
+      expect(mail.HTML).toBe('');
+      if (words.test(mail.Text)) {
+        text = mail.Text;
+        return true;
+      }
+    }
+    return false;
+  };
+  await expect.poll(look, { timeout: 20_000 }).toBe(true);
+  return { link: /http:\/\/localhost:8080\/\S+/.exec(text)?.[0] ?? '' };
 }
 
 test.beforeAll(async ({ browser }) => {
@@ -102,16 +132,7 @@ test('an invite is emailed by the worker, and its link opens', async ({ browser,
   await expect(adminPage.getByText(invited)).toBeVisible();
 
   // API to outbox to worker to mail server, over TLS with a login.
-  const find = async (): Promise<string | undefined> => {
-    const r = await request.get(`${MAIL}/api/v1/search?query=${encodeURIComponent(`to:${invited}`)}`); // prettier-ignore
-    return ((await r.json()) as { messages: { ID: string }[] }).messages[0]?.ID;
-  };
-  await expect.poll(find, { timeout: 20_000 }).toBeTruthy();
-  const mail = (await (
-    await request.get(`${MAIL}/api/v1/message/${(await find()) ?? ''}`)
-  ).json()) as { Text: string; HTML: string };
-  expect(mail.HTML).toBe('');
-  const link = /http:\/\/localhost:8080\/\S+/.exec(mail.Text)?.[0] ?? '';
+  const { link } = await mailTo(request, invited);
   expect(link).toContain('#');
 
   const other = await browser.newContext();
@@ -137,6 +158,53 @@ test('switching labs changes what the same person may see', async () => {
   await expect(adminPage).toHaveURL(new RegExp(`/l/${world.labB.slug}/dashboard$`));
   // Lab Admin there, Receptionist here.
   await expect(adminPage.getByRole('link', { name: 'Lab settings' })).toHaveCount(0);
+});
+
+test('a person runs their own account: signature, devices and email', async ({ page, request }) => {
+  watch(page);
+  const { labA, technician } = world;
+  const next = `moved-${world.run}@example.test`;
+  await signIn(page, technician);
+  await page.getByRole('button', { name: /^Your account/ }).click();
+  await page.getByRole('menuitem', { name: 'Your account', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Your account' })).toBeVisible();
+
+  await page.getByRole('link', { name: 'Signatures' }).click();
+  await expect(page.getByText('Missing')).toBeVisible();
+  // A picture of a heading: dark on light, and not anyone's signature (D-45).
+  const ink = await page.getByRole('heading', { name: 'Your account' }).screenshot();
+  const picture = { name: 'line.png', mimeType: 'image/png', buffer: ink };
+  await page.getByLabel(`Signature picture for ${labA.name}`).setInputFiles(picture);
+  await expect(page.getByText('In use')).toBeVisible();
+  const shown = page.getByAltText(`Your signature in ${labA.name}`);
+  await expect(shown).toHaveJSProperty('complete', true);
+  await expect(shown).not.toHaveJSProperty('naturalWidth', 0);
+  await mailTo(request, technician.email, /Your signature in Test Lab A \S+ was just added/);
+
+  await page.getByRole('link', { name: 'Devices and sessions' }).click();
+  await expect(page.getByText('This device')).toBeVisible();
+  // On a phone the table scrolls inside its card, not the whole page.
+  await page.setViewportSize({ width: 375, height: 760 });
+  expect(await page.evaluate<number>('document.documentElement.scrollWidth')).toBe(375);
+  await page.setViewportSize({ width: 1280, height: 720 });
+
+  await page.getByRole('link', { name: 'Profile' }).click();
+  await page.getByRole('button', { name: 'Change email' }).click();
+  await page.getByLabel('New email').fill(next);
+  await page.getByLabel('Current password', { exact: true }).fill(technician.password);
+  await page.getByRole('button', { name: 'Send link' }).click();
+  await expect(page.getByText(/^If that address can be used/)).toBeVisible();
+  await page.goto((await mailTo(request, next)).link);
+  await page.getByRole('button', { name: 'Use my new email' }).click();
+  await expect(page.getByRole('heading', { name: 'Email changed' })).toBeVisible();
+  await expect(page.getByText(next)).toBeVisible();
+  expect(new URL(page.url()).hash).toBe('');
+
+  // The old address can take it back, from any browser, without signing in.
+  await page.goto((await mailTo(request, technician.email, /cancel-email-change/)).link);
+  await page.getByRole('button', { name: 'Keep this address' }).click();
+  await expect(page.getByRole('heading', { name: 'Your address stays the same' })).toBeVisible();
+  expect((await page.request.get('/api/v1/me')).status()).toBe(401);
 });
 
 test('one lab can never reach another', async ({ page }) => {

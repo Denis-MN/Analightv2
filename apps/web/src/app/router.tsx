@@ -11,6 +11,13 @@ import {
   type ErrorComponentProps,
   type RouterHistory,
 } from '@tanstack/react-router';
+import { AccountFrame } from '../features/account/frame.js';
+import { AccountLabs } from '../features/account/labs-page.js';
+import { CancelEmailChangePage, ConfirmEmailChangePage } from '../features/account/email-links.js';
+import { AccountProfile } from '../features/account/profile-page.js';
+import { AccountSecurity } from '../features/account/security-page.js';
+import { AccountSessions } from '../features/account/sessions-page.js';
+import { AccountSignatures } from '../features/account/signatures-page.js';
 import { LabPickerPage } from '../features/lab-select/lab-picker-page.js';
 import { DashboardPage } from '../features/dashboard/dashboard-page.js';
 import { ForgotPasswordPage } from '../features/auth/forgot-password-page.js';
@@ -185,20 +192,51 @@ const inviteRoute = createRoute({
   },
 });
 
+/** Sends anyone who isn't fully signed in to the sign in page, and back here after. */
+async function signedInPerson(client: QueryClient, pathname: string) {
+  const me = await client.query(meQuery);
+  if (!me || me.session.state === 'mfa_pending') {
+    const returnTo = safeReturnTo(pathname);
+    redirect({ throw: true, to: '/login', search: returnTo ? { returnTo } : {}, replace: true });
+    throw new Error('unreachable: redirect() throws');
+  }
+  // After a reload of a locked screen.
+  if (me.session.state === 'locked') locked.set(true);
+  return me;
+}
+
+const confirmEmailRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/confirm-email-change',
+  beforeLoad: async ({ context, location }) => {
+    // The link first: signing in must not lose it, and it must not stay in the address.
+    cleanAddress('/confirm-email-change', location.hash);
+    await signedInPerson(context.client, location.pathname);
+  },
+  component: function ConfirmEmail() {
+    const token = useLinkToken('/confirm-email-change');
+    return <ConfirmEmailChangePage key={token} token={token} />;
+  },
+});
+
+const cancelEmailRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/cancel-email-change',
+  beforeLoad: ({ location }) => {
+    cleanAddress('/cancel-email-change', location.hash);
+  },
+  component: function CancelEmail() {
+    const token = useLinkToken('/cancel-email-change');
+    return <CancelEmailChangePage key={token} token={token} />;
+  },
+});
+
 /** Everything below needs a signed-in person. */
 const signedInRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: 'signed-in',
   beforeLoad: async ({ context, location }) => {
-    const me = await context.client.query(meQuery);
-    if (!me || me.session.state === 'mfa_pending') {
-      const returnTo = safeReturnTo(location.pathname);
-      redirect({ throw: true, to: '/login', search: returnTo ? { returnTo } : {}, replace: true });
-      throw new Error('unreachable: redirect() throws');
-    }
-    // After a reload of a locked screen.
-    if (me.session.state === 'locked') locked.set(true);
-    return { me };
+    return { me: await signedInPerson(context.client, location.pathname) };
   },
   component: Outlet,
 });
@@ -234,6 +272,53 @@ const mfaRoute = createRoute({
     const { returnTo } = mfaRoute.useSearch();
     return <MfaSetupPage returnTo={returnTo} />;
   },
+});
+
+// Your account (A-01). Outside any lab.
+const accountRoute = createRoute({
+  getParentRoute: () => signedInRoute,
+  path: '/account',
+  beforeLoad: ({ location }) => {
+    if (/^\/account\/?$/.test(location.pathname)) {
+      redirect({ throw: true, to: '/account/profile', replace: true });
+    }
+  },
+  loader: async ({ context }) => {
+    await context.client.query(myLabsQuery);
+  },
+  component: function Account() {
+    return (
+      <AccountFrame>
+        <Outlet />
+        <StepUpDialog />
+      </AccountFrame>
+    );
+  },
+});
+const accountProfileRoute = createRoute({
+  getParentRoute: () => accountRoute,
+  path: '/profile',
+  component: AccountProfile,
+});
+const accountSecurityRoute = createRoute({
+  getParentRoute: () => accountRoute,
+  path: '/security',
+  component: AccountSecurity,
+});
+const accountSessionsRoute = createRoute({
+  getParentRoute: () => accountRoute,
+  path: '/sessions',
+  component: AccountSessions,
+});
+const accountSignaturesRoute = createRoute({
+  getParentRoute: () => accountRoute,
+  path: '/signatures',
+  component: AccountSignatures,
+});
+const accountLabsRoute = createRoute({
+  getParentRoute: () => accountRoute,
+  path: '/labs',
+  component: AccountLabs,
 });
 
 const labRoute = createRoute({
@@ -355,9 +440,18 @@ const routeTree = rootRoute.addChildren([
   resetRoute,
   verifyRoute,
   inviteRoute,
+  confirmEmailRoute,
+  cancelEmailRoute,
   signedInRoute.addChildren([
     labsRoute,
     mfaRoute,
+    accountRoute.addChildren([
+      accountProfileRoute,
+      accountSecurityRoute,
+      accountSessionsRoute,
+      accountSignaturesRoute,
+      accountLabsRoute,
+    ]),
     labRoute.addChildren([
       labHomeRoute,
       dashboardRoute,

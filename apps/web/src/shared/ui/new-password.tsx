@@ -1,6 +1,6 @@
 // The new password field with its strength meter (P-07, P-08).
-import { strengthOf } from '../../shared/lib/password.js';
-import { PasswordField } from '../../shared/ui/field.js';
+import { strengthOf } from '../lib/password.js';
+import { PasswordField } from './field.js';
 
 export function NewPassword({
   label,

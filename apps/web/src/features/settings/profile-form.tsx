@@ -2,7 +2,8 @@
 import { useState, type SyntheticEvent } from 'react';
 import { Field } from '../../shared/ui/field.js';
 import { Badge, Card } from '../../shared/ui/surface.js';
-import { SaveRow, useSave, type FormProps } from './save.js';
+import { SaveRow } from '../../shared/ui/save-row.js';
+import { useSave, type FormProps } from './save.js';
 
 const FIELDS = {
   name: { label: 'Lab name', max: 120, wrong: 'Enter the lab name.' },
