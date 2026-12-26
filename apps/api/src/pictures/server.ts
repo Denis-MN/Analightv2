@@ -28,10 +28,11 @@ async function read(request: IncomingMessage): Promise<Buffer | null> {
 type Clean = (bytes: Uint8Array) => Promise<Uint8Array>;
 
 export function pictureServer(signature: Clean = cleanSignature, logo: Clean = cleanLogo): Server {
-  const pages = new Map([
-    ['/signature', signature],
-    ['/logo', logo],
-  ]);
+  const cleanerFor = ({ method, url }: IncomingMessage): Clean | null => {
+    if (method !== 'POST') return null;
+    if (url === '/signature') return signature;
+    return url === '/logo' ? logo : null;
+  };
   let waiting = 0;
   let last: Promise<unknown> = Promise.resolve();
   const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
@@ -49,7 +50,7 @@ export function pictureServer(signature: Clean = cleanSignature, logo: Clean = c
       send(204);
       return;
     }
-    const clean = request.method === 'POST' ? pages.get(request.url ?? '') : undefined;
+    const clean = cleanerFor(request);
     if (!clean) {
       send(404);
       return;
