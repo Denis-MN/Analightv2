@@ -61,11 +61,13 @@ export const headerSessions: Authenticator = {
         typeof mfaAge === 'string' ? new Date(now.getTime() - Number(mfaAge) * 1000) : null,
       sharedComputer: false,
       expiresAt: new Date(now.getTime() + 3600_000),
+      lastActivityAt: now,
       idleMinutes: 15,
       now,
     };
     return Promise.resolve(session);
   },
+  lockIdle: () => Promise.resolve(),
 };
 
 export const TEST_AUTH_SECRET = 'api-test-auth-secret-not-for-real-use';
@@ -194,6 +196,7 @@ export class FakeMemberships implements MembershipSource {
       roles: new Set(extra.roles ?? []),
       permissions: new Set(permissions),
       labSignoutAt: extra.labSignoutAt ?? null,
+      labIdleMinutes: 15,
       labRequiresMfa: extra.labRequiresMfa ?? false,
     });
   }

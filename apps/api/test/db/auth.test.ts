@@ -619,6 +619,37 @@ describe('rotation, reuse, idle and expiry (REQ-ACC-18, C8)', () => {
     expect((await b.call('GET', '/me/sessions')).json()).toMatchObject({ code: 'SESSION_LOCKED' });
   });
 
+  it("checks a lab's own limit, even for a session that carries a longer one (SEC-C-65)", async () => {
+    const { b, userId } = await signedUpUser();
+    const long = await labWith(userId, 'receptionist');
+    const short = await labWith(userId, 'receptionist');
+    await setSecurity(long, 30);
+    await setSecurity(short, 10);
+    const idleFor = (minutes: number) =>
+      asOwner(
+        sql`UPDATE identity.sessions SET last_activity_at = now() - make_interval(mins => ${minutes})
+             WHERE user_id = ${userId}`,
+      );
+    await b.call('GET', `/labs/${long}/context`);
+    await idleFor(20);
+    expect((await b.call('GET', `/labs/${long}/context`)).statusCode).toBe(200);
+    await idleFor(20);
+    const refused = await b.call('GET', `/labs/${short}/context`);
+    expect([refused.statusCode, refused.json<{ code: string }>().code]).toEqual([
+      401,
+      'SESSION_LOCKED',
+    ]);
+    // Locked everywhere, not only for that lab, and noted once.
+    expect((await b.call('GET', `/labs/${long}/context`)).json()).toMatchObject({
+      code: 'SESSION_LOCKED',
+    });
+    const events = await asOwner(
+      sql`SELECT 1 FROM identity.auth_events
+           WHERE user_id = ${userId} AND event = 'auth.session_locked_idle'`,
+    );
+    expect(events).toHaveLength(1);
+  });
+
   it('5 wrong unlock passwords end the session (security/15 answer 5)', async () => {
     const { b } = await signedUpUser();
     await b.call('POST', '/auth/lock');

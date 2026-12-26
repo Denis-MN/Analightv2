@@ -8,6 +8,7 @@
 //     session and the user is emailed (security/15 answer 1).
 //   * Active but idle past its limit: locked, not ended (S-06). The limit is the
 //     shortest of the labs it opened, 15 minutes before the first (REQ-SET-08).
+//     A request for a lab is checked against that lab's own limit too (SEC-C-65).
 //   * More than 15 minutes since the last rotation: a new value is issued.
 //   * Activity is recorded unless the request carries X-LabFlow-Background,
 //     which only stops activity counting and never extends or skips anything (C8).
@@ -49,9 +50,28 @@ export interface SessionManagerOptions {
   readonly userRequestsPerMinute?: number;
 }
 
+type IdleSession = Pick<Session, 'sessionId' | 'userId'>;
+
+async function lockIdle(
+  store: IdentityStore,
+  request: FastifyRequest,
+  { sessionId, userId }: IdleSession,
+): Promise<void> {
+  await store.lockSession(sessionId);
+  await store.recordEvent({
+    userId,
+    event: 'auth.session_locked_idle',
+    sessionId,
+    ip: request.ip,
+    userAgent: userAgentOf(request),
+  });
+}
+
 export interface SessionManager {
   /** The request's session, looked up once and cached on the request. */
   resolve(request: FastifyRequest, reply: FastifyReply): Promise<Session | null>;
+  /** Locks a session that sat idle too long, and notes it. */
+  lockIdle(request: FastifyRequest, session: IdleSession): Promise<void>;
   /** The CSRF token bound to a session. */
   csrfFor(sessionId: string): string;
   /** Starts a session inside the caller's identity transaction. Returns the cookie value. */
@@ -120,6 +140,8 @@ export function sessionManager(options: SessionManagerOptions): SessionManager {
     },
     setCookie,
     clearCookie,
+    lockIdle: (request, session) =>
+      options.database.withIdentity(request.id, (store) => lockIdle(store, request, session)),
 
     async start(store, request, opts) {
       const token = newToken();
@@ -176,6 +198,7 @@ export function sessionManager(options: SessionManagerOptions): SessionManager {
             mfaVerifiedAt: s.mfaVerifiedAt,
             sharedComputer: s.sharedComputer,
             expiresAt: s.expiresAt,
+            lastActivityAt: s.lastActivityAt,
             idleMinutes: s.idleMinutes ?? DEFAULT_IDLE_MINUTES,
             now: s.now,
           };
@@ -205,14 +228,7 @@ export function sessionManager(options: SessionManagerOptions): SessionManager {
 
           let state = s.state;
           if (state === 'active' && age(s.lastActivityAt) > base.idleMinutes * 60) {
-            await store.lockSession(s.sessionId);
-            await store.recordEvent({
-              userId: s.userId,
-              event: 'auth.session_locked_idle',
-              sessionId: s.sessionId,
-              ip: request.ip,
-              userAgent: userAgentOf(request),
-            });
+            await lockIdle(store, request, s);
             state = 'locked';
           }
           let fresh: string | null = null;

@@ -65,6 +65,7 @@ export type {
   OwnMembership,
 } from './tenancy/store.js';
 export * as labSettings from './settings/store.js';
+export { nextNumber, type NumberKind } from './settings/numbers.js';
 export type { PageState, PaymentValues, SecurityValues } from './settings/store.js';
 export * as files from './files/store.js';
 export type { FileRecord } from './files/store.js';

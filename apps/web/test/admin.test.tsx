@@ -3,6 +3,7 @@
 // end against a fake API. REQ-ACC-02, 06, 08 to 11, 16, SET-01, SET-06.
 import {
   getLabSettings,
+  getNumberingSettings,
   getPaymentSettings,
   getSecuritySettings,
   grantableRoles,
@@ -742,6 +743,86 @@ describe('payments (W-22, REQ-SET-03, SEC-B-27)', () => {
       true,
     );
     expect(screen.getByLabelText('Paybill').closest('fieldset')?.disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+  });
+});
+
+describe('numbering (W-23, REQ-SET-04)', () => {
+  const url = `${LAB}/settings/numbering`;
+  const route = `PUT ${url}`;
+  const fresh: AnswerOf<typeof getNumberingSettings> = {
+    patientPrefix: null,
+    locked: false,
+    next: {
+      patient: null,
+      invoice: 'INV-2026-0001',
+      providerInvoice: 'PRV-2026-0001',
+      report: 'RPT-2026-0001',
+    },
+    version: 0,
+    changedAt: null,
+    changedBy: null,
+  };
+  const openNumbering = async (values = fresh) => {
+    api.answer(getNumberingSettings, values, url);
+    open('/l/test-lab-a/settings/numbering');
+    await screen.findByRole('heading', { name: 'Patient IDs' });
+  };
+  const box = (name: string) => screen.getByLabelText<HTMLInputElement>(name);
+
+  it('chooses the prefix, shows the first ID, and says when another lab has it', async () => {
+    inLabAs(['lab_admin']);
+    await openNumbering();
+    expect(screen.getByText(/^Once your first patient is registered/)).toBeTruthy();
+    await user.type(box('Patient ID prefix'), 'z');
+    await click('Save');
+    expect(screen.getByText('Use 2 to 5 letters, A to Z.')).toBeTruthy();
+    expect(api.calls(route)).toHaveLength(0);
+    await user.type(box('Patient ID prefix'), 'z');
+    expect(box('Patient ID prefix').value).toBe('ZZ');
+    expect(box('Next patient ID').value).toBe('ZZ-0001');
+    api.on(route, problem('PREFIX_TAKEN'));
+    await click('Save');
+    expect(await screen.findByText(/^Another lab uses this prefix/)).toBeTruthy();
+    api.on(route, {
+      body: {
+        ...fresh,
+        patientPrefix: 'ZZ',
+        next: { ...fresh.next, patient: 'ZZ-0001' },
+        version: 1,
+      },
+    });
+    await click('Save');
+    expect(await screen.findByText('Settings saved')).toBeTruthy();
+    expect(api.calls(route).at(-1)?.body).toEqual({ version: 0, patientPrefix: 'ZZ' });
+  });
+
+  it('is fixed once a patient has a number, and the counters always are', async () => {
+    inLabAs(['lab_admin']);
+    await openNumbering({
+      ...fresh,
+      patientPrefix: 'ZZ',
+      locked: true,
+      next: { ...fresh.next, patient: 'ZZ-0043' },
+      version: 1,
+    });
+    for (const [name, value] of [
+      ['Patient ID prefix', 'ZZ'],
+      ['Next patient ID', 'ZZ-0043'],
+      ['Next invoice', 'INV-2026-0001'],
+      ['Next provider invoice', 'PRV-2026-0001'],
+      ['Next report', 'RPT-2026-0001'],
+    ] as const) {
+      expect([box(name).value, box(name).disabled], name).toEqual([value, true]);
+    }
+    expect(screen.getByText(/^The prefix is fixed/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+  });
+
+  it('is read only for an Auditor', async () => {
+    inLabAs(['auditor']);
+    await openNumbering();
+    expect(box('Patient ID prefix').disabled).toBe(true);
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
   });
 });

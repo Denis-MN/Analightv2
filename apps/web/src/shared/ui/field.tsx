@@ -148,3 +148,30 @@ export function Checkbox({ label, hint, ...input }: CheckboxProps) {
     </div>
   );
 }
+
+/** On or off, for a setting. The whole row can be pressed (design/tokens, Switch). */
+export function Switch({ label, hint, ...input }: CheckboxProps) {
+  const id = useId();
+  return (
+    <label className="flex gap-3 has-disabled:opacity-50">
+      <input
+        type="checkbox"
+        role="switch"
+        aria-labelledby={`${id}-label`}
+        aria-describedby={hint ? `${id}-hint` : undefined}
+        className="relative h-6 w-10 shrink-0 appearance-none rounded-full bg-line-strong transition-colors duration-150 before:absolute before:top-[3px] before:left-[3px] before:size-[18px] before:rounded-full before:bg-surface before:transition-transform before:duration-150 checked:bg-primary checked:before:translate-x-4 motion-reduce:transition-none motion-reduce:before:transition-none forced-colors:appearance-auto forced-colors:before:hidden"
+        {...input}
+      />
+      <span className="flex flex-col">
+        <span id={`${id}-label`} className="font-medium">
+          {label}
+        </span>
+        {hint && (
+          <span id={`${id}-hint`} className="text-subtle">
+            {hint}
+          </span>
+        )}
+      </span>
+    </label>
+  );
+}

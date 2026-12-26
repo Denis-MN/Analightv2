@@ -1,9 +1,11 @@
-// Lab settings pages with a record of their own (P1-02). REQ-SET-03, SET-08,
+// Lab settings pages with a record of their own (P1-02). REQ-SET-03, SET-04, SET-08,
 // REQ-ACC-16, REQ-ACC-18, SEC-B-17, SEC-B-27.
 import type { FastifyInstance } from 'fastify';
 import {
+  getNumberingSettings,
   getPaymentSettings,
   getSecuritySettings,
+  updateNumberingSettings,
   updatePaymentSettings,
   updateSecuritySettings,
   type BodyOf,
@@ -96,6 +98,35 @@ export function registerLabSettingsRoutes(
       throw new AppError('VERSION_CONFLICT');
     }
     return security(db);
+  });
+
+  const numbering = async (db: TenantDb): Promise<ResponseOf<typeof getNumberingSettings>> => {
+    const now = await labSettings.getNumbering(db);
+    const { next } = now;
+    return {
+      patientPrefix: now.patientPrefix,
+      locked: now.locked,
+      next: {
+        patient: next.patient,
+        invoice: next.invoice ?? '',
+        providerInvoice: next.provider_invoice ?? '',
+        report: next.report ?? '',
+      },
+      ...saved(now),
+    };
+  };
+  add(app, deps, getNumberingSettings, ({ db }) => numbering(db));
+  add(app, deps, updateNumberingSettings, async ({ db, body }) => {
+    switch (await labSettings.savePrefix(db, body.patientPrefix, body.version)) {
+      case 'conflict':
+        throw new AppError('VERSION_CONFLICT');
+      case 'taken':
+        throw new AppError('PREFIX_TAKEN');
+      case 'locked':
+        throw new AppError('PREFIX_LOCKED');
+      case 'saved':
+        return numbering(db);
+    }
   });
 
   add(app, deps, getPaymentSettings, async ({ db }) => toView(await labSettings.getPayments(db)));

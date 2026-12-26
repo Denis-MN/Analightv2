@@ -1,10 +1,12 @@
-// Lab settings pages with a table of their own (P1-02, REQ-SET-03, SET-08).
+// Lab settings pages with a table of their own (P1-02, REQ-SET-03, SET-04, SET-08).
 //
 // Every function takes the TenantDb of a withTenant() transaction: RLS picks the
 // lab, and the context says who is saving. A lab that never saved a page has no
 // row, which reads as version 0 with the defaults.
 import { sql, type SQL } from 'drizzle-orm';
+import { brokenConstraint } from '../client/errors.js';
 import type { TenantDb } from '../tenant/with-tenant.js';
+import type { NumberKind } from './numbers.js';
 
 /** Who saved the page last. Version 0 and nulls: nobody yet. */
 export interface PageState {
@@ -46,6 +48,11 @@ const PAYMENTS: Page<PaymentValues> = {
     bankAccountName: 'bank_account_name',
     bankAccountNumber: 'bank_account_number',
   },
+};
+
+const NUMBERING: Page<{ readonly patientPrefix: string }> = {
+  table: 'lab_numbering_settings',
+  columns: { patientPrefix: 'patient_prefix' },
 };
 
 interface Page<V> {
@@ -133,3 +140,50 @@ export async function getPayments(tx: TenantDb): Promise<PaymentValues & PageSta
 
 export const savePayments = (tx: TenantDb, values: PaymentValues, version: number) =>
   write(tx, PAYMENTS, values, version);
+
+export interface NumberingValues {
+  readonly patientPrefix: string | null;
+  /** A patient has a number, so the prefix is fixed. */
+  readonly locked: boolean;
+  /** What the next one of each will be. null: patients before the lab has a prefix. */
+  readonly next: Readonly<Record<NumberKind, string | null>>;
+}
+
+export async function getNumbering(tx: TenantDb): Promise<NumberingValues & PageState> {
+  const saved = (await read(tx, NUMBERING)) ?? { patientPrefix: null, ...NOT_SAVED };
+  const { rows } = await tx.execute<{ kind: NumberKind; next: string | null; used: boolean }>(
+    sql`SELECT k.kind, c.id IS NOT NULL AS used,
+               app.document_number(k.kind, ${saved.patientPrefix}::text, k.period,
+                                   coalesce(c.last_value, 0) + 1) AS next
+          FROM (SELECT kind, app.number_period(kind) AS period
+                  FROM unnest(ARRAY['patient', 'invoice', 'provider_invoice', 'report']) kind) k
+          LEFT JOIN app.tenant_counters c ON c.kind = k.kind AND c.period = k.period`,
+  );
+  const next = (kind: NumberKind) => rows.find((r) => r.kind === kind)?.next ?? null;
+  return {
+    ...saved,
+    locked: rows.some((r) => r.kind === 'patient' && r.used),
+    next: {
+      patient: next('patient'),
+      invoice: next('invoice'),
+      provider_invoice: next('provider_invoice'),
+      report: next('report'),
+    },
+  };
+}
+
+/** Anything but 'saved' ends the transaction: throw, so it rolls back. */
+export async function savePrefix(
+  tx: TenantDb,
+  patientPrefix: string,
+  version: number,
+): Promise<'saved' | 'conflict' | 'taken' | 'locked'> {
+  try {
+    return (await write(tx, NUMBERING, { patientPrefix }, version)) ? 'saved' : 'conflict';
+  } catch (error) {
+    const rule = brokenConstraint(error);
+    if (rule === 'lab_numbering_settings_prefix_key') return 'taken';
+    if (rule === 'lab_numbering_settings_locked') return 'locked';
+    throw error;
+  }
+}

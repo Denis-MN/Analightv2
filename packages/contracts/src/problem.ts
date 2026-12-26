@@ -130,6 +130,16 @@ export const ERRORS = {
     title: 'Conflict',
     detail: 'Someone else changed this. Reload and try again.',
   },
+  PREFIX_TAKEN: {
+    status: 409,
+    title: 'Conflict',
+    detail: 'Another lab uses this prefix. Choose a different one.',
+  },
+  PREFIX_LOCKED: {
+    status: 409,
+    title: 'Conflict',
+    detail: "The prefix can't change once a patient has a number.",
+  },
   MEMBER_STATE_CONFLICT: {
     status: 409,
     title: 'Conflict',

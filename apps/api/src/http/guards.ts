@@ -22,6 +22,8 @@ export interface Session {
   readonly mfaVerifiedAt: Date | null;
   readonly sharedComputer: boolean;
   readonly expiresAt: Date;
+  /** Before this request. */
+  readonly lastActivityAt: Date;
   /** Minutes without activity before it locks. */
   readonly idleMinutes: number;
   /** The database clock when the session was read, so all comparisons use one clock. */
@@ -31,6 +33,8 @@ export interface Session {
 export interface Authenticator {
   /** The reply lets the session manager rotate or clear the cookie. */
   authenticate(request: FastifyRequest, reply: FastifyReply): Promise<Session | null>;
+  /** Locks a session that sat idle too long for the lab it now asks for (SEC-C-65). */
+  lockIdle(request: FastifyRequest, session: Session): Promise<void>;
 }
 
 /** Step-up needs an MFA code accepted within this many seconds (REQ-ACC-16, SEC-B-07). */
@@ -48,6 +52,8 @@ export interface Membership {
   readonly permissions: ReadonlySet<Permission>;
   /** "Sign out of this lab" (SEC-B-12): sessions created before this can't use the lab. */
   readonly labSignoutAt: Date | null;
+  /** Minutes without activity this lab allows (REQ-SET-08). */
+  readonly labIdleMinutes: number;
   /** The lab asks everyone for two-step sign in, whatever their role (REQ-SET-08). */
   readonly labRequiresMfa: boolean;
 }

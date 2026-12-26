@@ -37,7 +37,10 @@ function withTestRoutes(): TestApp {
   t = testApp();
   const deps = {
     database: t.db,
-    authenticator: { authenticate: () => Promise.resolve(null) },
+    authenticator: {
+      authenticate: () => Promise.resolve(null),
+      lockIdle: () => Promise.resolve(),
+    },
     memberships: t.memberships,
   };
   addRoute(t.app, deps, echo, () => Promise.resolve({ ok: true as const }));

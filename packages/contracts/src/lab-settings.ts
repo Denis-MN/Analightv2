@@ -1,5 +1,5 @@
-// Lab settings pages that have a record of their own (P1-02). REQ-SET-03, SET-08.
-// Screens: W-22 Payments, W-26 Security. Profile and region are in tenancy.ts.
+// Lab settings pages that have a record of their own (P1-02). REQ-SET-03, SET-04,
+// SET-08. Screens: W-22 Payments, W-23 Numbering, W-26 Security. Profile and region are in tenancy.ts.
 import { z } from 'zod';
 import { defineRoute } from './routes.js';
 import { line } from './text.js';
@@ -98,7 +98,47 @@ export const updatePaymentSettings = defineRoute({
   response: PaymentSettings,
 });
 
+/** 2 to 5 capital letters, and no two labs share one (REQ-SET-04). */
+export const PATIENT_PREFIX = /^[A-Z]{2,5}$/;
+
+const NumberingSettings = z.strictObject({
+  /** null until the lab chooses one. */
+  patientPrefix: z.string().nullable(),
+  /** True once a patient has a number. The prefix can't change after that. */
+  locked: z.boolean(),
+  /** What the next one of each will be called. */
+  next: z.strictObject({
+    patient: z.string().nullable(),
+    invoice: z.string(),
+    providerInvoice: z.string(),
+    report: z.string(),
+  }),
+  ...page,
+});
+
+export const getNumberingSettings = defineRoute({
+  id: 'getNumberingSettings',
+  method: 'GET',
+  path: '/labs/:labId/settings/numbering',
+  summary: "The lab's patient ID prefix, and its next numbers (REQ-SET-04).",
+  access: { kind: 'lab', permission: 'settings.read' },
+  response: NumberingSettings,
+});
+
+export const updateNumberingSettings = defineRoute({
+  id: 'updateNumberingSettings',
+  method: 'PUT',
+  path: '/labs/:labId/settings/numbering',
+  summary:
+    'Chooses the prefix, until the first patient has a number (D-11). The counters are never editable.',
+  access: { kind: 'lab', permission: 'settings.manage' },
+  body: z.strictObject({ version, patientPrefix: z.string().regex(PATIENT_PREFIX) }),
+  response: NumberingSettings,
+});
+
 export const LAB_SETTINGS_ROUTES = [
+  getNumberingSettings,
+  updateNumberingSettings,
   getSecuritySettings,
   updateSecuritySettings,
   getPaymentSettings,
