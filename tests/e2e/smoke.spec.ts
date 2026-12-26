@@ -26,6 +26,7 @@ const ASKED = [
   '/settings/payments',
   '/settings/privacy-notice',
   '/patient-form',
+  '/catalog',
   '/settings/security',
   '/invitations',
 ];
@@ -297,6 +298,75 @@ test('the admin registers a patient, finds them and prints a label', async () =>
   await adminPage.getByRole('button', { name: 'Download label' }).click();
   expect((await saving).suggestedFilename()).toMatch(/^[A-Z]+-0001-label\.png$/);
   await fitsPhones();
+  await adminPage.getByRole('link', { name: 'Lab settings' }).click();
+});
+
+test('the admin sets up the catalogue: categories, a test and a package', async () => {
+  await adminPage.getByRole('link', { name: 'Catalogue' }).click();
+  await adminPage.getByRole('link', { name: 'Add categories' }).click();
+  const naming = adminPage.getByRole('dialog');
+  for (const name of ['Synthetic A', 'Synthetic B', 'Synthetic C']) {
+    await adminPage.getByRole('button', { name: 'Add category' }).click();
+    await naming.getByLabel('Name').fill(name);
+    await naming.getByRole('button', { name: 'Add' }).click();
+    await expect(naming).toHaveCount(0);
+  }
+  await adminPage.getByRole('button', { name: 'Add subcategory to Synthetic A' }).click();
+  await naming.getByLabel('Name').fill('Synthetic sub');
+  await naming.getByRole('button', { name: 'Add' }).click();
+  await expect(naming).toHaveCount(0);
+
+  // With the keyboard, then with the mouse. Both are still there after a reload.
+  const order = async () => {
+    const all = await adminPage.getByText(/^Synthetic [ABC]$/).allTextContents();
+    return all.map((name) => name.at(-1)).join('');
+  };
+  await adminPage.getByRole('button', { name: 'Move Synthetic C' }).press('Space');
+  await adminPage.keyboard.press('ArrowUp');
+  await adminPage.keyboard.press('Space');
+  await expect(adminPage.getByText('Order saved')).toBeAttached();
+  expect(await order()).toBe('ACB');
+  const saved = adminPage.waitForResponse((r) => r.url().endsWith('/catalog/order'));
+  await adminPage
+    .getByRole('button', { name: 'Move Synthetic B' })
+    .dragTo(adminPage.getByText('Synthetic A', { exact: true }));
+  expect((await saved).status()).toBe(200);
+  await adminPage.reload();
+  await expect.poll(order).toBe('BAC');
+  await fitsPhones();
+
+  await adminPage.getByRole('link', { name: 'Back to catalogue' }).click();
+  await adminPage.getByRole('button', { name: 'Add test' }).click();
+  const editor = adminPage.getByRole('dialog', { name: 'Add test' });
+  await editor.getByLabel('Code').fill('TST-1');
+  await editor.getByLabel('Name').fill('Synthetic test');
+  await editor.getByLabel('Category', { exact: true }).selectOption('Synthetic A');
+  await editor.getByLabel('Price (KES)').fill('1,500');
+  await editor.getByRole('button', { name: 'Add range' }).click();
+  await editor.getByLabel('Low', { exact: true }).fill('4.0');
+  await editor.getByLabel('High', { exact: true }).fill('11.0');
+  await editor.getByRole('button', { name: 'Save test' }).click();
+  await expect(adminPage.getByText('KES 1,500')).toBeVisible();
+
+  await adminPage.getByRole('button', { name: 'Add test' }).click();
+  await editor.getByLabel('Code').fill('PKG-1');
+  await editor.getByLabel('Name').fill('Synthetic package');
+  await editor.getByLabel('Category', { exact: true }).selectOption('Synthetic B');
+  await editor.getByLabel('Result type').selectOption('Package of tests');
+  await editor.getByLabel('Add a test').fill('tst');
+  await editor.getByRole('button', { name: 'Add TST-1 Synthetic test' }).click();
+  await editor.getByRole('button', { name: 'Save package' }).click();
+  await expect(adminPage.getByText('Package of 1')).toBeVisible();
+  await fitsPhones();
+
+  // With room, the test opens beside the list.
+  await adminPage.setViewportSize({ width: 1440, height: 900 });
+  await adminPage.getByRole('button', { name: 'Synthetic test' }).click();
+  const panel = adminPage.getByRole('region', { name: 'Synthetic test' });
+  await expect(panel.getByText(/^Changed .* by Test Admin$/)).toBeVisible();
+  expect(await adminPage.evaluate<number>('document.documentElement.scrollWidth')).toBe(1440);
+  await panel.getByRole('button', { name: 'Close' }).click();
+  await adminPage.setViewportSize({ width: 1280, height: 720 });
   await adminPage.getByRole('link', { name: 'Lab settings' }).click();
 });
 

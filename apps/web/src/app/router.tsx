@@ -5,12 +5,14 @@ import {
   createRootRouteWithContext,
   createRoute,
   createRouter,
+  lazyRouteComponent,
   Outlet,
   redirect,
   useRouter,
   type ErrorComponentProps,
   type RouterHistory,
 } from '@tanstack/react-router';
+import { Suspense, type ReactNode } from 'react';
 import { AccountFrame } from '../features/account/frame.js';
 import { AccountLabs } from '../features/account/labs-page.js';
 import { CancelEmailChangePage, ConfirmEmailChangePage } from '../features/account/email-links.js';
@@ -429,6 +431,55 @@ const patientRoute = createRoute({
   },
 });
 
+// Loaded when first opened, so signing in stays quick (architecture/07 section 9).
+const CataloguePage = lazyRouteComponent(
+  () => import('../features/catalogue/catalogue-page.js'),
+  'CataloguePage',
+);
+const CategoriesPage = lazyRouteComponent(
+  () => import('../features/catalogue/categories-page.js'),
+  'CategoriesPage',
+);
+const Later = ({ children }: { readonly children: ReactNode }) => (
+  <Suspense
+    fallback={
+      <p role="status" className="text-muted">
+        Loading…
+      </p>
+    }
+  >
+    {children}
+  </Suspense>
+);
+const catalogueRoute = createRoute({
+  getParentRoute: () => labRoute,
+  path: '/catalogue',
+  component: function Catalogue() {
+    const active = useLab();
+    return useCan()('catalog.read') ? (
+      <Later>
+        <CataloguePage active={active} />
+      </Later>
+    ) : (
+      <NoAccess />
+    );
+  },
+});
+const categoriesRoute = createRoute({
+  getParentRoute: () => labRoute,
+  path: '/catalogue/categories',
+  component: function Categories() {
+    const active = useLab();
+    return useCan()('catalog.read') ? (
+      <Later>
+        <CategoriesPage active={active} />
+      </Later>
+    ) : (
+      <NoAccess />
+    );
+  },
+});
+
 const settingsRoute = createRoute({
   getParentRoute: () => labRoute,
   path: '/settings',
@@ -527,6 +578,8 @@ const routeTree = rootRoute.addChildren([
       dashboardRoute,
       patientsRoute,
       patientRoute,
+      catalogueRoute,
+      categoriesRoute,
       staffRoute,
       settingsRoute.addChildren([
         profileRoute,
