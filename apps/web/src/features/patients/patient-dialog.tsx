@@ -9,15 +9,16 @@ import {
 } from '@labflow/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { useEffect, useRef, useState, type ReactNode, type SyntheticEvent } from 'react';
+import { useRef, useState } from 'react';
 import { call, isApiError } from '../../shared/lib/api.js';
 import { useCleared } from '../../shared/lib/hooks.js';
 import { actionError } from '../../shared/lib/step-up.js';
-import { Button, LinkButton } from '../../shared/ui/button.js';
-import { ConfirmDialog, Dialog } from '../../shared/ui/dialog.js';
+import { LinkButton } from '../../shared/ui/button.js';
+import { Dialog } from '../../shared/ui/dialog.js';
 import { Checkbox } from '../../shared/ui/field.js';
+import { FormDialog } from '../../shared/ui/form-dialog.js';
 import { NoticeText } from '../../shared/ui/notice.js';
-import { ErrorNote, QuietNote, textLink, WarnNote } from '../../shared/ui/surface.js';
+import { QuietNote, textLink, WarnNote } from '../../shared/ui/surface.js';
 import { toast } from '../../shared/ui/toast.js';
 import {
   dayLabel,
@@ -40,83 +41,6 @@ import {
   type PatientForm,
 } from './form.js';
 import { SimilarPatients } from './similar.js';
-
-/** The frame both dialogs share. Asks before typed work is lost. */
-function FormDialog({
-  title,
-  description,
-  dirty,
-  busy,
-  problem,
-  submitLabel,
-  errors,
-  onSubmit,
-  onClose,
-  children,
-}: {
-  readonly title: string;
-  readonly description: ReactNode;
-  readonly dirty: boolean;
-  readonly busy: boolean;
-  readonly problem: string | null;
-  /** null: there is nothing to save yet. */
-  readonly submitLabel: string | null;
-  readonly errors: FormErrors;
-  readonly onSubmit: () => void;
-  readonly onClose: () => void;
-  readonly children: ReactNode;
-}) {
-  const [asking, setAsking] = useState(false);
-  const form = useRef<HTMLFormElement>(null);
-  // To the first field that needs work.
-  useEffect(() => {
-    form.current?.querySelector<HTMLElement>('[aria-invalid=true],[data-wrong=true]')?.focus();
-  }, [errors]);
-  const close = (): void => {
-    if (busy) return;
-    if (dirty) setAsking(true);
-    else onClose();
-  };
-  return (
-    <Dialog title={title} description={description} place="form" onClose={close}>
-      <form
-        ref={form}
-        noValidate
-        className="flex flex-col gap-5"
-        onSubmit={(event: SyntheticEvent) => {
-          event.preventDefault();
-          if (!busy) onSubmit();
-        }}
-      >
-        {children}
-        {problem && <ErrorNote>{problem}</ErrorNote>}
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" disabled={busy} onClick={close}>
-            Cancel
-          </Button>
-          {submitLabel && (
-            <Button type="submit" busy={busy}>
-              {submitLabel}
-            </Button>
-          )}
-        </div>
-      </form>
-      {asking && (
-        <ConfirmDialog
-          title="Leave without saving?"
-          text="What you typed is not saved yet."
-          confirm="Leave"
-          cancel="Keep typing"
-          danger
-          onConfirm={onClose}
-          onCancel={() => {
-            setAsking(false);
-          }}
-        />
-      )}
-    </Dialog>
-  );
-}
 
 /** One save at a time. The fields the API refuses are marked, the rest is said below. */
 function useSaving() {

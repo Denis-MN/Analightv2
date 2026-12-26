@@ -69,20 +69,22 @@ export function useSettled<T>(value: T, ms = 300): T {
   return settled;
 }
 
-const WIDE = '(min-width: 768px)';
-const wide = (): boolean => typeof matchMedia !== 'function' || matchMedia(WIDE).matches;
-
-/** Phones only look at a lab, they don't change it (D-36). The API doesn't depend on this. */
-export function useWide(): boolean {
-  return useSyncExternalStore((changed) => {
+function screenIs(width: string) {
+  const fits = (): boolean => typeof matchMedia !== 'function' || matchMedia(width).matches;
+  const watch = (changed: () => void) => {
     if (typeof matchMedia !== 'function') return () => undefined;
-    const query = matchMedia(WIDE);
+    const query = matchMedia(width);
     query.addEventListener('change', changed);
     return () => {
       query.removeEventListener('change', changed);
     };
-  }, wide);
+  };
+  return (): boolean => useSyncExternalStore(watch, fits);
 }
+/** Phones only look at a lab, they don't change it (D-36). The API doesn't depend on this. */
+export const useWide = screenIs('(min-width: 768px)');
+/** Room for a list and a form next to each other. */
+export const useRoomy = screenIs('(min-width: 1440px)');
 
 export function waitLabel(seconds: number): string {
   if (seconds > 90) return `Try again in ${String(Math.ceil(seconds / 60))} minutes`;

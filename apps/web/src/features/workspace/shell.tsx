@@ -32,7 +32,7 @@ export function Shell({
         <div className="max-md:w-40 max-md:shrink-0">
           <LabSwitcher labs={labs} />
         </div>
-        <nav aria-label="Main" className="min-w-0 flex-1 max-md:overflow-x-auto">
+        <nav aria-label="Main" className="relative min-w-0 flex-1 max-md:overflow-x-auto">
           <Tooltip.Provider delayDuration={300}>
             <ul className="flex gap-1 md:flex-col">
               {items.map((item, i) => (
