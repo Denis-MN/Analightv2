@@ -27,7 +27,7 @@ import {
   patientsKey,
   type ActiveLab,
   type Patient,
-} from './data.js';
+} from '../../shared/data/patients.js';
 import { PatientFields } from './fields.js';
 import {
   changesBetween,

@@ -17,7 +17,7 @@ import {
   SEX_LABELS,
   type ActiveLab,
   type PatientRow,
-} from './data.js';
+} from '../../shared/data/patients.js';
 import { RegisterDialog } from './patient-dialog.js';
 
 export function PatientsPage({ active }: { readonly active: ActiveLab }) {

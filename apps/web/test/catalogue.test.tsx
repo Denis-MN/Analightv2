@@ -35,7 +35,7 @@ import {
   type Catalogue,
   type Item,
   type Row,
-} from '../src/features/catalogue/data.js';
+} from '../src/shared/data/catalogue.js';
 import { check, emptyTest, formOf, newRange } from '../src/features/catalogue/form.js';
 import { moveTo } from '../src/features/catalogue/order.js';
 import { setCsrfToken } from '../src/shared/lib/api.js';

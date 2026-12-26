@@ -7,7 +7,7 @@ import {
   type SentBodyOf,
   type TestKind,
 } from '@labflow/contracts';
-import type { Item } from './data.js';
+import type { Item } from '../../shared/data/catalogue.js';
 
 export type Details = SentBodyOf<typeof createCatalogItem>;
 

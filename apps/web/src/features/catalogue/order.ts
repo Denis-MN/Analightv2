@@ -1,5 +1,5 @@
 // Moving categories and subcategories (W-18, REQ-CAT-03).
-import type { Category } from './data.js';
+import type { Category } from '../../shared/data/catalogue.js';
 
 /** A category, or a subcategory inside its own category. */
 export interface Place {

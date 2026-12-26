@@ -14,7 +14,7 @@ import {
   type SEXES,
 } from '@labflow/contracts';
 import { queryOptions } from '@tanstack/react-query';
-import { call } from '../../shared/lib/api.js';
+import { call } from '../lib/api.js';
 
 export type ActiveLab = AnswerOf<typeof labContext>;
 export type Patient = AnswerOf<typeof getPatient>;

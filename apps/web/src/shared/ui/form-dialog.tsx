@@ -35,6 +35,7 @@ export function FormDialog({
   busy,
   problem,
   submitLabel,
+  closeLabel = submitLabel ? 'Cancel' : 'Close',
   errors,
   extra,
   onSubmit,
@@ -50,6 +51,7 @@ export function FormDialog({
   readonly problem: string | null;
   /** null: there is nothing to save. */
   readonly submitLabel: string | null;
+  readonly closeLabel?: string;
   readonly errors: object;
   /** On the button row, at the left. */
   readonly extra?: ReactNode;
@@ -94,7 +96,7 @@ export function FormDialog({
         <div className="flex flex-wrap justify-end gap-2">
           {extra && <div className="mr-auto">{extra}</div>}
           <Button variant="secondary" disabled={busy} onClick={close}>
-            {submitLabel ? 'Cancel' : 'Close'}
+            {closeLabel}
           </Button>
           {submitLabel && (
             <Button type="submit" busy={busy}>

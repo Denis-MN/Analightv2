@@ -27,6 +27,7 @@ const ASKED = [
   '/settings/privacy-notice',
   '/patient-form',
   '/catalog',
+  '/bookings?from=2030-01-01&to=2030-01-07',
   '/settings/security',
   '/invitations',
 ];
@@ -389,6 +390,62 @@ test('the admin can ask for the pages another lab is refused below', async () =>
     const r = await adminPage.request.get(`/api/v1/labs/${world.labA.id}${path}`);
     expect(r.status(), path).toBe(200);
   }
+});
+
+test('the admin books a visit, moves it and marks the patient as arrived', async () => {
+  await adminPage.getByRole('link', { name: 'Patients' }).click();
+  await adminPage.getByRole('link', { name: 'Test Patient', exact: true }).click();
+  await adminPage.getByRole('link', { name: 'Book a visit' }).click();
+  const form = adminPage.getByRole('form', { name: 'New booking' });
+  await expect(form.getByText('Test Patient')).toBeVisible();
+  expect(adminPage.url()).toMatch(/\/bookings\?patient=[0-9a-f-]{36}$/);
+  await form.getByLabel('Date').fill('2000-01-03');
+  await form.getByLabel('Time').fill('09:30');
+  await form.getByRole('button', { name: 'Save booking' }).click();
+  await expect(form.getByText('Pick a time from now on.')).toBeVisible();
+  await form.getByLabel('Date').fill('2099-01-05');
+  await form.getByLabel('Add a test').fill('synthetic test');
+  await form.getByRole('button', { name: 'Add TST-1 Synthetic test' }).click();
+  await expect(form.getByText(/^Estimated KES 1,500\./)).toBeVisible();
+  await form.getByLabel('Notes').fill('Synthetic note');
+  await form.getByRole('button', { name: 'Save booking' }).click();
+  await expect(adminPage.getByRole('heading', { name: 'Mon 5 Jan 2099' })).toBeVisible();
+  const day = adminPage.getByRole('region', { name: 'Bookings of the day' });
+  await expect(day.getByText('09:30')).toBeVisible();
+  await fitsPhones();
+
+  await day.getByRole('button', { name: /^More for Test Patient/ }).click();
+  await adminPage.getByRole('menuitem', { name: 'Change' }).click();
+  const change = adminPage.getByRole('form', { name: 'Change booking' });
+  await change.getByLabel('Time').fill('10:15');
+  await change.getByRole('button', { name: 'Save changes' }).click();
+  await expect(day.getByText('10:15')).toBeVisible();
+  await adminPage.getByRole('button', { name: 'Week' }).click();
+  const monday = adminPage.getByRole('button', { name: /^Mon 5 Jan/ });
+  await expect(monday).toContainText('10:15');
+  // The whole week, without scrolling.
+  await expect(adminPage.getByRole('button', { name: /^Sun 11 Jan/ })).toBeInViewport({ ratio: 1 });
+  await fitsPhones();
+  await monday.click();
+  await day.getByRole('button', { name: 'Mark as arrived' }).click();
+  await expect(day.getByText('Arrived')).toBeVisible();
+  await expect(day.getByRole('button', { name: 'Mark as arrived' })).toHaveCount(0);
+
+  await day.getByRole('link', { name: 'Test Patient' }).click();
+  await expect(adminPage.getByText('5 Jan 2099, 10:15')).toBeVisible();
+  await fitsPhones();
+});
+
+test('on a phone, More opens the rest of the pages', async () => {
+  await adminPage.setViewportSize({ width: 375, height: 760 });
+  await adminPage.getByRole('button', { name: 'More', exact: true }).click();
+  const sheet = adminPage.getByRole('dialog', { name: world.labA.name });
+  await expect(sheet.getByRole('button', { name: 'Sign out' })).toBeInViewport();
+  await sheet.getByRole('link', { name: 'Bookings' }).click();
+  await expect(adminPage.getByRole('heading', { level: 1, name: 'Bookings' })).toBeVisible();
+  await expect(adminPage.getByRole('button', { name: 'New booking' })).toHaveCount(0);
+  await adminPage.setViewportSize({ width: 1280, height: 720 });
+  await adminPage.getByRole('link', { name: 'Lab settings' }).click();
 });
 
 test('switching labs changes what the same person may see', async () => {

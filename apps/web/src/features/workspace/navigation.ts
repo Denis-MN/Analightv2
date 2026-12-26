@@ -3,6 +3,7 @@
 // Never by role name. Hiding is not security: the API checks every request.
 import type { Permission } from '@labflow/contracts';
 import {
+  CalendarDays,
   ContactRound,
   FlaskConical,
   LayoutDashboard,
@@ -36,6 +37,14 @@ export const NAV_ITEMS: readonly NavItem[] = [
     group: 'Front desk',
     icon: ContactRound,
     permission: 'patients.read',
+    shipped: true,
+  },
+  {
+    key: 'bookings',
+    label: 'Bookings',
+    group: 'Front desk',
+    icon: CalendarDays,
+    permission: 'bookings.read',
     shipped: true,
   },
   {

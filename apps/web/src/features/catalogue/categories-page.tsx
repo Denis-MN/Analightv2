@@ -18,7 +18,13 @@ import { Field } from '../../shared/ui/field.js';
 import { FormDialog } from '../../shared/ui/form-dialog.js';
 import { ErrorNote } from '../../shared/ui/surface.js';
 import { toast } from '../../shared/ui/toast.js';
-import { catalogueKey, catalogueQuery, testsLabel, type ActiveLab, type Category } from './data.js';
+import {
+  catalogueKey,
+  catalogueQuery,
+  testsLabel,
+  type ActiveLab,
+  type Category,
+} from '../../shared/data/catalogue.js';
 import { indexOf, moveTo, samePlace, siblings, type Place } from './order.js';
 
 /** What the small dialog is for. */

@@ -1,5 +1,5 @@
 // W-04: one patient. REQ-PAT-03 to 06, SEC-C-51.
-// Tiles, history, orders and bookings arrive with their features (P1-06, P1-08).
+// Tiles, history and orders arrive with visits (P1-08).
 import {
   deactivatePatient,
   reactivatePatient,
@@ -33,7 +33,7 @@ import {
   SEX_LABELS,
   type ActiveLab,
   type Patient,
-} from './data.js';
+} from '../../shared/data/patients.js';
 import { downloadLabel, qrOf } from './label.js';
 import { EditDialog } from './patient-dialog.js';
 import { StatusChip } from './patients-page.js';
@@ -43,9 +43,12 @@ type Open = 'edit' | 'deactivate' | 'reactivate' | null;
 export function PatientPage({
   active,
   patientId,
+  below,
 }: {
   readonly active: ActiveLab;
   readonly patientId: string;
+  /** What other features know about this patient. The router puts them together. */
+  readonly below: ReactNode;
 }) {
   // Never the name: titles stay in the browser's history.
   useTitle('Patient');
@@ -72,7 +75,7 @@ export function PatientPage({
         {patient && <span className="text-muted"> / {patient.fullName}</span>}
       </nav>
       {patient ? (
-        <Profile active={active} patient={patient} onOpen={setOpen} />
+        <Profile active={active} patient={patient} below={below} onOpen={setOpen} />
       ) : error && !cleared ? (
         isApiError(error, 'NOT_FOUND') ? (
           <h1 className="text-h1">We can't find that patient</h1>
@@ -112,10 +115,12 @@ const ITEM =
 function Profile({
   active: { lab, permissions },
   patient: p,
+  below,
   onOpen,
 }: {
   readonly active: ActiveLab;
   readonly patient: Patient;
+  readonly below: ReactNode;
   readonly onOpen: (open: Open) => void;
 }) {
   const portal = usePortal();
@@ -156,6 +161,16 @@ function Profile({
             <StatusChip active={!p.deactivated} />
           </p>
         </div>
+        {canChange && permissions.includes('bookings.manage') && !p.deactivated && (
+          <Link
+            to="/l/$labSlug/bookings"
+            params={{ labSlug: lab.slug }}
+            search={{ patient: p.id }}
+            className={buttonClass('secondary')}
+          >
+            Book a visit
+          </Link>
+        )}
         <DropdownMenu.Root modal={false}>
           <DropdownMenu.Trigger className={`${buttonClass('secondary')} max-md:hidden`}>
             More <ChevronDown aria-hidden className="size-4" />
@@ -205,6 +220,7 @@ function Profile({
           </Button>
         </Card>
       </div>
+      {below}
     </>
   );
 }
