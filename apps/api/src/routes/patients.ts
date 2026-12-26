@@ -8,7 +8,6 @@ import {
   getPrivacyNotice,
   patientFormInfo,
   PATIENTS_PER_PAGE,
-  PATIENTS_SHOWN_PER_HOUR,
   phoneNumber,
   publishPrivacyNotice,
   reactivatePatient,
@@ -22,6 +21,8 @@ import {
 import { labSettings, patients, tenancy, type TenantDb } from '@labflow/db';
 import { AppError } from '../http/errors.js';
 import type { addRoute, RouteDeps } from '../http/routes.js';
+import type { EmailQueue } from '../identity/email.js';
+import { withinPatientLimit } from './patient-limit.js';
 import { noticeTemplate } from './privacy-notice.js';
 
 const SIMILAR_MOST = 3;
@@ -94,6 +95,7 @@ async function saving<T>(work: () => Promise<T>): Promise<T> {
 export function registerPatientRoutes(
   app: FastifyInstance,
   deps: RouteDeps,
+  email: EmailQueue,
   add: typeof addRoute,
 ): void {
   // The privacy notice (W-32) -------------------------------------------------------------
@@ -131,12 +133,11 @@ export function registerPatientRoutes(
   }));
 
   add(app, deps, searchPatients, async ({ db, body, lab }) => {
-    const { shown, nextRoomSeconds } = await patients.shownLastHour(db);
-    if (shown >= PATIENTS_SHOWN_PER_HOUR) {
-      throw new AppError('PATIENT_SEARCH_LIMIT', undefined, { retryAfter: nextRoomSeconds });
-    }
-    const { found, total } = await patients.searchPatients(db, body, PATIENTS_PER_PAGE);
-    await patients.recordSearch(db, lab.labId, found.length, total);
+    const { found, total } = await withinPatientLimit(db, email, lab, async () => {
+      const answer = await patients.searchPatients(db, body, PATIENTS_PER_PAGE);
+      await patients.recordSearch(db, lab.labId, answer.found.length, answer.total);
+      return { shown: answer.found.length, answer };
+    });
     return {
       data: found.map(({ ageMonths, ageEstimated, registeredAt, ...p }) => ({
         ...p,

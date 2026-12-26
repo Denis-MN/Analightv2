@@ -6,7 +6,7 @@
 // Fixed text. The only words that come from a person are names of labs and
 // people. They never reach a header, and quiet() stops a mail program from
 // turning them into a link. No patient data, ever.
-import { ROLE_LABELS } from '@labflow/contracts';
+import { PATIENTS_SHOWN_PER_HOUR, ROLE_LABELS } from '@labflow/contracts';
 import type { Email } from '@labflow/db/worker';
 
 /** Changes in one place when the platform gets its name (D-90). */
@@ -153,6 +153,18 @@ function words(email: Email): { subject: string; body: string[] } {
           "If it is wrong, correct it and talk to the person named above. If that person didn't make the change, they should set a new password at once.",
         ],
       };
+    case 'patient_limit_reached': {
+      const who = quiet(email.person);
+      return {
+        subject: 'Someone in your lab looked through a lot of patients',
+        body: [
+          `${who} looked through ${PATIENTS_SHOWN_PER_HOUR.toLocaleString('en-GB')} patients in ${quiet(email.labName)} within an hour. Searching patients and opening past bookings is now paused for them. It opens again within the hour.`,
+          when(email.at),
+          'Every Lab Admin gets this email, at most once a day for each person. Everyday work does not need this many, so ask them what they were doing.',
+          "If it wasn't them, they should set a new password at once. If you are not sure, open Staff and suspend them until you know.",
+        ],
+      };
+    }
     case 'lab_admin_lost': {
       const [who, by, lab] = [quiet(email.adminName), quiet(email.changedBy), quiet(email.labName)];
       const happened = {

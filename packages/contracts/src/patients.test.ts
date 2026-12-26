@@ -51,8 +51,11 @@ describe('contracts that read by POST or record a look', () => {
   it('only these two POST routes count as reads', () => {
     const marked = API_ROUTES.filter((r) => r.reads);
     expect(marked.map((r) => r.id)).toEqual(['searchPatients', 'findSimilarPatients']);
-    // Security (39): only the search writes its own audit event.
-    expect(API_ROUTES.filter((r) => r.recordsItself).map((r) => r.id)).toEqual(['searchPatients']);
+    // Security (39, 40): only these write their own audit event, with counts.
+    expect(API_ROUTES.filter((r) => r.recordsItself).map((r) => r.id)).toEqual([
+      'searchPatients',
+      'listBookings',
+    ]);
   });
 
   it('allows each only where it means something', () => {
@@ -64,6 +67,10 @@ describe('contracts that read by POST or record a look', () => {
     expect(() => defineRoute({ ...base, method: 'POST', recordsItself: true })).toThrow(
       /recordsItself/,
     );
+    expect(() => defineRoute({ ...base, method: 'GET', recordsItself: true })).not.toThrow();
+    expect(() =>
+      defineRoute({ ...base, method: 'GET', recordsItself: true, recordsView: true }),
+    ).toThrow(/recordsItself/);
     expect(() => defineRoute({ ...base, method: 'POST', recordsView: true })).toThrow(
       /recordsView/,
     );

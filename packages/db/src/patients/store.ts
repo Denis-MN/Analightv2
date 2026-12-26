@@ -368,12 +368,18 @@ export async function searchPatients(
 }
 
 const SEARCHED = 'read.search_patients';
+/** A list of bookings that were all before yesterday (SEC-C-74). */
+const PAST_BOOKINGS = 'read.list_past_bookings';
+const LIMIT_REACHED = 'read.patient_limit_reached';
+
+/** A look that shows nobody counts as one. The query below says the same. */
+export const countsAs = (shown: number): number => Math.max(1, shown);
 
 /**
- * How many patients this person's searches showed in the last hour (SEC-C-71),
- * and the seconds until the oldest of them stops counting. Read from the audit
- * log, so what is counted is what is recorded. A search that finds nobody counts
- * as one. One search at a time for each person, so many at once can't slip past.
+ * How many patients this person's searches and lists of past bookings showed in
+ * the last hour (SEC-C-71, SEC-C-74), and the seconds until the oldest of them
+ * stops counting. Read from the audit log, so what is counted is what is
+ * recorded. One look at a time for each person, so many at once can't slip past.
  */
 export async function shownLastHour(
   tx: TenantDb,
@@ -390,7 +396,7 @@ export async function shownLastHour(
           FROM audit.audit_events e
          WHERE e.entity_type = 'lab' AND e.entity_id = app.current_tenant_id()
            AND e.occurred_at > now() - interval '1 hour'
-           AND e.action = ${SEARCHED} AND e.actor_user_id = app.current_user_id()`,
+           AND e.action IN (${SEARCHED}, ${PAST_BOOKINGS}) AND e.actor_user_id = app.current_user_id()`,
   );
   return {
     shown: (r?.['shown'] ?? 0) as number,
@@ -406,6 +412,37 @@ export const recordSearch = (tx: TenantDb, labId: string, shown: number, total: 
     entityId: labId,
     counts: { shown, total },
   });
+
+/**
+ * That a list of bookings was opened and how many it showed (SEC-C-74). Only a
+ * list of past ones counts toward the hour: today's is open all day.
+ */
+export const recordBookingsList = (tx: TenantDb, labId: string, shown: number, past: boolean) =>
+  recordRead(tx, {
+    action: past ? PAST_BOOKINGS : 'read.list_bookings',
+    entityType: 'lab',
+    entityId: labId,
+    counts: { shown },
+  });
+
+/**
+ * That this person was shown the most an hour allows (SEC-C-72). False when that
+ * is already in the log for the last 24 hours. Call it after shownLastHour(),
+ * whose lock keeps two at once from both being the first.
+ */
+export async function recordLimitReached(tx: TenantDb, labId: string): Promise<boolean> {
+  const [r] = await rows(
+    tx,
+    sql`SELECT EXISTS (
+          SELECT 1 FROM audit.audit_events e
+           WHERE e.entity_type = 'lab' AND e.entity_id = app.current_tenant_id()
+             AND e.occurred_at > now() - interval '24 hours'
+             AND e.action = ${LIMIT_REACHED} AND e.actor_user_id = app.current_user_id()) AS told`,
+  );
+  if (r?.['told'] === true) return false;
+  await recordRead(tx, { action: LIMIT_REACHED, entityType: 'lab', entityId: labId });
+  return true;
+}
 
 export interface SimilarPatient {
   readonly id: string;

@@ -14,8 +14,8 @@ export const ID_TYPES = ['national_id', 'passport', 'birth_certificate', 'alien_
 export const DEACTIVATION_REASONS = ['duplicate', 'patient_request', 'mistake', 'other'] as const;
 export const PATIENTS_PER_PAGE = 25;
 /**
- * How many patients one person's searches may show in an hour, in one lab: 120
- * full pages (SEC-C-71). Patients and not searches, so copying the list is
+ * How many patients one person's searches and lists of past bookings may show in
+ * an hour, in one lab: 120 full pages (SEC-C-71, SEC-C-74). Patients and not searches, so copying the list is
  * slowed down and finding one person hardly counts.
  */
 export const PATIENTS_SHOWN_PER_HOUR = 120 * PATIENTS_PER_PAGE;

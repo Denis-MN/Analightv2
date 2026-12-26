@@ -428,6 +428,13 @@ test('the admin books a visit, moves it and marks the patient as arrived', async
   await fitsPhones();
   await monday.click();
   await day.getByRole('button', { name: 'Mark as arrived' }).click();
+  // Not today's booking, so it asks first (W-05).
+  const asks = adminPage.getByRole('alertdialog', {
+    name: 'This booking is for Mon 5 Jan 2099.',
+  });
+  await expect(asks.getByText('Mark Test Patient as arrived today?')).toBeVisible();
+  await fitsPhones();
+  await asks.getByRole('button', { name: 'Mark as arrived' }).click();
   await expect(day.getByText('Arrived')).toBeVisible();
   await expect(day.getByRole('button', { name: 'Mark as arrived' })).toHaveCount(0);
 

@@ -55,8 +55,9 @@ export const listBookings = defineRoute({
   method: 'GET',
   path: BOOKINGS,
   summary:
-    'The bookings of a day, or of up to seven days in a row, by time. from and to are days in the lab, both included.',
+    'The bookings of a day, or of up to seven days in a row, by time. from and to are days in the lab, both included. Every list is recorded with how many it showed. One that ends before yesterday counts toward the 3,000 patients an hour of the search (SEC-C-74).',
   access: { kind: 'lab', permission: 'bookings.read' },
+  recordsItself: true,
   query: z.strictObject({ from: z.iso.date(), to: z.iso.date() }),
   response: bookings,
 });

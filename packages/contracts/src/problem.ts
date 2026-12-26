@@ -277,12 +277,12 @@ export const ERRORS = {
     title: 'Unprocessable Content',
     detail: 'This Idempotency-Key was already used for a different request.',
   },
-  /** SEC-C-71. */
+  /** SEC-C-71, SEC-C-74. */
   PATIENT_SEARCH_LIMIT: {
     status: 429,
     title: 'Too Many Requests',
     detail:
-      'You have looked through a lot of patients in the last hour. To protect their details, searching is paused for you. It opens again within the hour.',
+      'You have looked through a lot of patients in the last hour. To protect their details, searching patients and opening past bookings is paused for you. It opens again within the hour.',
   },
   RATE_LIMITED: {
     status: 429,

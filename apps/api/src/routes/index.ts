@@ -47,9 +47,9 @@ export function registerRoutes(
   registerAuthRoutes(app, deps, identity, add);
   registerTenancyRoutes(app, deps, identity, add);
   registerLabSettingsRoutes(app, deps, storage, pictures, identity.email, add);
-  registerPatientRoutes(app, deps, add);
+  registerPatientRoutes(app, deps, identity.email, add);
   registerCatalogRoutes(app, deps, add);
-  registerBookingRoutes(app, deps, add);
+  registerBookingRoutes(app, deps, identity.email, add);
   registerFileRoutes(app, deps, storage, pictures, identity.email, add);
 
   const missing = API_ROUTES.filter((r) => !served.includes(r)).map((r) => r.id);
