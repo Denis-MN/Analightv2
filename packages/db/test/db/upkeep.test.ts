@@ -64,6 +64,8 @@ const addEmail = (lab: string, age: string) =>
     [lab, age],
   ).then((r) => r[0]?.id ?? '');
 
+const MEMBER = randomUUID();
+
 describe('tidy_lab()', () => {
   it('removes only what is past its age, and only in its own lab', async () => {
     const old = await addKey(LAB_A, '25 hours');
@@ -112,6 +114,44 @@ describe('tidy_lab()', () => {
     expect(await left(LAB_A)).toContain(recent);
     expect(await left(LAB_A)).not.toContain(old);
     expect(await left(LAB_B)).toContain(theirs);
+  });
+
+  it('marks extra permissions that reached their end date, once, as the system (REQ-ACC-24)', async () => {
+    await owner.query(
+      `INSERT INTO identity.users (id, email, full_name) VALUES ($1, $2, 'Synthetic Person')`,
+      [MEMBER, `member-${MEMBER.slice(0, 8)}@example.test`],
+    );
+    const [member] = await inLab<{ id: string }>(
+      LAB_A,
+      'INSERT INTO app.memberships (tenant_id, user_id) VALUES ($1, $2) RETURNING id',
+      [LAB_A, MEMBER],
+    );
+    await inLab(
+      LAB_A,
+      `INSERT INTO app.membership_permission_grants
+         (tenant_id, membership_id, permission, reason, granted_by, granted_at, expires_at)
+       SELECT $1, $2, v.p, 'Synthetic reason', $3, now() - interval '2 days', now() + v.e::interval
+         FROM (VALUES ('catalog.manage', '-1 hour'), ('bookings.manage', '1 hour')) v (p, e)`,
+      [LAB_A, member?.id, MEMBER],
+    );
+    await upkeep.tidyLab(LAB_A);
+    await upkeep.tidyLab(LAB_A);
+    const rows = await inLab(
+      LAB_A,
+      `SELECT permission, revoked_at = expires_at AS on_time, revoked_by
+         FROM app.membership_permission_grants ORDER BY permission`,
+    );
+    expect(rows).toEqual([
+      { permission: 'bookings.manage', on_time: null, revoked_by: null },
+      { permission: 'catalog.manage', on_time: true, revoked_by: null },
+    ]);
+    const events = await inLab(
+      LAB_A,
+      `SELECT actor_type, count(*)::int AS n FROM audit.audit_events
+        WHERE entity_type LIKE '%membership_permission_grants' AND changes::text LIKE '%revoked_at%'
+          AND action LIKE '%update%' GROUP BY actor_type`,
+    );
+    expect(events).toEqual([{ actor_type: 'system', n: 1 }]);
   });
 
   it('leaves no copy in the audit log and no lab context behind', async () => {

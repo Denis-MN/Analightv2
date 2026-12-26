@@ -20,6 +20,8 @@ export interface OwnMembership {
   readonly labIdleMinutes: number;
   readonly labRequiresMfa: boolean;
   readonly roles: readonly string[];
+  /** Extra permissions that work now (REQ-ACC-24). */
+  readonly addons: readonly string[];
 }
 
 export interface Lab {
@@ -59,6 +61,11 @@ export type LabChanges = {
   ]?: Lab[K] | undefined;
 };
 
+export interface Addon {
+  readonly permission: string;
+  readonly endsOn: string | null;
+}
+
 export interface Member {
   readonly id: string;
   readonly userId: string;
@@ -67,6 +74,8 @@ export interface Member {
   readonly mfaEnabled: boolean;
   readonly status: MembershipStatus;
   readonly roles: readonly string[];
+  /** Extra permissions that work now. endsOn: the last day, in the lab's time zone. */
+  readonly addons: readonly (Addon & { readonly reason: string })[];
   readonly displayName: string | null;
   readonly title: string | null;
   readonly registrationNumber: string | null;
@@ -107,6 +116,11 @@ async function rows(tx: TenantDb, query: ReturnType<typeof sql>): Promise<Row[]>
   return (await tx.execute<Row>(query)).rows;
 }
 
+/** An extra permission (g) that has not ended. Checked on every request (REQ-ACC-24). */
+const WORKS_NOW = sql`g.revoked_at IS NULL AND (g.expires_at IS NULL OR g.expires_at > now())`;
+/** Its last day in the lab's time zone. Needs app.tenants as t. */
+const ENDS_ON = sql`to_char((g.expires_at - interval '1 microsecond') AT TIME ZONE t.timezone, 'YYYY-MM-DD')`;
+
 // Membership of the signed-in user -------------------------------------------------------
 
 /** The calling user's membership in the current lab, whatever its status. */
@@ -116,7 +130,10 @@ export async function findOwnMembership(tx: TenantDb): Promise<OwnMembership | n
     sql`SELECT m.id, m.status, m.lab_signout_at, m.joined_at, t.status AS tenant_status,
                coalesce(bool_or(s.require_mfa), false) AS lab_requires_mfa,
                coalesce(min(s.idle_minutes), 15) AS lab_idle_minutes,
-               coalesce(array_agg(r.role::text ORDER BY r.role) FILTER (WHERE r.id IS NOT NULL), '{}') AS roles
+               coalesce(array_agg(r.role::text ORDER BY r.role) FILTER (WHERE r.id IS NOT NULL), '{}') AS roles,
+               ARRAY(SELECT g.permission FROM app.membership_permission_grants g
+                      WHERE g.tenant_id = m.tenant_id AND g.membership_id = m.id
+                        AND ${WORKS_NOW}) AS addons
           FROM app.memberships m
           JOIN app.tenants t ON t.id = m.tenant_id
           LEFT JOIN app.lab_security_settings s ON s.tenant_id = m.tenant_id
@@ -135,6 +152,7 @@ export async function findOwnMembership(tx: TenantDb): Promise<OwnMembership | n
     labIdleMinutes: Number(r['lab_idle_minutes']),
     labRequiresMfa: r['lab_requires_mfa'] === true,
     roles: list(r['roles']),
+    addons: list(r['addons']),
   };
 }
 
@@ -223,7 +241,12 @@ export async function updateLab(
 const MEMBER_SELECT = sql`
   SELECT m.id, m.user_id, m.status, m.display_name, m.title, m.registration_number,
          m.joined_at, m.version, p.full_name, p.email, p.mfa_enabled,
-         coalesce(array_agg(r.role::text ORDER BY r.role) FILTER (WHERE r.id IS NOT NULL), '{}') AS roles
+         coalesce(array_agg(r.role::text ORDER BY r.role) FILTER (WHERE r.id IS NOT NULL), '{}') AS roles,
+         (SELECT coalesce(json_agg(json_build_object(
+                   'permission', g.permission, 'endsOn', ${ENDS_ON}, 'reason', g.reason)
+                   ORDER BY g.permission), '[]')
+            FROM app.membership_permission_grants g JOIN app.tenants t ON t.id = g.tenant_id
+           WHERE g.tenant_id = m.tenant_id AND g.membership_id = m.id AND ${WORKS_NOW}) AS addons
     FROM app.memberships m
     JOIN identity.lab_member_profiles() p ON p.user_id = m.user_id
     LEFT JOIN app.membership_roles r
@@ -238,6 +261,7 @@ function toMember(r: Row): Member {
     mfaEnabled: r['mfa_enabled'] === true,
     status: str(r['status']) as MembershipStatus,
     roles: list(r['roles']),
+    addons: r['addons'] as Member['addons'],
     displayName: strOrNull(r['display_name']),
     title: strOrNull(r['title']),
     registrationNumber: strOrNull(r['registration_number']),
@@ -315,6 +339,92 @@ export async function setMemberRoles(
   );
 }
 
+/** Ends these extra permissions of the member, or all of them, and keeps the history. */
+export async function endAddons(
+  tx: TenantDb,
+  membershipId: string,
+  permissions?: readonly string[],
+): Promise<void> {
+  if (permissions?.length === 0) return;
+  const which = permissions
+    ? sql`AND permission IN (${sql.join(
+        permissions.map((p) => sql`${p}`),
+        sql`, `,
+      )})`
+    : sql``;
+  // One past its end date ends then, by itself. The hourly tidy does the same.
+  await tx.execute(
+    sql`UPDATE app.membership_permission_grants
+           SET revoked_at = CASE WHEN expires_at <= now() THEN expires_at ELSE now() END,
+               revoked_by = CASE WHEN expires_at <= now() THEN NULL ELSE app.current_user_id() END,
+               updated_at = now()
+         WHERE membership_id = ${membershipId} AND revoked_at IS NULL ${which}`,
+  );
+}
+
+/** False when the last day has passed already in the lab's time zone. */
+export async function giveAddon(
+  tx: TenantDb,
+  membershipId: string,
+  addon: Addon,
+  reason: string,
+): Promise<boolean> {
+  // One that ended may not be marked yet.
+  await endAddons(tx, membershipId, [addon.permission]);
+  const r = await tx.execute(
+    sql`INSERT INTO app.membership_permission_grants
+          (tenant_id, membership_id, permission, reason, granted_by, expires_at)
+        SELECT t.id, ${membershipId}, ${addon.permission}, ${reason}, app.current_user_id(), e.at
+          FROM app.tenants t,
+               LATERAL (SELECT (${addon.endsOn}::date + 1)::timestamp AT TIME ZONE t.timezone AS at) e
+         WHERE e.at IS NULL OR e.at > now()`,
+  );
+  return (r.rowCount ?? 0) === 1;
+}
+
+/** Runs the check on roles and extra permissions now, not at COMMIT, so the caller hears of it. */
+export async function checkAddons(tx: TenantDb): Promise<void> {
+  await tx.execute(
+    sql`SET CONSTRAINTS app.permission_grant_given, app.permission_grant_roles IMMEDIATE`,
+  );
+}
+
+export interface OwnAddon extends Addon {
+  readonly id: string;
+  readonly reason: string;
+  readonly state: 'active' | 'ended' | 'taken_away';
+  readonly grantedAt: Date;
+  readonly grantedBy: string | null;
+  readonly endedAt: Date | null;
+}
+
+/** The calling user's own extra permissions, ended ones too. */
+export async function ownAddons(tx: TenantDb): Promise<OwnAddon[]> {
+  const found = await rows(
+    tx,
+    sql`SELECT g.id, g.permission, g.reason, g.granted_at, p.full_name, ${ENDS_ON} AS ends_on,
+               CASE WHEN ${WORKS_NOW} THEN 'active'
+                    WHEN g.revoked_by IS NULL THEN 'ended' ELSE 'taken_away' END AS state,
+               CASE WHEN NOT (${WORKS_NOW}) THEN coalesce(g.revoked_at, g.expires_at) END AS ended_at
+          FROM app.membership_permission_grants g
+          JOIN app.tenants t ON t.id = g.tenant_id
+          JOIN app.memberships m ON m.tenant_id = g.tenant_id AND m.id = g.membership_id
+          LEFT JOIN identity.lab_member_profiles() p ON p.user_id = g.granted_by
+         WHERE m.user_id = app.current_user_id()
+         ORDER BY g.granted_at DESC, g.id LIMIT 50`,
+  );
+  return found.map((r) => ({
+    id: str(r['id']),
+    permission: str(r['permission']),
+    endsOn: strOrNull(r['ends_on']),
+    reason: str(r['reason']),
+    state: str(r['state']) as OwnAddon['state'],
+    grantedAt: at(r['granted_at']),
+    grantedBy: strOrNull(r['full_name']),
+    endedAt: atOrNull(r['ended_at']),
+  }));
+}
+
 /** suspend, reactivate or remove. False if the member wasn't in a state that allows it. */
 export async function setMemberStatus(
   tx: TenantDb,
@@ -339,7 +449,10 @@ export async function setMemberStatus(
          WHERE id = ${membershipId} AND status = ANY (${allowed})`,
   );
   if ((r.rowCount ?? 0) !== 1) return false;
-  if (to === 'removed') await revokeAllRoles(tx, membershipId);
+  if (to === 'removed') {
+    await revokeAllRoles(tx, membershipId);
+    await endAddons(tx, membershipId);
+  }
   if (to !== 'active') await revokeInvitationsFrom(tx, membershipId);
   return true;
 }

@@ -20,7 +20,7 @@ import {
 } from '@labflow/contracts';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router';
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeClient } from '../src/app/client.js';
@@ -46,6 +46,7 @@ const person = (n: number, over: Partial<Member> = {}): Member => ({
   mfaEnabled: false,
   status: 'active',
   roles: ['lab_technician'],
+  addons: [],
   displayName: null,
   title: null,
   registrationNumber: null,
@@ -1191,7 +1192,98 @@ describe('Settings, Roles (W-37, REQ-ACC-22)', () => {
     expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Test Reader' }).checked).toBe(
       true,
     );
-    expect(screen.getAllByRole('checkbox')).toHaveLength(6);
+    // Six roles, and one extra permission.
+    expect(screen.getAllByRole('checkbox')).toHaveLength(7);
     expect(screen.queryByRole('checkbox', { name: 'Lab Manager' })).toBeNull();
+  });
+});
+
+describe('extra permissions (W-19, REQ-ACC-24, D-84)', () => {
+  const route = `PUT ${LAB}/members/${id(2)}/roles`;
+  const openSheet = async (member: Partial<Member>) => {
+    inLabAs(['lab_admin']);
+    staff([admin, person(2, member)]);
+    open('/l/test-lab-a/staff');
+    await screen.findByText('Test User 2');
+    await click('Manage Test User 2');
+    await click('Change roles');
+  };
+  const tick = (name: string) => user.click(screen.getByRole('checkbox', { name }));
+
+  it('gives one with an end date and a reason, after a fresh code', async () => {
+    await openSheet({ roles: ['lab_manager'] });
+    expect(screen.getByText('Approving results is never an extra permission.')).toBeTruthy();
+    // A Lab Manager manages bookings by role.
+    expect(screen.queryByRole('checkbox', { name: 'Manage bookings' })).toBeNull();
+    await tick('Record payments');
+    await tick('Edit catalogue prices');
+    fireEvent.change(screen.getByLabelText('Last day for record payments (optional)'), {
+      target: { value: '2030-01-31' },
+    });
+    await click('Save roles');
+    expect(screen.getByText('Say why they need it. They will see this too.')).toBeTruthy();
+    expect(api.calls(route)).toHaveLength(0);
+    needsCode(route, { body: person(2, { roles: ['lab_manager'] }) });
+    await user.type(screen.getByLabelText('Reason for the change'), 'Synthetic reason');
+    await click('Save roles');
+    await typeCode();
+    await screen.findByText('Roles saved for Test User 2');
+    expect(api.calls(route).at(-1)?.body).toEqual({
+      roles: ['lab_manager'],
+      addons: [
+        { permission: 'billing.payments.record', endsOn: '2030-01-31' },
+        { permission: 'catalog.manage', endsOn: null },
+      ],
+      reason: 'Synthetic reason',
+    });
+  });
+
+  it('offers no payments to a technician, and says when a change ends one', async () => {
+    await openSheet({
+      roles: ['lab_manager'],
+      addons: [
+        { permission: 'billing.payments.record', endsOn: '2030-01-31', reason: 'Synthetic reason' },
+      ],
+    });
+    expect(
+      screen.getByRole<HTMLInputElement>('checkbox', { name: 'Record payments' }).checked,
+    ).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Save roles' }).disabled).toBe(
+      true,
+    );
+    await tick('Lab Manager');
+    await tick('Lab Technician');
+    expect(screen.queryByRole('checkbox', { name: 'Record payments' })).toBeNull();
+    expect(screen.getByRole('alert').textContent).toContain('Record payments ends when you save');
+    api.on(route, { body: person(2) });
+    await click('Save roles');
+    await screen.findByText('Roles saved for Test User 2');
+    // Taking away needs no reason.
+    expect(api.calls(route).at(-1)?.body).toEqual({ roles: ['lab_technician'], addons: [] });
+  });
+
+  it('leaves them alone when only the roles change', async () => {
+    await openSheet({ roles: ['receptionist'] });
+    api.on(route, { body: person(2) });
+    await tick('Lab Technician');
+    await click('Save roles');
+    await screen.findByText('Roles saved for Test User 2');
+    expect(api.calls(route).at(-1)?.body).toEqual({ roles: ['lab_technician', 'receptionist'] });
+  });
+
+  it('shows them, with the reason, in the drawer', async () => {
+    inLabAs(['lab_admin']);
+    staff([
+      admin,
+      person(2, {
+        addons: [{ permission: 'catalog.manage', endsOn: '2030-01-31', reason: '<b>why</b>' }],
+      }),
+    ]);
+    open('/l/test-lab-a/staff');
+    await screen.findByText('Test User 2');
+    await click('Manage Test User 2');
+    const list = within(screen.getByRole('list', { name: 'Extra permissions' }));
+    expect(list.getByText(/Edit catalogue prices until 31 Jan 2030/)).toBeTruthy();
+    expect(list.getByText('<b>why</b>')).toBeTruthy();
   });
 });

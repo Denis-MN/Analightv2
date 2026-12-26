@@ -12,6 +12,7 @@
 import type { FastifyInstance } from 'fastify';
 import {
   acceptInvitation,
+  ADDON_PERMISSIONS,
   canGrant,
   createInvitations,
   getLabSettings,
@@ -20,10 +21,12 @@ import {
   leaveLab,
   listInvitations,
   listMembers,
+  myAddons,
   myLabs,
   permissionsOf,
   previewInvitation,
   reactivateMember,
+  refusedAddon,
   refusedMix,
   removeMember,
   resendInvitation,
@@ -36,6 +39,7 @@ import {
   TENANT_STATUSES,
   updateLabSettings,
   updateMember,
+  type AddonPermission,
   type Permission,
   type RoleKey,
   type TenantStatus,
@@ -72,6 +76,11 @@ const isRole = (r: string): r is RoleKey => (ROLE_KEYS as readonly string[]).inc
 const isStatus = (s: string): s is TenantStatus =>
   (TENANT_STATUSES as readonly string[]).includes(s);
 const roles = (list: readonly string[]): RoleKey[] => list.filter(isRole);
+const isAddon = (p: string): p is AddonPermission =>
+  (ADDON_PERMISSIONS as readonly string[]).includes(p);
+/** The ones on today's list. One that left the list no longer works and isn't shown. */
+const listed = <A extends { readonly permission: string }>(all: readonly A[]) =>
+  all.flatMap((a) => (isAddon(a.permission) ? [{ ...a, permission: a.permission }] : []));
 const status = (s: string): TenantStatus => {
   if (!isStatus(s)) throw new Error('unknown lab status');
   return s;
@@ -113,6 +122,7 @@ function memberView(m: Member, me: LabContext) {
     mfaEnabled: m.mfaEnabled,
     status: m.status,
     roles: roles(m.roles),
+    addons: listed(m.addons),
     displayName: m.displayName,
     title: m.title,
     registrationNumber: m.registrationNumber,
@@ -209,13 +219,22 @@ async function checkOn(db: TenantDb, wanted: readonly RoleKey[]): Promise<void> 
   if (!wanted.every((await roleUse(db)).isOn)) throw new AppError('ROLE_OFF');
 }
 
-/** The database has the last word when two changes meet (migrations 0018 and 0019). */
-async function givingRoles<T>(work: () => Promise<T>): Promise<T> {
+/** Extra permissions they keep must go with the roles they will hold (doc 04 §4.6). */
+function checkAddons(held: readonly RoleKey[], kept: readonly string[]): void {
+  if (kept.some((p) => isAddon(p) && refusedAddon(held, p))) throw new AppError('ADDON_CONFLICT');
+}
+
+/** The database has the last word when two changes meet (migrations 0018 to 0020). */
+async function givingRoles<T>(db: TenantDb, work: () => Promise<T>): Promise<T> {
   try {
-    return await work();
+    const done = await work();
+    await tenancy.checkAddons(db);
+    return done;
   } catch (error) {
     const rule = brokenConstraint(error);
     if (rule === 'membership_roles_mix') throw new AppError('ROLES_CONFLICT');
+    if (rule === 'membership_permission_grants_mix') throw new AppError('ADDON_CONFLICT');
+    if (rule === 'membership_permission_grants_held') throw new AppError('VERSION_CONFLICT');
     if (rule === 'membership_roles_off') throw new AppError('ROLE_OFF');
     throw error;
   }
@@ -319,6 +338,14 @@ export function registerTenancyRoutes(
     return null;
   });
 
+  add(app, deps, myAddons, async ({ db }) => ({
+    data: listed(await tenancy.ownAddons(db)).map((a) => ({
+      ...a,
+      grantedAt: a.grantedAt.toISOString(),
+      endedAt: a.endedAt?.toISOString() ?? null,
+    })),
+  }));
+
   // Lab profile and region ----------------------------------------------------------------
   add(app, deps, getLabSettings, async ({ db }) => labProfile(await lab(db)));
 
@@ -359,9 +386,54 @@ export function registerTenancyRoutes(
     stepUpForAdmin(session, added);
     checkMix(wanted);
     await checkOn(db, added);
+    // Extra permissions: what is new needs a reason, what is gone ends now.
+    if (body.addons && !me.permissions.has('members.addons.grant')) throw new AppError('FORBIDDEN');
+    const before = listed(target.addons);
+    const next: readonly { permission: AddonPermission; endsOn: string | null }[] =
+      body.addons ?? before;
+    const among = (list: readonly { permission: string; endsOn: string | null }[]) => {
+      const keys = new Set(list.map((a) => `${a.permission} ${a.endsOn ?? ''}`));
+      return (a: { permission: string; endsOn: string | null }) =>
+        keys.has(`${a.permission} ${a.endsOn ?? ''}`);
+    };
+    const kept = before.filter(among(next));
+    const ended = before.filter((a) => !among(next)(a));
+    const given = next.filter((a) => !among(before)(a));
+    checkAddons(
+      wanted,
+      kept.map((a) => a.permission),
+    );
+    for (const a of given) {
+      if (!me.permissions.has(a.permission)) throw new AppError('ROLE_NOT_GRANTABLE');
+      if (permissionsOf(wanted).has(a.permission)) throw new AppError('ADDON_HELD');
+      if (refusedAddon(wanted, a.permission)) throw new AppError('ADDON_NOT_ALLOWED');
+    }
+    const { reason } = body;
+    if (given.length > 0 && reason === undefined) {
+      throw new AppError('VALIDATION_FAILED', [
+        { pointer: '/body/reason', code: 'required', message: 'Say why they need it.' },
+      ]);
+    }
     await checkLoss(db, target, wanted, body.confirmLastApprover);
     if (removed.includes('lab_admin')) await tellAdmins(db, me, target, 'demoted');
-    await givingRoles(() => tenancy.setMemberRoles(db, target.id, wanted));
+    await givingRoles(db, async () => {
+      await tenancy.endAddons(
+        db,
+        target.id,
+        ended.map((a) => a.permission),
+      );
+      await tenancy.setMemberRoles(db, target.id, wanted);
+      for (const a of given) {
+        if (await tenancy.giveAddon(db, target.id, a, reason ?? '')) continue;
+        throw new AppError('VALIDATION_FAILED', [
+          {
+            pointer: `/body/addons/${String(next.indexOf(a))}/endsOn`,
+            code: 'too_early',
+            message: 'Choose today or a later day.',
+          },
+        ]);
+      }
+    });
     if (!permissionsOf(wanted).has('members.invite')) {
       await tenancy.revokeInvitationsFrom(db, target.id);
     }
@@ -568,8 +640,10 @@ export function registerTenancyRoutes(
         // Accepting adds to what a member of this lab already holds (SEC-C-61).
         const own = await tenancy.findOwnMembership(db);
         const held = own && own.status !== 'removed' ? own.roles : [];
-        checkMix(roles([...held, ...pending.roles]));
-        await givingRoles(() => tenancy.acceptInvitation(db, pending));
+        const together = roles([...held, ...pending.roles]);
+        checkMix(together);
+        checkAddons(together, own?.addons ?? []);
+        await givingRoles(db, () => tenancy.acceptInvitation(db, pending));
         return labSummary(current);
       },
     );
