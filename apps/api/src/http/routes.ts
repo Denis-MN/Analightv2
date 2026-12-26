@@ -187,12 +187,12 @@ export function addRoute<const C extends RouteContract>(
       throw new AppError('LAB_SESSION_ENDED');
     }
     // A Lab Admin or Auditor of an active lab needs MFA on (D-37, REQ-ACC-15,
-    // architecture/21 §5 and 04 §4.6, SEC-C-35).
-    if (
+    // architecture/21 §5 and 04 §4.6, SEC-C-35). So does everyone in a lab that
+    // asks for it, whatever its status (REQ-SET-08).
+    const roleNeedsMfa =
       (membership.roles.has('lab_admin') || membership.roles.has('auditor')) &&
-      membership.tenantStatus === 'active' &&
-      session.aal < 2
-    ) {
+      membership.tenantStatus === 'active';
+    if ((roleNeedsMfa || membership.labRequiresMfa) && session.aal < 2) {
       throw new AppError('MFA_ENROLMENT_REQUIRED');
     }
     if (access === 'read_only') throw new AppError('LAB_READ_ONLY');

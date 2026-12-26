@@ -1,21 +1,24 @@
 // W-20: the shell every settings page shares. Only pages that work are listed.
-// The rest arrive with Phase 1. REQ-SET-01, SET-06.
+// The rest arrive with Phase 1. REQ-SET-01, 03, 06, 08.
 import type { labContext } from '@labflow/contracts';
 import { type AnswerOf } from '@labflow/contracts';
-import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { useKept, useTitle, useWide } from '../../shared/lib/hooks.js';
-import { actionError } from '../../shared/lib/step-up.js';
-import { Button } from '../../shared/ui/button.js';
-import { ErrorNote } from '../../shared/ui/surface.js';
-import { settingsQuery } from './data.js';
+import { useTitle, useWide } from '../../shared/lib/hooks.js';
+import { paymentsQuery, securityQuery, settingsQuery } from './data.js';
+import { Loaded } from './loaded.js';
+import { PaymentsForm } from './payments-form.js';
 import { ProfileForm } from './profile-form.js';
 import { RegionForm } from './region-form.js';
+import { SecurityForm } from './security-form.js';
 
 const PAGES = [
   { to: '/l/$labSlug/settings/profile', label: 'Profile' },
   { to: '/l/$labSlug/settings/region', label: 'Region' },
+  { to: '/l/$labSlug/settings/payments', label: 'Payments' },
+  { to: '/l/$labSlug/settings/security', label: 'Security' },
 ] as const;
+
+export type SettingsPageName = 'profile' | 'region' | 'payments' | 'security';
 
 export function SettingsPage({
   active,
@@ -23,17 +26,14 @@ export function SettingsPage({
   onSaved,
 }: {
   readonly active: AnswerOf<typeof labContext>;
-  readonly page: 'profile' | 'region';
+  readonly page: SettingsPageName;
   /** The lab's name may have changed, and other parts of the app show it. */
   readonly onSaved: () => Promise<void>;
 }) {
   useTitle('Lab settings');
   const { lab, permissions } = active;
   const wide = useWide();
-  const now = useQuery(settingsQuery(lab.id));
-  const settings = useKept(now.data);
   const readOnly = !wide || lab.status === 'suspended' || !permissions.includes('settings.manage');
-  const Form = page === 'profile' ? ProfileForm : RegionForm;
   return (
     <>
       <div>
@@ -57,25 +57,34 @@ export function SettingsPage({
           </ul>
         </nav>
         <div className="flex min-w-0 flex-1 flex-col gap-5">
-          {settings ? (
-            // A new version starts the form again from what was saved.
-            <Form
-              key={settings.version}
-              settings={settings}
-              readOnly={readOnly}
-              onSaved={onSaved}
-            />
-          ) : now.error ? (
-            <>
-              <ErrorNote>{actionError(now.error)}</ErrorNote>
-              <Button className="self-start" onClick={() => void now.refetch()}>
-                Try again
-              </Button>
-            </>
+          {/* Each form starts again from what was saved when its version changes. */}
+          {page === 'profile' || page === 'region' ? (
+            <Loaded key="lab" query={settingsQuery(lab.id)}>
+              {(now) => {
+                const Form = page === 'profile' ? ProfileForm : RegionForm;
+                return (
+                  <Form key={now.version} settings={now} readOnly={readOnly} onSaved={onSaved} />
+                );
+              }}
+            </Loaded>
+          ) : page === 'payments' ? (
+            <Loaded key="payments" query={paymentsQuery(lab.id)}>
+              {(now) => (
+                <PaymentsForm key={now.version} labId={lab.id} saved={now} readOnly={readOnly} />
+              )}
+            </Loaded>
           ) : (
-            <p role="status" className="text-muted">
-              Loading settings…
-            </p>
+            <Loaded key="security" query={securityQuery(lab.id)}>
+              {(now) => (
+                <SecurityForm
+                  key={now.version}
+                  lab={lab}
+                  saved={now}
+                  readOnly={readOnly}
+                  onSaved={onSaved}
+                />
+              )}
+            </Loaded>
           )}
         </div>
       </div>

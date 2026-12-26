@@ -21,6 +21,15 @@ export const meQuery = queryOptions({
   staleTime: 60_000,
 });
 
+/** Opening a lab, or changing its settings, can shorten the time before the lock. */
+export function setIdleLimit(client: QueryClient, idleMinutes: number): void {
+  client.setQueryData(meQuery.queryKey, (now) =>
+    now && now.session.idleMinutes !== idleMinutes
+      ? { ...now, session: { ...now.session, idleMinutes } }
+      : now,
+  );
+}
+
 export const myLabsQuery = queryOptions({
   queryKey: ['me', 'labs'],
   queryFn: async () => (await call(myLabs)).data,

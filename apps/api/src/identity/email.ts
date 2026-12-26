@@ -33,6 +33,7 @@ export const EMAIL_TTL_SECONDS: Readonly<Record<Email['kind'], number>> = {
   mfa_moved: DAY,
   mfa_turned_off: DAY,
   signature_changed: DAY,
+  payment_details_changed: DAY,
   platform_owner_added: DAY,
   failed_sign_ins: DAY,
   session_reuse: DAY,

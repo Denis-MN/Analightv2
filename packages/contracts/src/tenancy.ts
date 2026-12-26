@@ -98,6 +98,8 @@ export const labContext = defineRoute({
     roles: z.array(role),
     permissions: z.array(permission),
     grantableRoles: z.array(role),
+    /** What now applies to this session. Opening a lab can make it shorter (REQ-SET-08). */
+    idleMinutes: z.number().int(),
   }),
 });
 

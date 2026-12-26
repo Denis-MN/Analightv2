@@ -92,7 +92,7 @@ export const ERRORS = {
   MFA_NEEDED_BY_ROLE: {
     status: 409,
     title: 'Conflict',
-    detail: "Your role needs two-step sign in, so you can't turn it off.",
+    detail: "Your role or your lab needs two-step sign in, so you can't turn it off.",
   },
   // P0-08: tenancy core.
   LAB_SESSION_ENDED: {
@@ -103,7 +103,7 @@ export const ERRORS = {
   MFA_ENROLMENT_REQUIRED: {
     status: 403,
     title: 'Forbidden',
-    detail: 'Turn on two-step sign in to keep using this lab. Your role needs it.',
+    detail: 'Turn on two-step sign in to keep using this lab. The lab or your role needs it.',
   },
   ROLE_NOT_GRANTABLE: {
     status: 403,

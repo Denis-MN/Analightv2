@@ -238,6 +238,8 @@ export const me = defineRoute({
       state: z.enum(['mfa_pending', 'active', 'locked']),
       mfaFresh: z.boolean(),
       sharedComputer: z.boolean(),
+      /** The screen locks after this many minutes without activity (REQ-ACC-18). */
+      idleMinutes: z.number().int(),
       expiresAt: z.iso.datetime(),
     }),
   }),

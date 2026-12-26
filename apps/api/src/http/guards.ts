@@ -22,6 +22,8 @@ export interface Session {
   readonly mfaVerifiedAt: Date | null;
   readonly sharedComputer: boolean;
   readonly expiresAt: Date;
+  /** Minutes without activity before it locks. */
+  readonly idleMinutes: number;
   /** The database clock when the session was read, so all comparisons use one clock. */
   readonly now: Date;
 }
@@ -46,6 +48,8 @@ export interface Membership {
   readonly permissions: ReadonlySet<Permission>;
   /** "Sign out of this lab" (SEC-B-12): sessions created before this can't use the lab. */
   readonly labSignoutAt: Date | null;
+  /** The lab asks everyone for two-step sign in, whatever their role (REQ-SET-08). */
+  readonly labRequiresMfa: boolean;
 }
 
 export interface MembershipQuery {

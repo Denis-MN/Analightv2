@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // The web shell end to end against a fake API: sign in, picker, switcher, lock.
 // REQ-TEN-02, ACC-04, ACC-05, ACC-12, ACC-14, ACC-15, ACC-18.
+import { labContext } from '@labflow/contracts';
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -389,6 +390,31 @@ describe('lock and idle (S-06, REQ-ACC-18)', () => {
     await act(() => vi.advanceTimersByTimeAsync(2 * 60_000));
     expect(screen.getByRole('dialog', { name: 'Locked' })).toBeTruthy();
     expect(api.calls('POST /auth/lock')).toHaveLength(1);
+  });
+
+  it('locks after the time the lab chose (REQ-SET-08)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    withLabs(api, labA);
+    api.answer(
+      labContext,
+      {
+        lab: { id: labA.id, slug: labA.slug, name: labA.name, status: labA.status },
+        membershipId: '00000000-0000-4000-8000-0000000000e1',
+        roles: labA.roles,
+        permissions: ['profile.self'],
+        grantableRoles: [],
+        idleMinutes: 5,
+      },
+      `/labs/${LAB_A}/context`,
+    );
+    signedIn();
+    api.on('POST /auth/lock', { status: 204 });
+    open('/l/test-lab-a/dashboard');
+    await screen.findByRole('heading', { name: 'Dashboard' });
+    await act(() => vi.advanceTimersByTimeAsync(3 * 60_000 + 2_000));
+    expect(screen.getByRole('alertdialog', { name: 'Still there?' })).toBeTruthy();
+    await act(() => vi.advanceTimersByTimeAsync(2 * 60_000));
+    expect(screen.getByRole('dialog', { name: 'Locked' })).toBeTruthy();
   });
 
   it('stays open when asked to, and tells the API', async () => {

@@ -47,6 +47,13 @@ const ALL: Email[] = [
     labName: 'Test Lab A',
     change: 'replaced',
   },
+  {
+    kind: 'payment_details_changed',
+    to,
+    at: '2026-12-25T07:42:00.000Z',
+    labName: 'Test Lab A',
+    changedBy: 'Test User 2',
+  },
   { kind: 'backup_codes_replaced', to, at: '2026-12-25T07:42:00.000Z' },
   {
     kind: 'failed_sign_ins',

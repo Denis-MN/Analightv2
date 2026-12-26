@@ -6,7 +6,8 @@
 //   * The value from before the last rotation: accepted for 30 seconds, so
 //     requests already in flight don't fail. After that it revokes the whole
 //     session and the user is emailed (security/15 answer 1).
-//   * Active but idle past the timeout: locked, not ended (S-06).
+//   * Active but idle past its limit: locked, not ended (S-06). The limit is the
+//     shortest of the labs it opened, 15 minutes before the first (REQ-SET-08).
 //   * More than 15 minutes since the last rotation: a new value is issued.
 //   * Activity is recorded unless the request carries X-LabFlow-Background,
 //     which only stops activity counting and never extends or skips anything (C8).
@@ -14,7 +15,7 @@
 // rotation doesn't break open tabs and a token from another session fails.
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { AppError } from '../http/errors.js';
-import { HEADERS, SESSION_COOKIE } from '@labflow/contracts';
+import { DEFAULT_IDLE_MINUTES, HEADERS, SESSION_COOKIE } from '@labflow/contracts';
 import type { Database, IdentityStore } from '@labflow/db';
 import type { Session } from '../http/guards.js';
 import { readCookie } from '../http/cookies.js';
@@ -29,7 +30,6 @@ export const SHARED_SESSION_SECONDS = 4 * HOUR;
 export const MFA_PENDING_SECONDS = 5 * 60;
 export const ROTATE_AFTER_SECONDS = 15 * 60;
 export const REUSE_GRACE_SECONDS = 30;
-export const DEFAULT_IDLE_SECONDS = 15 * 60;
 /** Requests per minute per user, per API instance (doc 06 section 2). */
 export const USER_REQUESTS_PER_MINUTE = 300;
 
@@ -46,8 +46,6 @@ export interface SessionManagerOptions {
   readonly email: EmailQueue;
   /** Where the web app is, for the link in the warning email. */
   readonly webUrl: string;
-  /** Until lab settings arrive (P0-08), every route uses this idle timeout. */
-  readonly idleSeconds?: number;
   readonly userRequestsPerMinute?: number;
 }
 
@@ -97,7 +95,6 @@ type Lookup =
   { kind: 'none' } | { kind: 'reuse' } | { kind: 'ok'; session: Session; newToken: string | null };
 
 export function sessionManager(options: SessionManagerOptions): SessionManager {
-  const idleSeconds = options.idleSeconds ?? DEFAULT_IDLE_SECONDS;
   const allow = userLimiter(options.userRequestsPerMinute ?? USER_REQUESTS_PER_MINUTE);
 
   const setCookie = (reply: FastifyReply, token: string, maxAge: number | null): void => {
@@ -179,6 +176,7 @@ export function sessionManager(options: SessionManagerOptions): SessionManager {
             mfaVerifiedAt: s.mfaVerifiedAt,
             sharedComputer: s.sharedComputer,
             expiresAt: s.expiresAt,
+            idleMinutes: s.idleMinutes ?? DEFAULT_IDLE_MINUTES,
             now: s.now,
           };
 
@@ -206,7 +204,7 @@ export function sessionManager(options: SessionManagerOptions): SessionManager {
           }
 
           let state = s.state;
-          if (state === 'active' && age(s.lastActivityAt) > idleSeconds) {
+          if (state === 'active' && age(s.lastActivityAt) > base.idleMinutes * 60) {
             await store.lockSession(s.sessionId);
             await store.recordEvent({
               userId: s.userId,

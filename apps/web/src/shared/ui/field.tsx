@@ -85,10 +85,12 @@ export function PasswordField(props: Omit<FieldProps, 'type' | 'adornment'>) {
 export function SelectField({
   label,
   options,
+  hint,
   ...select
 }: Omit<ComponentProps<'select'>, 'id'> & {
   readonly label: string;
   readonly options: readonly { readonly value: string; readonly label: string }[];
+  readonly hint?: string;
 }) {
   const id = useId();
   return (
@@ -98,6 +100,7 @@ export function SelectField({
       </label>
       <select
         id={id}
+        aria-describedby={hint ? `${id}-hint` : undefined}
         className="h-(--control-height) w-full rounded-sm border border-line-strong bg-surface px-3 disabled:bg-sunken disabled:text-muted pointer-coarse:h-(--control-height-touch)"
         {...select}
       >
@@ -107,6 +110,11 @@ export function SelectField({
           </option>
         ))}
       </select>
+      {hint && (
+        <p id={`${id}-hint`} className="text-subtle">
+          {hint}
+        </p>
+      )}
     </div>
   );
 }

@@ -34,6 +34,7 @@ export function createMembershipSource(database: Database): MembershipSource {
         roles,
         permissions: permissionsOf(roles),
         labSignoutAt: own.labSignoutAt,
+        labRequiresMfa: own.labRequiresMfa,
       };
     },
   };

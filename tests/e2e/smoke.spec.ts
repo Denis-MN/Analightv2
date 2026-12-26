@@ -16,7 +16,14 @@ import { makeWorld, type Person, type World } from './people.js';
 
 test.describe.configure({ mode: 'serial' });
 
-const ASKED = ['/context', '/members', '/settings', '/invitations'];
+const ASKED = [
+  '/context',
+  '/members',
+  '/settings',
+  '/settings/payments',
+  '/settings/security',
+  '/invitations',
+];
 
 let world: World;
 let admin: BrowserContext;
@@ -143,6 +150,30 @@ test('an invite is emailed by the worker, and its link opens', async ({ browser,
   // The secret part leaves the address bar at once.
   expect(new URL(page.url()).hash).toBe('');
   await other.close();
+});
+
+test('the admin sets how patients pay and when screens lock', async ({ request }) => {
+  await adminPage.getByRole('link', { name: 'Lab settings' }).click();
+  await adminPage.getByRole('link', { name: 'Payments' }).click();
+  await adminPage.getByLabel('Till number').check();
+  await adminPage.getByRole('textbox', { name: 'Till number' }).fill('00000');
+  await expect(adminPage.getByText('M-Pesa, Buy Goods. Till number 00000.')).toBeVisible();
+  await adminPage.getByRole('button', { name: 'Save' }).click();
+  await expect(adminPage.getByText(/^Last changed .* by Test Admin$/)).toBeVisible();
+  await mailTo(request, world.admin.email, /Test Admin changed how patients pay Test Lab A/);
+
+  await adminPage.getByRole('link', { name: 'Security', exact: true }).click();
+  await expect(adminPage.getByText(/^1 of 2 staff hasn't set up/)).toBeVisible();
+  await adminPage.getByLabel('Lock after inactivity').selectOption('10 minutes');
+  await adminPage.getByRole('button', { name: 'Save' }).click();
+  await expect(adminPage.getByText(/^Last changed .* by Test Admin$/)).toBeVisible();
+  const me = await adminPage.request.get('/api/v1/me');
+  expect(await me.json()).toMatchObject({ session: { idleMinutes: 10 } });
+  for (const width of [375, 800]) {
+    await adminPage.setViewportSize({ width, height: 760 });
+    expect(await adminPage.evaluate<number>('document.documentElement.scrollWidth')).toBe(width);
+  }
+  await adminPage.setViewportSize({ width: 1280, height: 720 });
 });
 
 test('the admin can ask for the pages another lab is refused below', async () => {

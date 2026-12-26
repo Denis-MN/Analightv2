@@ -75,7 +75,9 @@ export function Root() {
       <div hidden={isLocked} className="h-full">
         <PortalProvider value={portal}>
           <Outlet />
-          {me && me.session.state !== 'mfa_pending' && <IdleGuard />}
+          {me && me.session.state !== 'mfa_pending' && (
+            <IdleGuard limitMs={me.session.idleMinutes * 60_000} />
+          )}
           <Toasts />
         </PortalProvider>
         <div ref={setPortal} />

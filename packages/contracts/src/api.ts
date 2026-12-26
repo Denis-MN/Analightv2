@@ -3,6 +3,7 @@
 import { z } from 'zod';
 import { AUTH_ROUTES } from './auth.js';
 import { FILE_ROUTES } from './files.js';
+import { LAB_SETTINGS_ROUTES } from './lab-settings.js';
 import { TENANCY_ROUTES } from './tenancy.js';
 import { defineRoute, type RouteContract } from './routes.js';
 
@@ -41,5 +42,6 @@ export const API_ROUTES: readonly RouteContract[] = [
   csrfToken,
   ...AUTH_ROUTES,
   ...TENANCY_ROUTES,
+  ...LAB_SETTINGS_ROUTES,
   ...FILE_ROUTES,
 ];

@@ -27,7 +27,7 @@ import { ResetPasswordPage } from '../features/auth/reset-password-page.js';
 import { SignInPage } from '../features/auth/sign-in-page.js';
 import { StepUpDialog } from '../features/auth/step-up-dialog.js';
 import { VerifyEmailPage } from '../features/auth/verify-email-page.js';
-import { SettingsPage } from '../features/settings/settings-page.js';
+import { SettingsPage, type SettingsPageName } from '../features/settings/settings-page.js';
 import { StaffPage } from '../features/staff/staff-page.js';
 import { labContextQuery, LabProvider, useCan, useLab } from '../features/workspace/lab.js';
 import { Shell } from '../features/workspace/shell.js';
@@ -35,7 +35,7 @@ import { isApiError } from '../shared/lib/api.js';
 import { emailLink, takeToken, type LinkPage } from '../shared/lib/email-link.js';
 import { rememberLab } from '../shared/lib/last-lab.js';
 import { safeReturnTo } from '../shared/lib/return-to.js';
-import { locked, meQuery, myLabsQuery } from '../shared/lib/session.js';
+import { locked, meQuery, myLabsQuery, setIdleLimit } from '../shared/lib/session.js';
 import { useStore } from '../shared/lib/store.js';
 import { Button } from '../shared/ui/button.js';
 import { ButtonLink, CardPage } from '../shared/ui/surface.js';
@@ -330,6 +330,7 @@ const labRoute = createRoute({
     if (!found) return { labs, active: null };
     try {
       const active = await context.client.query(labContextQuery(found.id));
+      setIdleLimit(context.client, active.idleMinutes);
       rememberLab(found.id, context.me.session.sharedComputer);
       // Nothing from another lab stays in memory (REQ-ACC-05).
       context.client.removeQueries({
@@ -385,9 +386,17 @@ const dashboardRoute = createRoute({
 const staffRoute = createRoute({
   getParentRoute: () => labRoute,
   path: '/staff',
+  // From Lab settings, Security: only the people it counts.
+  validateSearch: (search): { twoStep?: 'off' } =>
+    search['twoStep'] === 'off' ? { twoStep: 'off' } : {},
   component: function Staff() {
     const active = useLab();
-    return useCan()('members.read') ? <StaffPage active={active} /> : <NoAccess />;
+    const { twoStep } = staffRoute.useSearch();
+    return useCan()('members.read') ? (
+      <StaffPage active={active} withoutTwoStep={twoStep === 'off'} />
+    ) : (
+      <NoAccess />
+    );
   },
 });
 
@@ -402,7 +411,7 @@ const settingsRoute = createRoute({
   component: Outlet,
 });
 
-function Settings({ page }: { readonly page: 'profile' | 'region' }) {
+function Settings({ page }: { readonly page: SettingsPageName }) {
   const active = useLab();
   const can = useCan();
   const client = useQueryClient();
@@ -433,6 +442,17 @@ const regionRoute = createRoute({
   component: () => <Settings page="region" />,
 });
 
+const paymentsRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: '/payments',
+  component: () => <Settings page="payments" />,
+});
+const labSecurityRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: '/security',
+  component: () => <Settings page="security" />,
+});
+
 const routeTree = rootRoute.addChildren([
   homeRoute,
   loginRoute,
@@ -456,7 +476,7 @@ const routeTree = rootRoute.addChildren([
       labHomeRoute,
       dashboardRoute,
       staffRoute,
-      settingsRoute.addChildren([profileRoute, regionRoute]),
+      settingsRoute.addChildren([profileRoute, regionRoute, paymentsRoute, labSecurityRoute]),
     ]),
   ]),
 ]);

@@ -3,9 +3,9 @@
 // Plain text only. With no HTML there is nothing to escape, no picture that
 // tracks a reader, and the link you see is the link you open.
 //
-// Fixed text. The only words that come from a person are the lab's and the
-// inviter's name, in the invitation. They never reach a header, and quiet()
-// stops a mail program from turning them into a link. No patient data, ever.
+// Fixed text. The only words that come from a person are names of labs and
+// people. They never reach a header, and quiet() stops a mail program from
+// turning them into a link. No patient data, ever.
 import { ROLE_LABELS } from '@labflow/contracts';
 import type { Email } from '@labflow/db/worker';
 
@@ -128,9 +128,19 @@ function words(email: Email): { subject: string; body: string[] } {
       return {
         subject: `Your signature was ${email.change}`,
         body: [
-          `Your signature in ${email.labName} was just ${email.change}.`,
+          `Your signature in ${quiet(email.labName)} was just ${email.change}.`,
           when(email.at),
           NOT_YOU,
+        ],
+      };
+    case 'payment_details_changed':
+      return {
+        subject: "Your lab's payment details were changed",
+        body: [
+          `${quiet(email.changedBy)} changed how patients pay ${quiet(email.labName)}. New invoices show the new details.`,
+          when(email.at),
+          'Every Lab Admin gets this email. If you did not expect the change, open Lab settings, then Payments, and check the numbers now.',
+          "If they are wrong, correct them and talk to the person named above. If that person didn't make the change, they should set a new password at once.",
         ],
       };
     case 'platform_owner_added':

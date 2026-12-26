@@ -1,6 +1,6 @@
 // Saving a settings page (W-20 shared shell).
 import { updateLabSettings, type FieldError, type SentBodyOf } from '@labflow/contracts';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { useState } from 'react';
 import { call, isApiError } from '../../shared/lib/api.js';
 import { actionError } from '../../shared/lib/step-up.js';
@@ -17,25 +17,33 @@ export interface FormProps {
   readonly onSaved: () => Promise<void>;
 }
 
-export function useSave({ settings, onSaved }: Pick<FormProps, 'settings' | 'onSaved'>) {
+/**
+ * Runs one save at a time and keeps what the API answers. Returns the fields it
+ * refused, for the form to mark. `problem` says everything else.
+ */
+export function useSave<Body, Saved>({
+  queryKey,
+  send,
+  onSaved,
+}: {
+  readonly queryKey: QueryKey;
+  readonly send: (body: Body) => Promise<Saved>;
+  readonly onSaved?: () => Promise<void>;
+}) {
   const client = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
-  const { queryKey } = settingsQuery(settings.id);
 
-  const save = async (changes: Changes): Promise<readonly FieldError[]> => {
+  const save = async (body: Body): Promise<readonly FieldError[]> => {
     setBusy(true);
     setError(null);
     setConflict(false);
     try {
-      const saved = await call(updateLabSettings, {
-        params: { labId: settings.id },
-        body: { version: settings.version, ...changes },
-      });
+      const saved = await send(body);
       client.setQueryData(queryKey, saved);
       toast('Settings saved');
-      await onSaved();
+      await onSaved?.();
       return [];
     } catch (e) {
       if (isApiError(e, 'VALIDATION_FAILED') && e.fields.length > 0) return e.fields;
@@ -53,7 +61,7 @@ export function useSave({ settings, onSaved }: Pick<FormProps, 'settings' | 'onS
       {conflict && (
         <LinkButton
           className="self-start"
-          onClick={() => void client.invalidateQueries({ queryKey })}
+          onClick={() => void client.invalidateQueries({ queryKey, exact: true })}
         >
           Load the latest
         </LinkButton>
@@ -61,4 +69,17 @@ export function useSave({ settings, onSaved }: Pick<FormProps, 'settings' | 'onS
     </>
   );
   return { save, busy, problem };
+}
+
+/** Profile and Region: two pages of one record. */
+export function useSaveLab({ settings, onSaved }: Pick<FormProps, 'settings' | 'onSaved'>) {
+  return useSave({
+    queryKey: settingsQuery(settings.id).queryKey,
+    send: (changes: Changes) =>
+      call(updateLabSettings, {
+        params: { labId: settings.id },
+        body: { version: settings.version, ...changes },
+      }),
+    onSaved,
+  });
 }
