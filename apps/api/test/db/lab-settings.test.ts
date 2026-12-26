@@ -133,20 +133,18 @@ describe.each(['branding', 'payments', 'security'] as const)('who may use Settin
     const url = `/labs/${lab}/settings/${page}`;
     const admin = await join(lab, 'Test User 1', 'lab_admin');
     const auditor = await join(lab, 'Test User 2', 'auditor');
-    const others = await join(
-      lab,
-      'Test User 3',
-      'lab_manager',
-      'pathologist',
-      'lab_technician',
-      'finance_officer',
-      'receptionist',
-    );
+    // Two people: Finance never goes with the others (D-85).
+    const others = [
+      await join(lab, 'Test User 3', 'lab_manager', 'pathologist', 'lab_technician'),
+      await join(lab, 'Test User 5', 'finance_officer', 'receptionist'),
+    ];
     const stranger = await join(await newLab(), 'Test User 4', 'lab_admin');
     expect((await call(auditor, 'GET', url)).statusCode).toBe(200);
     expect(code(await call(auditor, 'PUT', url, body))).toBe('FORBIDDEN');
-    expect(code(await call(others, 'GET', url))).toBe('FORBIDDEN');
-    expect(code(await call(others, 'PUT', url, body))).toBe('FORBIDDEN');
+    for (const other of others) {
+      expect(code(await call(other, 'GET', url))).toBe('FORBIDDEN');
+      expect(code(await call(other, 'PUT', url, body))).toBe('FORBIDDEN');
+    }
     expect(code(await call(stranger, 'GET', url))).toBe('LAB_NOT_FOUND');
     expect(code(await call(stranger, 'PUT', url, body))).toBe('LAB_NOT_FOUND');
     expect((await send(app, { method: 'GET', url: `/api/v1${url}` })).statusCode).toBe(401);

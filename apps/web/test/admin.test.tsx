@@ -394,6 +394,72 @@ describe('staff (W-19)', () => {
     });
   });
 
+  it('explains roles that can’t go together, and offers the way out (D-85)', async () => {
+    inLabAs(['lab_admin']);
+    staff([admin, person(2, { roles: ['lab_technician'] })]);
+    await openStaff();
+    await click('Manage Test User 2');
+    await click('Change roles');
+    await click('Finance Officer', 'checkbox');
+    const save = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Save roles' });
+    expect(screen.getByRole('alert').textContent).toMatch(
+      /^Lab Technician and Finance Officer can't go together\./,
+    );
+    expect(save().disabled).toBe(true);
+    // A Lab Admin may hold both.
+    await click('Lab Admin', 'checkbox');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(save().disabled).toBe(false);
+    await click('Lab Admin', 'checkbox');
+    await click('Use Technician plus Receptionist');
+    expect(screen.queryByRole('alert')).toBeNull();
+    const route = `PUT ${LAB}/members/${id(2)}/roles`;
+    api.on(route, { body: person(2) });
+    await click('Save roles');
+    await screen.findByText('Roles saved for Test User 2');
+    expect(api.calls(route).at(-1)?.body).toEqual({ roles: ['lab_technician', 'receptionist'] });
+  });
+
+  it('does not send an invite with roles that can’t go together (D-85)', async () => {
+    inLabAs(['lab_admin']);
+    staff([admin]);
+    await openStaff();
+    await click('Invite people');
+    await user.type(screen.getByLabelText('Email'), 'one@example.test');
+    for (const role of ['Doctor', 'Finance Officer']) {
+      await click('Add role');
+      await user.click(await screen.findByRole('menuitem', { name: role }));
+    }
+    expect(screen.getByText(/^Doctor and Finance Officer can't go together\./)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /plus Receptionist/ })).toBeNull();
+    await click('Send 1 invite');
+    expect(api.calls(`POST ${LAB}/invitations`)).toHaveLength(0);
+  });
+
+  it('asks for a code before a Lab Admin loses access (SEC-C-66)', async () => {
+    inLabAs(['lab_admin']);
+    staff([admin, person(2, { roles: ['lab_admin'] })]);
+    await openStaff();
+    await click('Manage Test User 2');
+    for (const [button, yes, path, answer] of [
+      ['Suspend', 'Suspend', 'suspend', { body: person(2, { roles: ['lab_admin'] }) }],
+      ['Remove from lab', 'Remove', 'remove', { status: 204 }],
+    ] as const) {
+      const route = `POST ${LAB}/members/${id(2)}/${path}`;
+      needsCode(route, answer);
+      await click(button);
+      await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: yes }));
+      expect(await screen.findByText(/^Taking access away from a Lab Admin/)).toBeTruthy();
+      await typeCode();
+      await vi.waitFor(() => {
+        expect(api.calls(route)).toHaveLength(2);
+      });
+      await vi.waitFor(() => {
+        expect(screen.queryByRole('alertdialog')).toBeNull();
+      });
+    }
+  });
+
   it('suspends and removes only after a yes', async () => {
     inLabAs(['lab_admin']);
     staff([admin, person(2)]);

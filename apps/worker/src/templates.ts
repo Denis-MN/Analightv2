@@ -143,6 +143,23 @@ function words(email: Email): { subject: string; body: string[] } {
           "If they are wrong, correct them and talk to the person named above. If that person didn't make the change, they should set a new password at once.",
         ],
       };
+    case 'lab_admin_lost': {
+      const [who, by, lab] = [quiet(email.adminName), quiet(email.changedBy), quiet(email.labName)];
+      const happened = {
+        suspended: `${by} suspended ${who}, a Lab Admin of ${lab}.`,
+        removed: `${by} removed ${who}, a Lab Admin, from ${lab}.`,
+        demoted: `${by} took the Lab Admin role away from ${who} in ${lab}.`,
+      }[email.change];
+      return {
+        subject: 'A Lab Admin of your lab lost access',
+        body: [
+          happened,
+          when(email.at),
+          'Every Lab Admin gets this email, and so does the person it is about.',
+          "If you did not expect this, talk to the person who did it. If you are still a Lab Admin, open Staff and Lab settings and check what else changed. If that person didn't make the change, they should set a new password at once.",
+        ],
+      };
+    }
     case 'platform_owner_added':
       return {
         subject: `You are now a platform owner of ${PRODUCT_NAME}`,

@@ -34,6 +34,16 @@ export type IdentityEmail =
       labName: string;
       changedBy: string;
     }
+  /** To every Lab Admin and the person it happened to (SEC-C-66). */
+  | {
+      kind: 'lab_admin_lost';
+      to: string;
+      at: string;
+      labName: string;
+      adminName: string;
+      changedBy: string;
+      change: 'suspended' | 'removed' | 'demoted';
+    }
   /** To each of the first two platform owners (P1-01d). */
   | { kind: 'platform_owner_added'; to: string; resetLink: string }
   | { kind: 'failed_sign_ins'; to: string; at: string; resetLink: string }

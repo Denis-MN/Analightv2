@@ -659,6 +659,77 @@ describe('members (REQ-ACC-08 to 11, SEC-B-01)', () => {
   });
 });
 
+describe('pushing out a Lab Admin (SEC-C-66)', () => {
+  it('needs a fresh code, and tells every active Lab Admin and the person', async () => {
+    const lab = await newLab('active', 'Test Lab A');
+    const [admin, target, other, asleep, tech] = await Promise.all([
+      newPerson(true, 'Test User 1'),
+      newPerson(true, 'Test User 2'),
+      newPerson(true, 'Test User 3'),
+      newPerson(true, 'Test User 4'),
+      newPerson(true, 'Test User 5'),
+    ]);
+    await addMember(lab, admin, ['lab_admin']);
+    const id = await addMember(lab, target, ['lab_admin']);
+    await addMember(lab, other, ['lab_admin']);
+    const sleeping = await addMember(lab, asleep, ['lab_admin']);
+    const techId = await addMember(lab, tech, ['lab_technician']);
+    await asOwner(
+      lab,
+      sql`UPDATE app.memberships SET status = 'suspended', suspended_at = now() WHERE id = ${sleeping}`,
+    );
+    const url = `/labs/${lab}/members/${id}`;
+    const asked = (method: 'POST' | 'PUT', path: string, body: object, mfa = '0') =>
+      call(method, path, body, { as: admin, mfa });
+    const sentBy = async (work: () => Promise<LightMyRequestResponse>) => {
+      const before = identity.email.sent.length;
+      const r = await work();
+      return { r, sent: identity.email.sent.slice(before) };
+    };
+    const told = [admin.email, target.email, other.email].sort();
+
+    // Without a fresh code: refused, nothing changed, nobody told.
+    for (const action of ['suspend', 'remove']) {
+      const { r, sent } = await sentBy(() => asked('POST', `${url}/${action}`, {}, '901'));
+      expect(code(r)).toBe('MFA_REQUIRED');
+      expect(sent).toEqual([]);
+    }
+    const old = await asked('PUT', `${url}/roles`, { roles: ['receptionist'] }, '901');
+    expect(code(old)).toBe('MFA_REQUIRED');
+
+    for (const [change, work] of [
+      ['demoted', () => asked('PUT', `${url}/roles`, { roles: ['receptionist'] })],
+      ['suspended', () => asked('POST', `${url}/suspend`, {})],
+      ['removed', () => asked('POST', `${url}/remove`, {})],
+    ] as const) {
+      const { r, sent } = await sentBy(work);
+      expect(r.statusCode, change).toBeLessThan(300);
+      expect(sent.map((m) => m.to).sort(), change).toEqual(told);
+      for (const m of sent) {
+        expect(m).toMatchObject({
+          kind: 'lab_admin_lost',
+          change,
+          labName: 'Test Lab A',
+          adminName: 'Test User 2',
+          changedBy: 'Test User 1',
+        });
+      }
+      // Back to an active Lab Admin for the next one.
+      if (change === 'demoted') {
+        const again = await sentBy(() => asked('PUT', `${url}/roles`, { roles: ['lab_admin'] }));
+        expect(again.sent).toEqual([]);
+      } else if (change === 'suspended') await asked('POST', `${url}/reactivate`, {});
+    }
+
+    // Anyone else: no code and no email, as before.
+    const quiet = await sentBy(() =>
+      asked('POST', `/labs/${lab}/members/${techId}/suspend`, {}, '901'),
+    );
+    expect(quiet.r.statusCode).toBe(200);
+    expect(quiet.sent).toEqual([]);
+  });
+});
+
 describe('leaving a lab (P1-01b, REQ-ACC-10, REQ-ACC-11, REQ-ACC-19)', () => {
   const leave = (lab: string, as?: Person, body: object = {}) =>
     call('POST', `/labs/${lab}/me/leave`, body, as ? { as } : {});
@@ -805,6 +876,127 @@ describe('invitations (REQ-ACC-06, D-38, SEC-B-32, SEC-B-35)', () => {
     expect(after.json<{ state: string }>().state).toBe('used');
     const list = await call('GET', `/labs/${lab}/invitations`, undefined, { as: admin });
     expect(list.json<{ data: { status: string }[] }>().data[0]?.status).toBe('accepted');
+  });
+
+  describe('roles that can’t go together (D-85, SEC-B-37, SEC-C-61)', () => {
+    const rolesOf = async (lab: string, id: string): Promise<unknown[]> =>
+      (
+        await asOwner(
+          lab,
+          sql`SELECT role::text AS role FROM app.membership_roles
+               WHERE membership_id = ${id} AND revoked_at IS NULL ORDER BY role::text`,
+        )
+      ).map((r) => r['role']);
+
+    it('refuses them for a member, also when Lab Admin is what held them together', async () => {
+      const { lab, admin } = await labWithAdmin();
+      const person = await newPerson();
+      const id = await addMember(lab, person, ['receptionist']);
+      const set = (roles: RoleKey[]) =>
+        call(
+          'PUT',
+          `/labs/${lab}/members/${id}/roles`,
+          { roles, confirmLastApprover: true },
+          { as: admin },
+        );
+      for (const r of ['pathologist', 'lab_technician', 'lab_manager'] as const) {
+        const refused = await set(['finance_officer', r]);
+        expect([refused.statusCode, code(refused)]).toEqual([409, 'ROLES_CONFLICT']);
+      }
+      expect(await rolesOf(lab, id)).toEqual(['receptionist']);
+      expect((await set(['lab_technician', 'receptionist'])).statusCode).toBe(200);
+      // Swapping one side for the other is fine.
+      expect((await set(['finance_officer'])).statusCode).toBe(200);
+      expect((await set(['lab_admin', 'finance_officer', 'pathologist'])).statusCode).toBe(200);
+      expect(code(await set(['finance_officer', 'pathologist']))).toBe('ROLES_CONFLICT');
+      expect((await set(['pathologist'])).statusCode).toBe(200);
+    });
+
+    it('refuses them in an invitation, new or sent again', async () => {
+      const { lab, admin } = await labWithAdmin();
+      const to = await newPerson();
+      const before = identity.email.sent.length;
+      const r = await call(
+        'POST',
+        `/labs/${lab}/invitations`,
+        { invitations: [{ email: to.email, roles: ['finance_officer', 'lab_technician'] }] },
+        { as: admin, key: key() },
+      );
+      expect(code(r)).toBe('ROLES_CONFLICT');
+      // One sent before the rule.
+      const { id, token } = await invite(lab, admin, to.email);
+      await asOwner(
+        lab,
+        sql`UPDATE app.invitations SET roles = '{finance_officer,lab_technician}' WHERE id = ${id}`,
+      );
+      const again = `/labs/${lab}/invitations/${id}/resend`;
+      expect(code(await call('POST', again, undefined, { as: admin, key: key() }))).toBe(
+        'ROLES_CONFLICT',
+      );
+      expect(code(await call('POST', '/invitations/accept', { token }, { as: to }))).toBe(
+        'ROLES_CONFLICT',
+      );
+      expect(identity.email.sent).toHaveLength(before + 1);
+    });
+
+    it('counts what a member of this lab already holds when they accept, and only this lab', async () => {
+      const { lab, admin } = await labWithAdmin();
+      const person = await newPerson();
+      const id = await addMember(lab, person, ['lab_technician']);
+      const { token } = await invite(lab, admin, person.email, ['finance_officer']);
+      const refused = await call('POST', '/invitations/accept', { token }, { as: person });
+      expect(code(refused)).toBe('ROLES_CONFLICT');
+      expect(refused.body).not.toContain('lab_technician');
+      expect(await rolesOf(lab, id)).toEqual(['lab_technician']);
+      // The invitation is still there for when the Lab Admin has sorted it out.
+      await call(
+        'PUT',
+        `/labs/${lab}/members/${id}/roles`,
+        { roles: ['receptionist'] },
+        { as: admin },
+      );
+      expect(
+        (await call('POST', '/invitations/accept', { token }, { as: person })).statusCode,
+      ).toBe(200);
+      expect(await rolesOf(lab, id)).toEqual(['finance_officer', 'receptionist']);
+
+      const elsewhere = await labWithAdmin();
+      const other = await invite(elsewhere.lab, elsewhere.admin, person.email, ['lab_technician']);
+      const joined = await call(
+        'POST',
+        '/invitations/accept',
+        { token: other.token },
+        { as: person },
+      );
+      expect(joined.statusCode, joined.body).toBe(200);
+    });
+
+    it('holds in the database when two changes meet', async () => {
+      const { lab } = await labWithAdmin();
+      // Several rounds, so the two really run at the same time at least once.
+      for (let i = 0; i < 8; i += 1) {
+        const id = await addMember(lab, await newPerson(), ['auditor']);
+        const give = (role: RoleKey) =>
+          asOwner(
+            lab,
+            sql`INSERT INTO app.membership_roles (tenant_id, membership_id, role)
+                VALUES (${lab}, ${id}, ${role}::app.role_key)`,
+          );
+        const both = await Promise.allSettled([give('finance_officer'), give('lab_technician')]);
+        const failed = both.flatMap((r) => (r.status === 'rejected' ? [r.reason as unknown] : []));
+        expect(failed).toHaveLength(1);
+        expect(failed[0]).toMatchObject({ cause: { constraint: 'membership_roles_mix' } });
+        expect(await rolesOf(lab, id)).toHaveLength(2);
+      }
+      const id = await addMember(lab, await newPerson(), ['lab_admin', 'finance_officer', 'lab_manager']); // prettier-ignore
+      await expect(
+        asOwner(
+          lab,
+          sql`UPDATE app.membership_roles SET revoked_at = now(), revoked_by = ${randomUUID()}
+               WHERE membership_id = ${id} AND role = 'lab_admin'`,
+        ),
+      ).rejects.toMatchObject({ cause: { constraint: 'membership_roles_mix' } });
+    });
   });
 
   it('gives a removed person who comes back only the roles of the new invite (REQ-ACC-09, ACC-11)', async () => {

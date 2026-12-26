@@ -200,7 +200,7 @@ export const setMemberRoles = defineRoute({
   method: 'PUT',
   path: '/labs/:labId/members/:membershipId/roles',
   summary:
-    'Sets the roles a member holds. Only roles the caller may grant, never to themselves (REQ-ACC-09). Fresh MFA.',
+    'Sets the roles a member holds. Only roles the caller may grant, never to themselves (REQ-ACC-09), and no refused mix (D-85). Fresh MFA. Taking Lab Admin away emails every Lab Admin (SEC-C-66).',
   access: { kind: 'lab', permission: 'roles.manage' },
   stepUp: true,
   body: lastApprover.extend({ roles: z.array(role).min(1).max(7) }).strict(),
@@ -220,7 +220,7 @@ export const suspendMember = defineRoute({
   ...memberAction(
     'suspendMember',
     'suspend',
-    'Suspends a member in this lab only. Takes effect on their next request (REQ-ACC-11).',
+    'Suspends a member in this lab only. Takes effect on their next request (REQ-ACC-11). For a Lab Admin: fresh MFA, and every Lab Admin gets an email (SEC-C-66).',
   ),
   body: lastApprover,
   response: memberSchema,
@@ -235,7 +235,7 @@ export const removeMember = defineRoute({
   ...memberAction(
     'removeMember',
     'remove',
-    'Removes a member from this lab. Their name stays on past records (REQ-ACC-11).',
+    'Removes a member from this lab. Their name stays on past records (REQ-ACC-11). For a Lab Admin: fresh MFA, and every Lab Admin gets an email (SEC-C-66).',
   ),
   body: lastApprover,
   status: 204,

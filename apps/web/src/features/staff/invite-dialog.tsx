@@ -12,6 +12,7 @@ import { usePortal } from '../../shared/ui/portal.js';
 import { ErrorNote } from '../../shared/ui/surface.js';
 import { toast } from '../../shared/ui/toast.js';
 import type { ActiveLab } from './data.js';
+import { mixProblem, RoleMixNote } from './roles.js';
 
 const MOST = 10;
 
@@ -76,7 +77,12 @@ export function InviteDialog({
     setError(null);
     const next = checked(rows);
     setRows(next);
-    if (next.some((r) => r.emailError !== null || r.rolesError !== null)) return;
+    if (
+      next.some(
+        (r) => r.emailError !== null || r.rolesError !== null || mixProblem(r.roles) !== null,
+      )
+    )
+      return;
     const invitations = next.map((r) => ({ email: r.email.trim(), roles: [...r.roles] }));
     const sent = JSON.stringify(invitations);
     if (last.current?.sent !== sent) last.current = { sent, key: crypto.randomUUID() };
@@ -143,6 +149,13 @@ export function InviteDialog({
               }
             />
             <RolePicker
+              roles={row.roles}
+              grantable={active.grantableRoles}
+              onChange={(roles) => {
+                change(row.key, { roles, rolesError: null });
+              }}
+            />
+            <RoleMixNote
               roles={row.roles}
               grantable={active.grantableRoles}
               onChange={(roles) => {

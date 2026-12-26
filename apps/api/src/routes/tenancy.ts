@@ -24,6 +24,7 @@ import {
   permissionsOf,
   previewInvitation,
   reactivateMember,
+  refusedMix,
   removeMember,
   resendInvitation,
   revokeInvitation,
@@ -39,7 +40,14 @@ import {
   type RoleKey,
   type TenantStatus,
 } from '@labflow/contracts';
-import { tenancy, type Invitation, type Lab, type Member, type TenantDb } from '@labflow/db';
+import {
+  brokenConstraint,
+  tenancy,
+  type Invitation,
+  type Lab,
+  type Member,
+  type TenantDb,
+} from '@labflow/db';
 import { AppError } from '../http/errors.js';
 import { isMfaFresh, labAccess, type Session } from '../http/guards.js';
 import { type addRoute, type LabContext, type RouteDeps } from '../http/routes.js';
@@ -172,13 +180,28 @@ function stepUpForInvite(session: Session, labStatus: TenantStatus, granted: rea
   stepUpForAdmin(session, granted);
 }
 
-/** Fresh MFA before anyone is given Lab Admin (S-07, REQ-ACC-16). */
-function stepUpForAdmin(session: Session, granted: readonly RoleKey[]): void {
-  if (granted.includes('lab_admin') && !isMfaFresh(session)) throw new AppError('MFA_REQUIRED');
+/** Fresh MFA before anyone is given Lab Admin (S-07, REQ-ACC-16) or loses it (SEC-C-66). */
+function stepUpForAdmin(session: Session, held: readonly RoleKey[]): void {
+  if (held.includes('lab_admin') && !isMfaFresh(session)) throw new AppError('MFA_REQUIRED');
 }
 
 function checkGrantable(me: LabContext, wanted: readonly RoleKey[]): void {
   if (!wanted.every((r) => canGrant(me.permissions, r))) throw new AppError('ROLE_NOT_GRANTABLE');
+}
+
+/** Roles that can't go together, wherever roles are given (D-85, SEC-B-37, SEC-C-61). */
+function checkMix(held: readonly RoleKey[]): void {
+  if (refusedMix(held)) throw new AppError('ROLES_CONFLICT');
+}
+
+/** The database has the last word when two changes meet (migration 0018). */
+async function givingRoles<T>(work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    if (brokenConstraint(error) === 'membership_roles_mix') throw new AppError('ROLES_CONFLICT');
+    throw error;
+  }
 }
 
 export function registerTenancyRoutes(
@@ -189,6 +212,39 @@ export function registerTenancyRoutes(
 ): void {
   const { database } = deps;
   const link = (token: string): string => `${identity.webUrl}/invite#t=${token}`;
+
+  /**
+   * Pushing out the other Lab Admins is the first step to redirecting a lab's
+   * money. So every Lab Admin hears of it, and so does the one it happened to
+   * (SEC-C-66). In the same transaction: the email goes with the change or not
+   * at all. Call it before the change, while the list still has everyone.
+   */
+  const tellAdmins = async (
+    db: TenantDb,
+    me: LabContext,
+    target: Member,
+    change: 'suspended' | 'removed' | 'demoted',
+  ): Promise<void> => {
+    if (!target.roles.includes('lab_admin')) return;
+    const members = await tenancy.listMembers(db);
+    const by = members.find((m) => m.id === me.membershipId);
+    if (!by) throw new AppError('LAB_NOT_FOUND');
+    const labName = (await lab(db)).name;
+    const at = new Date().toISOString();
+    for (const m of members) {
+      const admin = m.status === 'active' && m.roles.includes('lab_admin');
+      if (!admin && m.id !== target.id) continue;
+      await identity.email.identityFromLab(db, {
+        kind: 'lab_admin_lost',
+        to: m.email,
+        at,
+        labName,
+        adminName: target.fullName,
+        changedBy: by.fullName,
+        change,
+      });
+    }
+  };
 
   // The person's labs (S-02, S-03) ---------------------------------------------------------
   add(app, deps, myLabs, async ({ session, request }) => {
@@ -280,17 +336,21 @@ export function registerTenancyRoutes(
     // You can only add or take away roles you could grant.
     checkGrantable(me, [...added, ...removed]);
     stepUpForAdmin(session, added);
+    checkMix(wanted);
     await checkLoss(db, target, wanted, body.confirmLastApprover);
-    await tenancy.setMemberRoles(db, target.id, wanted);
+    if (removed.includes('lab_admin')) await tellAdmins(db, me, target, 'demoted');
+    await givingRoles(() => tenancy.setMemberRoles(db, target.id, wanted));
     if (!permissionsOf(wanted).has('members.invite')) {
       await tenancy.revokeInvitationsFrom(db, target.id);
     }
     return memberView(await member(db, target.id), me);
   });
 
-  add(app, deps, suspendMember, async ({ db, lab: me, params, body }) => {
+  add(app, deps, suspendMember, async ({ db, lab: me, session, params, body }) => {
     const target = await member(db, params.membershipId);
+    stepUpForAdmin(session, roles(target.roles));
     await checkLoss(db, target, null, body.confirmLastApprover);
+    await tellAdmins(db, me, target, 'suspended');
     if (!(await tenancy.setMemberStatus(db, target.id, 'suspended'))) {
       throw new AppError('MEMBER_STATE_CONFLICT');
     }
@@ -305,9 +365,11 @@ export function registerTenancyRoutes(
     return memberView(await member(db, target.id), me);
   });
 
-  add(app, deps, removeMember, async ({ db, params, body }) => {
+  add(app, deps, removeMember, async ({ db, lab: me, session, params, body }) => {
     const target = await member(db, params.membershipId);
+    stepUpForAdmin(session, roles(target.roles));
     await checkLoss(db, target, null, body.confirmLastApprover);
+    await tellAdmins(db, me, target, 'removed');
     if (!(await tenancy.setMemberStatus(db, target.id, 'removed'))) {
       throw new AppError('MEMBER_STATE_CONFLICT');
     }
@@ -392,6 +454,7 @@ export function registerTenancyRoutes(
     const wanted = body.invitations.map((i) => ({ email: i.email, roles: [...new Set(i.roles)] }));
     const all = wanted.flatMap((i) => i.roles);
     checkGrantable(me, all);
+    for (const i of wanted) checkMix(i.roles);
     const current = await lab(db);
     stepUpForInvite(session, status(current.status), all);
     await checkInviteLimits(db, status(current.status), wanted.length);
@@ -414,6 +477,7 @@ export function registerTenancyRoutes(
     if (!found) throw new AppError('NOT_FOUND');
     const again = roles(found.roles);
     checkGrantable(me, again);
+    checkMix(again);
     const current = await lab(db);
     stepUpForInvite(session, status(current.status), again);
     await checkInviteLimits(db, status(current.status), 1);
@@ -473,7 +537,11 @@ export function registerTenancyRoutes(
         if (!roles(pending.roles).every((r) => canGrant(inviter, r))) {
           throw new AppError('INVITATION_INACTIVE');
         }
-        await tenancy.acceptInvitation(db, pending);
+        // Accepting adds to what a member of this lab already holds (SEC-C-61).
+        const own = await tenancy.findOwnMembership(db);
+        const held = own && own.status !== 'removed' ? own.roles : [];
+        checkMix(roles([...held, ...pending.roles]));
+        await givingRoles(() => tenancy.acceptInvitation(db, pending));
         return labSummary(current);
       },
     );

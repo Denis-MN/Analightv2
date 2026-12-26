@@ -110,6 +110,13 @@ export const ERRORS = {
     title: 'Forbidden',
     detail: 'You can only give roles you are allowed to grant, and never to yourself.',
   },
+  /** The same words for everyone. They never say what the person already holds (SEC-B-37). */
+  ROLES_CONFLICT: {
+    status: 409,
+    title: 'Conflict',
+    detail:
+      "Finance Officer can't go together with Doctor, Lab Technician or Lab Manager. People who handle results can't also handle money.",
+  },
   INVITATION_WRONG_EMAIL: {
     status: 403,
     title: 'Forbidden',
