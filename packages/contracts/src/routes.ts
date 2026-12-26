@@ -59,6 +59,8 @@ export interface RouteContract {
   readonly reads?: boolean;
   /** A lab GET of one person's record: every look is recorded, whoever it is (SEC-B-15). */
   readonly recordsView?: boolean;
+  /** A read whose handler records it, for everyone, because it adds what it found. */
+  readonly recordsItself?: boolean;
   /** The largest body, for a route that takes a picture. Default: the API's 1 MB. */
   readonly maxBodyBytes?: number;
 }
@@ -220,6 +222,9 @@ function check(contract: RouteContract): void {
   }
   if (contract.recordsView && (contract.method !== 'GET' || access?.kind !== 'lab')) {
     fail('recordsView is for lab GET routes');
+  }
+  if (contract.recordsItself && (!contract.reads || contract.recordsView)) {
+    fail('recordsItself is for reads: true routes');
   }
   if (contract.stepUp && access?.kind !== 'lab') fail('stepUp is for lab routes only');
   if (objectsIn(contract.response).some((o) => !isStrict(o))) {

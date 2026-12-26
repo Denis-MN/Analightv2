@@ -281,7 +281,8 @@ export function addRoute<const C extends RouteContract>(
       const run = async (db?: TenantDb): Promise<unknown> => {
         const result = await handler({ ...input, ...(db ? { db } : {}) } as HandlerInput<C>);
         const answer = contract.response.parse(result);
-        if (db && reads && (contract.recordsView || lab?.roles.has('auditor'))) {
+        const recorded = contract.recordsItself === true;
+        if (db && reads && !recorded && (contract.recordsView || lab?.roles.has('auditor'))) {
           await recordRead(db, readEvent(contract, paramResult.data as Record<string, string>));
         }
         return answer;

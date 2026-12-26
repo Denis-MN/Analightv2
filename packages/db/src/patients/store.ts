@@ -3,6 +3,7 @@
 // picks the lab, and the context says who is asking.
 import { sql, type SQL } from 'drizzle-orm';
 import { brokenConstraint } from '../client/errors.js';
+import { recordRead } from '../audit/store.js';
 import { nextNumber } from '../settings/numbers.js';
 import type { TenantDb } from '../tenant/with-tenant.js';
 
@@ -365,6 +366,46 @@ export async function searchPatients(
     })),
   };
 }
+
+const SEARCHED = 'read.search_patients';
+
+/**
+ * How many patients this person's searches showed in the last hour (SEC-C-71),
+ * and the seconds until the oldest of them stops counting. Read from the audit
+ * log, so what is counted is what is recorded. A search that finds nobody counts
+ * as one. One search at a time for each person, so many at once can't slip past.
+ */
+export async function shownLastHour(
+  tx: TenantDb,
+): Promise<{ readonly shown: number; readonly nextRoomSeconds: number }> {
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtextextended(
+          'patient-search ' || app.current_tenant_id() || ' ' || app.current_user_id(), 0))`,
+  );
+  const [r] = await rows(
+    tx,
+    sql`SELECT coalesce(sum(greatest(1, (e.changes->>'shown')::int)), 0)::int AS shown,
+               greatest(1, ceil(extract(epoch FROM
+                 min(e.occurred_at) + interval '1 hour' - clock_timestamp())))::int AS wait
+          FROM audit.audit_events e
+         WHERE e.entity_type = 'lab' AND e.entity_id = app.current_tenant_id()
+           AND e.occurred_at > now() - interval '1 hour'
+           AND e.action = ${SEARCHED} AND e.actor_user_id = app.current_user_id()`,
+  );
+  return {
+    shown: (r?.['shown'] ?? 0) as number,
+    nextRoomSeconds: (r?.['wait'] ?? 1) as number,
+  };
+}
+
+/** That a search happened and how many it found. Never the words (SEC-C-71). */
+export const recordSearch = (tx: TenantDb, labId: string, shown: number, total: number) =>
+  recordRead(tx, {
+    action: SEARCHED,
+    entityType: 'lab',
+    entityId: labId,
+    counts: { shown, total },
+  });
 
 export interface SimilarPatient {
   readonly id: string;

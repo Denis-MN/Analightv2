@@ -8,6 +8,7 @@ import {
   getPrivacyNotice,
   patientFormInfo,
   PATIENTS_PER_PAGE,
+  PATIENTS_SHOWN_PER_HOUR,
   phoneNumber,
   publishPrivacyNotice,
   reactivatePatient,
@@ -129,8 +130,13 @@ export function registerPatientRoutes(
     notice: live(await patients.liveNotice(db)),
   }));
 
-  add(app, deps, searchPatients, async ({ db, body }) => {
+  add(app, deps, searchPatients, async ({ db, body, lab }) => {
+    const { shown, nextRoomSeconds } = await patients.shownLastHour(db);
+    if (shown >= PATIENTS_SHOWN_PER_HOUR) {
+      throw new AppError('PATIENT_SEARCH_LIMIT', undefined, { retryAfter: nextRoomSeconds });
+    }
     const { found, total } = await patients.searchPatients(db, body, PATIENTS_PER_PAGE);
+    await patients.recordSearch(db, lab.labId, found.length, total);
     return {
       data: found.map(({ ageMonths, ageEstimated, registeredAt, ...p }) => ({
         ...p,

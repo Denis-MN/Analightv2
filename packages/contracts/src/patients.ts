@@ -13,6 +13,12 @@ export const KIN_RELATIONS = ['parent', 'spouse', 'child', 'sibling', 'guardian'
 export const ID_TYPES = ['national_id', 'passport', 'birth_certificate', 'alien_number'] as const;
 export const DEACTIVATION_REASONS = ['duplicate', 'patient_request', 'mistake', 'other'] as const;
 export const PATIENTS_PER_PAGE = 25;
+/**
+ * How many patients one person's searches may show in an hour, in one lab: 120
+ * full pages (SEC-C-71). Patients and not searches, so copying the list is
+ * slowed down and finding one person hardly counts.
+ */
+export const PATIENTS_SHOWN_PER_HOUR = 120 * PATIENTS_PER_PAGE;
 /** Under this many months an age is shown in months (REQ-PAT-01, BR-009). */
 export const MONTHS_UNTIL = 24;
 
@@ -172,9 +178,10 @@ export const searchPatients = defineRoute({
   method: 'POST',
   path: '/labs/:labId/patients/search',
   summary:
-    'Patients whose name, patient ID or phone holds the words typed, newest first, 25 a page. The words are in the body, never in an address or a log (SEC-B-06).',
+    'Patients whose name, patient ID or phone holds the words typed, newest first, 25 a page. The words are in the body, never in an address or a log (SEC-B-06). Every search is recorded with how many it found, and one person can be shown 3,000 patients an hour (SEC-C-71).',
   access: { kind: 'lab', permission: 'patients.read' },
   reads: true,
+  recordsItself: true,
   body: z.strictObject({
     term: z.string().trim().max(100).default(''),
     includeDeactivated: z.boolean().default(false),

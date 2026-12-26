@@ -147,7 +147,7 @@ function words(email: Email): { subject: string; body: string[] } {
       return {
         subject: "Your lab's invoice footer was changed",
         body: [
-          `${quiet(email.changedBy)} changed the text at the bottom of invoices of ${quiet(email.labName)}. New invoices show the new text.`,
+          `${quiet(email.changedBy)} changed the text at the bottom of ${quiet(email.labName)}'s invoices. New invoices show the new text.`,
           when(email.at),
           'Every Lab Admin gets this email. If you did not expect the change, open Lab settings, then Branding, and read the invoice footer now. Look for payment details that are not yours.',
           "If it is wrong, correct it and talk to the person named above. If that person didn't make the change, they should set a new password at once.",
@@ -167,7 +167,9 @@ function words(email: Email): { subject: string; body: string[] } {
           happened,
           when(email.at),
           'Every Lab Admin gets this email, and so does the person it is about.',
-          "If you did not expect this, talk to the person who did it. If you are still a Lab Admin, open Staff and Lab settings and check what else changed. If that person didn't make the change, they should set a new password at once.",
+          email.change === 'left'
+            ? `If you did not expect this, ask ${who}. If they didn't leave, they should set a new password at once, and you should open Staff and Lab settings and check what else changed.`
+            : "If you did not expect this, talk to the person who did it. If you are still a Lab Admin, open Staff and Lab settings and check what else changed. If that person didn't make the change, they should set a new password at once.",
         ],
       };
     }
