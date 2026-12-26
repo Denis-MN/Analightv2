@@ -8,6 +8,7 @@ import { altcha } from './identity/captcha.js';
 import { emailQueue } from './identity/email.js';
 import { goTrue } from './identity/idp.js';
 import { createIdentityKeys } from './identity/secrets.js';
+import { pictureService } from './pictures/client.js';
 import { sessionManager } from './identity/sessions.js';
 
 const config = loadConfig(process.env);
@@ -24,6 +25,7 @@ const webUrl = config.webOrigins[0] ?? 'http://localhost:5173';
 const app = buildApp({
   database,
   storage: s3Storage(config.storage),
+  pictures: pictureService(config.picturesUrl),
   webOrigins: config.webOrigins,
   trustedProxies: config.trustedProxies,
   logLevel: config.logLevel,

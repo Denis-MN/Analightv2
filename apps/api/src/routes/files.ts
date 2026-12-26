@@ -11,7 +11,7 @@ import {
 } from '@labflow/contracts';
 import { files, tenancy, type TenantDb } from '@labflow/db';
 import { downloadLink, storeFile } from '../files/files.js';
-import { cleanSignature, SignatureRefusedError } from '../files/signature.js';
+import { SignatureRefusedError, type Pictures } from '../pictures/client.js';
 import type { FileStorage } from '../files/storage.js';
 import type { EmailQueue } from '../identity/email.js';
 import { AppError } from '../http/errors.js';
@@ -33,6 +33,7 @@ export function registerFileRoutes(
   app: FastifyInstance,
   deps: RouteDeps,
   storage: FileStorage,
+  pictures: Pictures,
   email: EmailQueue,
   add: typeof addRoute,
 ): void {
@@ -97,7 +98,7 @@ export function registerFileRoutes(
     }
     let bytes: Uint8Array;
     try {
-      bytes = await cleanSignature(Buffer.from(body.image, 'base64'));
+      bytes = await pictures.cleanSignature(Buffer.from(body.image, 'base64'));
     } catch (error) {
       if (!(error instanceof SignatureRefusedError)) throw error;
       throw new AppError('VALIDATION_FAILED', [

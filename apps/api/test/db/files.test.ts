@@ -16,7 +16,9 @@ import {
   send,
   testIdentity,
   WEB_ORIGIN,
+  testPictures,
 } from '../helpers.js';
+import { PictureServiceError } from '../../src/pictures/client.js';
 
 function testUrl(key: 'DATABASE_TEST_OWNER_URL' | 'DATABASE_TEST_URL'): string {
   const value = process.env[key];
@@ -84,6 +86,8 @@ const download = (lab: string, file: string, user?: string, mfa = true) =>
     headers: mfa ? { [MFA_AGE_HEADER]: '0' } : {},
   });
 
+let picturesDown = false;
+
 beforeAll(async () => {
   db = createDatabase({ connectionString: testUrl('DATABASE_TEST_URL'), max: 4 });
   ownerDb = createDatabase({ connectionString: testUrl('DATABASE_TEST_OWNER_URL'), max: 2 });
@@ -92,6 +96,12 @@ beforeAll(async () => {
     database: db,
     identity,
     storage,
+    pictures: {
+      cleanSignature: (bytes) =>
+        picturesDown
+          ? Promise.reject(new PictureServiceError('synthetic'))
+          : testPictures.cleanSignature(bytes),
+    },
     authenticator: headerSessions,
     webOrigins: [WEB_ORIGIN],
     logLevel: 'info',
@@ -376,6 +386,20 @@ describe('own signature per lab (P1-01b, REQ-ACC-19)', () => {
     expect((await call('GET', lab, admin)).statusCode).toBe(200);
     expect((await call('PUT', lab, admin, { image: await picture() })).statusCode).toBe(403);
     expect((await call('DELETE', lab, admin)).statusCode).toBe(403);
+  });
+
+  it('says try later when the picture service is down, and still shows the old one', async () => {
+    const lab = await newLab();
+    const tech = await member(lab, 'lab_technician');
+    await call('PUT', lab, tech, { image: await picture() });
+    const before = await mine(lab, tech);
+    picturesDown = true;
+    try {
+      expect((await call('PUT', lab, tech, { image: await picture(200) })).statusCode).toBe(503);
+      expect(await mine(lab, tech)).toEqual(before);
+    } finally {
+      picturesDown = false;
+    }
   });
 
   it('says try later when storage is down, and changes nothing', async () => {

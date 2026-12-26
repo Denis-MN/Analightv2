@@ -7,6 +7,7 @@ import { AppError } from '../http/errors.js';
 import { issueCsrfToken } from '../http/security.js';
 import { registerAuthRoutes, type IdentityDeps } from './auth.js';
 import type { FileStorage } from '../files/storage.js';
+import type { Pictures } from '../pictures/client.js';
 import { registerFileRoutes } from './files.js';
 import { registerTenancyRoutes } from './tenancy.js';
 
@@ -15,6 +16,7 @@ export function registerRoutes(
   deps: RouteDeps,
   identity: IdentityDeps,
   storage: FileStorage,
+  pictures: Pictures,
   isReady: () => Promise<boolean>,
 ): void {
   const served: RouteContract[] = [];
@@ -40,7 +42,7 @@ export function registerRoutes(
   });
   registerAuthRoutes(app, deps, identity, add);
   registerTenancyRoutes(app, deps, identity, add);
-  registerFileRoutes(app, deps, storage, identity.email, add);
+  registerFileRoutes(app, deps, storage, pictures, identity.email, add);
 
   const missing = API_ROUTES.filter((r) => !served.includes(r)).map((r) => r.id);
   if (missing.length > 0) throw new Error(`Routes without a handler: ${missing.join(', ')}`);

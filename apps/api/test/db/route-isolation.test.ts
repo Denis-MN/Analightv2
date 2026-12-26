@@ -20,6 +20,7 @@ import {
   send,
   testIdentity,
   WEB_ORIGIN,
+  testPictures,
 } from '../helpers.js';
 
 let db: Database;
@@ -162,6 +163,7 @@ beforeAll(async () => {
     database: db,
     identity: testIdentity(db),
     storage,
+    pictures: testPictures,
     authenticator: headerSessions,
     webOrigins: [WEB_ORIGIN],
     logLevel: 'silent',

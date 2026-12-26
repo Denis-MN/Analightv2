@@ -238,13 +238,15 @@ services:
     <<: *app
     mem_limit: 256m
     # edge too: it asks the breached password service (doc 14).
-    networks: [data, edge]
+    networks: [data, edge, pictures]
     depends_on:
       postgres: { condition: service_healthy }
       gotrue: { condition: service_healthy }
       objectstore: { condition: service_healthy }
+      pictures: { condition: service_healthy }
     environment:
       LABFLOW_ENV: production-like
+      PICTURES_URL: http://pictures:3100
       NODE_EXTRA_CA_CERTS: /run/labflow/ca.pem
       API_HOST: 0.0.0.0
       API_PORT: 3000
@@ -265,6 +267,29 @@ services:
       S3_SECRET_KEY: ${S3_SECRET_KEY}
     healthcheck:
       test: ['CMD', 'node', 'apps/api/dist/healthcheck.js']
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+      start_interval: 1s
+
+  # Opens pictures from people with a native library (SEC-C-62). It holds no
+  # secrets, mounts nothing and shares a network with the API alone.
+  pictures:
+    <<: *app
+    mem_limit: 256m
+    networks: [pictures]
+    command: [apps/api/dist/pictures/main.js]
+    volumes: []
+    environment:
+      PICTURES_HOST: 0.0.0.0
+      PICTURES_PORT: 3100
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - fetch('http://127.0.0.1:3100/health',{signal:AbortSignal.timeout(4000)}).then(r=>process.exit(r.ok?0:1),()=>process.exit(1))
       interval: 10s
       timeout: 5s
       retries: 6
@@ -336,6 +361,9 @@ services:
 networks:
   # No route out of the machine, and no ports.
   data:
+    internal: true
+  # The API and the picture service, and nobody else.
+  pictures:
     internal: true
   edge:
     ipam:

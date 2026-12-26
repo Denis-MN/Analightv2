@@ -12,6 +12,7 @@ import { readiness } from './http/ready.js';
 import { loggerOptions } from './http/logging.js';
 import { addRoute, ROUTE_MARK } from './http/routes.js';
 import { installSecurity, requestId } from './http/security.js';
+import type { Pictures } from './pictures/client.js';
 import type { IdentityDeps } from './routes/auth.js';
 import { registerRoutes } from './routes/index.js';
 import { createMembershipSource } from './tenancy/memberships.js';
@@ -22,6 +23,8 @@ export interface AppOptions {
   readonly identity: IdentityDeps;
   /** Private object storage (P0-09). */
   readonly storage: FileStorage;
+  /** Cleans pictures in a service of its own (SEC-C-62). */
+  readonly pictures: Pictures;
   /** Who is calling. Default: the session cookie. Unit tests pass a fake. */
   readonly authenticator?: Authenticator;
   /** Who may use which lab. Default: memberships in the database (P0-08). Unit tests pass a fake. */
@@ -123,6 +126,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
       },
       options.identity,
       options.storage,
+      options.pictures,
       readiness([() => options.database.verifyLogin(), () => options.storage.reachable()]),
     );
     done();

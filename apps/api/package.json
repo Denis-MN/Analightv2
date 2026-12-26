@@ -16,6 +16,7 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "dev": "node --conditions=source --env-file-if-exists=../../.env --import tsx src/main.ts",
+    "dev:pictures": "node --conditions=source --import tsx src/pictures/main.ts",
     "storage:setup": "node --conditions=source --env-file-if-exists=../../.env --import tsx src/files/local-bucket-cli.ts",
     "seed:people": "node --conditions=source --import tsx src/dev/seed-people-cli.ts",
     "platform:owners": "node --conditions=source --env-file-if-exists=../../.env --import tsx src/platform/first-owners-cli.ts",

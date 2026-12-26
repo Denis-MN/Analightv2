@@ -29,6 +29,8 @@ export interface ApiConfig {
   readonly captchaMaxCounter: number;
   /** Sign-in style answers take at least this long (security/15 C3). */
   readonly authMinResponseMs: number;
+  /** The picture service, on a network only the API shares with it (SEC-C-62). */
+  readonly picturesUrl: string;
   /** Private object storage, S3 compatible (P0-09, ADR-016). */
   readonly storage: {
     readonly endpoint: string;
@@ -95,6 +97,7 @@ const Env = z.object({
   CAPTCHA_COST: z.coerce.number().int().min(100).max(1_000_000).default(1000),
   CAPTCHA_MAX_COUNTER: z.coerce.number().int().min(10).max(1_000_000).default(5000),
   AUTH_MIN_RESPONSE_MS: z.coerce.number().int().min(0).max(5000).default(400),
+  PICTURES_URL: z.url({ protocol: /^http$/ }).default('http://127.0.0.1:3100'),
   S3_ENDPOINT: z.string().refine(isStorageEndpoint),
   S3_REGION: z.string().regex(/^[a-z0-9-]{1,40}$/),
   S3_BUCKET: z.string().regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/),
@@ -127,6 +130,7 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): A
     captchaCost: e.CAPTCHA_COST,
     captchaMaxCounter: e.CAPTCHA_MAX_COUNTER,
     authMinResponseMs: e.AUTH_MIN_RESPONSE_MS,
+    picturesUrl: e.PICTURES_URL,
     storage: {
       endpoint: e.S3_ENDPOINT,
       region: e.S3_REGION,

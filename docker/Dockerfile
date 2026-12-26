@@ -1,7 +1,8 @@
 # The production images (P0-13, D-76, NFR-07, ADR-014).
 #
-#   app   API, worker and migrations. One image, four commands:
+#   app   API, picture service, worker and migrations. One image, five commands:
 #           node apps/api/dist/main.js            the API
+#           node apps/api/dist/pictures/main.js   the picture service
 #           node apps/worker/dist/main.js         the worker
 #           node packages/db/dist/client/migrate-cli.js   migrations, as the owner
 #           node apps/api/dist/platform/first-owners-cli.js   once, as the owner

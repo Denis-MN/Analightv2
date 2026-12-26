@@ -1,4 +1,4 @@
-// Local only. Starts the API, the worker and the web app with the settings from
+// Local only. Starts the API, the picture service, the worker and the web app with the settings from
 // .env.example, overridden by .env, and a login service admin token made on the
 // spot. So a fresh clone needs no editing.
 //   pnpm dev            API on :3000, worker, web on :5173
@@ -35,6 +35,7 @@ const jobs =
     ? [['@labflow/api', 'seed:people']]
     : [
         ['@labflow/api', 'dev'],
+        ['@labflow/api', 'dev:pictures'],
         ['@labflow/worker', 'dev'],
         ['@labflow/web', process.argv[2] === 'preview' ? 'preview' : 'dev'],
       ];
