@@ -1,15 +1,20 @@
 // The permission matrix (REQ-ACC-02, ACC-03, ACC-09, ACC-23, architecture/04 §4.2).
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
+import { API_ROUTES } from './api.js';
 import { PERMISSIONS, type Permission } from './permissions.js';
 import {
+  ADDON_PERMISSIONS,
   canGrant,
   grantableRoles,
   permissionsOf,
+  refusedAddon,
   refusedMix,
   ROLE_KEYS,
   roleLabel,
   roleNameTaken,
   ROLE_PERMISSIONS,
+  RESULT_FIELD,
   type RoleKey,
 } from './roles.js';
 
@@ -198,5 +203,66 @@ describe('names a lab gives its roles (REQ-ACC-22)', () => {
     expect(roleNameTaken('lab_manager', names('Test Reader', 'test reader'))).toBe(true);
     expect(roleNameTaken('pathologist', names('Test Reader', 'Test Lead'))).toBe(false);
     expect(roleNameTaken('pathologist', names(null, null))).toBe(false);
+  });
+});
+
+describe('extra permissions (REQ-ACC-23, REQ-ACC-24, D-80, D-84, SEC-B-36)', () => {
+  const RESULT_KEY = /^(results|reports)\.|^analytics\.clinical$|^audit\.read$/;
+  /** Every mix of roles the API lets one member hold. */
+  const mixes: RoleKey[][] = Array.from({ length: 2 ** ROLE_KEYS.length - 1 }, (_, n) =>
+    ROLE_KEYS.filter((_role, i) => ((n + 1) >> i) & 1),
+  ).filter((roles) => refusedMix(roles) === null);
+
+  it('never lists what nobody may be given alone', () => {
+    const never =
+      /^(results|reports|members|roles|settings|audit|profile)\.|^billing\.(payments\.void|cancel|provider_invoices)|^providers\.manage$|\.export$|\.merge$/;
+    expect(ADDON_PERMISSIONS.filter((p) => never.test(p))).toEqual([]);
+  });
+
+  it('gives no result to a member whose roles have none, whatever is added (D-80)', () => {
+    for (const roles of mixes.filter((r) => !permissionsOf(r).has('results.read'))) {
+      const added = ADDON_PERMISSIONS.filter((p) => !refusedAddon(roles, p));
+      const all = [...permissionsOf(roles), ...added];
+      expect(
+        all.filter((p) => RESULT_KEY.test(p)),
+        roles.join(),
+      ).toEqual([]);
+    }
+  });
+
+  it('adds money only to people who handle no results, and payments to a Lab Manager (D-84)', () => {
+    const adds = (p: 'billing.payments.record' | 'billing.adjust') =>
+      ROLE_KEYS.filter((r) => !permissionsOf([r]).has(p) && !refusedAddon([r], p));
+    expect(adds('billing.payments.record')).toEqual(['lab_manager']);
+    expect(adds('billing.adjust')).toEqual(['receptionist']);
+    expect(refusedAddon(['lab_manager', 'lab_technician'], 'billing.payments.record')).toBe(true);
+    expect(refusedAddon(['lab_technician', 'receptionist'], 'billing.adjust')).toBe(true);
+    // Reception already records payments by role, at the bench too (D-85).
+    expect(refusedAddon(['lab_technician', 'receptionist'], 'billing.payments.record')).toBe(false);
+  });
+
+  it('adds nothing that writes to an Auditor', () => {
+    const added = ADDON_PERMISSIONS.filter((p) => !refusedAddon(['auditor'], p));
+    expect(added.filter((p) => !READ_ONLY.has(p))).toEqual([]);
+  });
+
+  it('routes that need no result permission have no result field in their answer', () => {
+    const names = (schema: unknown): string[] => {
+      if (Array.isArray(schema)) return schema.flatMap(names);
+      if (typeof schema !== 'object' || schema === null) return [];
+      const { properties } = schema as { properties?: object };
+      return [...Object.keys(properties ?? {}), ...Object.values(schema).flatMap(names)];
+    };
+    const fields = (response: z.ZodType) =>
+      names(z.toJSONSchema(response, { unrepresentable: 'any', io: 'input' })).filter((n) =>
+        RESULT_FIELD.test(n),
+      );
+    // It finds one, at any depth.
+    const wrong = z.strictObject({ data: z.array(z.strictObject({ resultValue: z.string() })) });
+    expect(fields(wrong)).toEqual(['resultValue']);
+    for (const route of API_ROUTES) {
+      if (route.access.kind === 'lab' && RESULT_KEY.test(route.access.permission)) continue;
+      expect(fields(route.response), route.id).toEqual([]);
+    }
   });
 });

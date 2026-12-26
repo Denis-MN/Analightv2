@@ -108,7 +108,7 @@ export const ERRORS = {
   ROLE_NOT_GRANTABLE: {
     status: 403,
     title: 'Forbidden',
-    detail: 'You can only give roles you are allowed to grant, and never to yourself.',
+    detail: 'You can only give roles and permissions you may grant, and never to yourself.',
   },
   /** The same words for everyone. They never say what the person already holds (SEC-B-37). */
   ROLES_CONFLICT: {
@@ -116,6 +116,22 @@ export const ERRORS = {
     title: 'Conflict',
     detail:
       "Finance Officer can't go together with Doctor, Lab Technician or Lab Manager. People who handle results can't also handle money.",
+  },
+  ADDON_HELD: {
+    status: 409,
+    title: 'Conflict',
+    detail: 'Their roles already allow this, so it needs no extra permission.',
+  },
+  ADDON_NOT_ALLOWED: {
+    status: 409,
+    title: 'Conflict',
+    detail:
+      "This extra permission can't go with these roles. People who handle results can't also handle money.",
+  },
+  ADDON_CONFLICT: {
+    status: 409,
+    title: 'Conflict',
+    detail: "An extra permission can't go with these roles. A Lab Admin has to take it away first.",
   },
   ROLE_OFF: {
     status: 409,

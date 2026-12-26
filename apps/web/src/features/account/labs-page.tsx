@@ -1,10 +1,10 @@
-// A-01 My labs, and leaving one. REQ-ACC-10, ACC-19.
+// A-01 My labs, and leaving one. REQ-ACC-10, ACC-19, ACC-24.
 import { leaveLab } from '@labflow/contracts';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useId, useState } from 'react';
 import { call, isApiError } from '../../shared/lib/api.js';
-import { roleNames } from '../../shared/lib/labels.js';
+import { ADDON_LABELS, dayOf, roleNames } from '../../shared/lib/labels.js';
 import { myLabsQuery, type MyLab } from '../../shared/lib/session.js';
 import { actionError } from '../../shared/lib/step-up.js';
 import { Button } from '../../shared/ui/button.js';
@@ -12,7 +12,7 @@ import { Dialog } from '../../shared/ui/dialog.js';
 import { Checkbox } from '../../shared/ui/field.js';
 import { Badge, Card, ErrorNote, InitialsTile, WarnNote } from '../../shared/ui/surface.js';
 import { toast } from '../../shared/ui/toast.js';
-import { dayText, useAccount } from './data.js';
+import { addonsQuery, dayText, useAccount } from './data.js';
 
 export function AccountLabs() {
   const { labs } = useAccount();
@@ -85,6 +85,7 @@ function LabRow({ lab, onLeave }: { readonly lab: MyLab; readonly onLeave: () =>
           Leave lab
         </Button>
       </div>
+      {!suspended && <ExtraPermissions labId={lab.id} />}
       {suspended ? (
         <p id={why} className="text-subtle">
           This lab is suspended and read only, so you can't leave it now.
@@ -98,6 +99,31 @@ function LabRow({ lab, onLeave }: { readonly lab: MyLab; readonly onLeave: () =>
         )
       )}
     </li>
+  );
+}
+
+/** What this lab gave them on top of their roles, who did, and why (REQ-ACC-24). */
+function ExtraPermissions({ labId }: { readonly labId: string }) {
+  const given = useQuery(addonsQuery(labId)).data ?? [];
+  if (given.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-2">
+      <h3 className="font-medium">Extra permissions</h3>
+      <ul className="flex flex-col gap-2">
+        {given.map((a) => (
+          <li key={a.id} className={a.state === 'active' ? undefined : 'text-muted'}>
+            {ADDON_LABELS[a.permission]}
+            {a.state === 'active'
+              ? a.endsOn && ` until ${dayOf(a.endsOn)}`
+              : `, ${a.state === 'ended' ? 'ended' : 'taken away'}${a.endedAt ? ` ${dayText(a.endedAt)}` : ''}`}
+            <span className="block break-words text-subtle">
+              Given {dayText(a.grantedAt)}
+              {a.grantedBy && ` by ${a.grantedBy}`}: {a.reason}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
