@@ -1,5 +1,6 @@
 import {
   getLabSettings,
+  getNumberingSettings,
   getPaymentSettings,
   getSecuritySettings,
   type AnswerOf,
@@ -8,6 +9,7 @@ import { queryOptions } from '@tanstack/react-query';
 import { call } from '../../shared/lib/api.js';
 
 export type LabSettings = AnswerOf<typeof getLabSettings>;
+export type NumberingSettings = AnswerOf<typeof getNumberingSettings>;
 export type PaymentSettings = AnswerOf<typeof getPaymentSettings>;
 export type SecuritySettings = AnswerOf<typeof getSecuritySettings>;
 
@@ -15,6 +17,12 @@ export const settingsQuery = (labId: string) =>
   queryOptions({
     queryKey: ['lab', labId, 'settings'],
     queryFn: () => call(getLabSettings, { params: { labId } }),
+  });
+
+export const numberingQuery = (labId: string) =>
+  queryOptions({
+    queryKey: ['lab', labId, 'settings', 'numbering'],
+    queryFn: () => call(getNumberingSettings, { params: { labId } }),
   });
 
 export const paymentsQuery = (labId: string) =>

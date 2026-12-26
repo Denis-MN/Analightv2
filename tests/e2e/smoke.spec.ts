@@ -20,6 +20,7 @@ const ASKED = [
   '/context',
   '/members',
   '/settings',
+  '/settings/numbering',
   '/settings/payments',
   '/settings/security',
   '/invitations',
@@ -174,6 +175,19 @@ test('the admin sets how patients pay and when screens lock', async ({ request }
     expect(await adminPage.evaluate<number>('document.documentElement.scrollWidth')).toBe(width);
   }
   await adminPage.setViewportSize({ width: 1280, height: 720 });
+});
+
+test('the admin chooses the patient ID prefix', async () => {
+  // Every run needs its own, because no two labs share one.
+  const prefix = world.run.slice(0, 5).replace(/\d/g, (d) => 'KLMNPQRSTU'[Number(d)] ?? 'K');
+  await adminPage.getByRole('link', { name: 'Numbering' }).click();
+  await adminPage.getByLabel('Patient ID prefix').fill(prefix);
+  await adminPage.getByRole('button', { name: 'Save' }).click();
+  await expect(adminPage.getByText(/^Last changed .* by Test Admin$/)).toBeVisible();
+  await expect(adminPage.getByLabel('Next patient ID')).toHaveValue(`${prefix.toUpperCase()}-0001`);
+  await expect(adminPage.getByLabel('Next invoice', { exact: true })).toHaveValue(
+    /^INV-\d{4}-0001$/,
+  );
 });
 
 test('the admin can ask for the pages another lab is refused below', async () => {

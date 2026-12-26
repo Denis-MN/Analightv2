@@ -146,6 +146,8 @@ async function everythingIn(lab: string): Promise<unknown> {
     'app.outbox',
     'app.lab_security_settings',
     'app.lab_payment_settings',
+    'app.lab_numbering_settings',
+    'app.tenant_counters',
     'audit.audit_events',
   ]) {
     const [name, relation] = table.split('.') as [string, string];

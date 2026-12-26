@@ -1,11 +1,11 @@
 // Lab settings, Payments and Security, against Postgres (P1-02a). REQ-SET-03,
-// SET-08, REQ-ACC-16, SEC-B-17, SEC-B-27, CTL-52, CTL-84. Synthetic data only.
-import { randomUUID } from 'node:crypto';
+// SET-04, SET-08, REQ-ACC-16, SEC-B-17, SEC-B-27, CTL-52, CTL-84. Synthetic data only.
+import { randomInt, randomUUID } from 'node:crypto';
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 import { sql, type SQL } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { RoleKey } from '@labflow/contracts';
-import { createDatabase, type Database } from '@labflow/db';
+import { createDatabase, nextNumber, type Database, type NumberKind } from '@labflow/db';
 import { buildApp } from '../../src/app.js';
 import {
   headerSessions,
@@ -322,4 +322,177 @@ describe('security settings (REQ-SET-08)', () => {
       expect((await open(lab, 'none')).statusCode).toBe(200);
     },
   );
+});
+
+describe('numbering (REQ-SET-04, D-11, ADR-010)', () => {
+  const freePrefix = (): string =>
+    Array.from({ length: 5 }, () => 'KLMNPQRSTUVWXYZ'[randomInt(15)]).join('');
+  const url = (lab: string): string => `/labs/${lab}/settings/numbering`;
+  const ctx = (lab: string) => ({ tenantId: lab, userId: randomUUID(), requestId: 'test' });
+  const take = (lab: string, kind: NumberKind): Promise<string> =>
+    db.withTenant(ctx(lab), (tx) => nextNumber(tx, kind));
+  const readyLab = async () => {
+    const lab = await newLab();
+    const admin = await join(lab, 'Test User 1', 'lab_admin');
+    const prefix = freePrefix();
+    const r = await call(admin, 'PUT', url(lab), { version: 0, patientPrefix: prefix });
+    expect(r.statusCode, r.body).toBe(200);
+    return { lab, admin, prefix };
+  };
+  const year = new Intl.DateTimeFormat('en', { timeZone: 'Africa/Nairobi', year: 'numeric' });
+  const thisYear = (): string => year.format(new Date());
+
+  it('Lab Admins choose the prefix, Auditors read it, nobody else sees it', async () => {
+    const lab = await newLab();
+    const admin = await join(lab, 'Test User 1', 'lab_admin');
+    const auditor = await join(lab, 'Test User 2', 'auditor');
+    const others = await join(lab, 'Test User 3', 'lab_manager', 'receptionist', 'lab_technician');
+    const outsider = await join(await newLab(), 'Test User 4', 'lab_admin');
+    const first = await call(auditor, 'GET', url(lab));
+    expect(first.json()).toEqual({
+      patientPrefix: null,
+      locked: false,
+      next: {
+        patient: null,
+        invoice: `INV-${thisYear()}-0001`,
+        providerInvoice: `PRV-${thisYear()}-0001`,
+        report: `RPT-${thisYear()}-0001`,
+      },
+      version: 0,
+      changedAt: null,
+      changedBy: null,
+    });
+    const body = { version: 0, patientPrefix: freePrefix() };
+    expect((await call(auditor, 'PUT', url(lab), body)).statusCode).toBe(403);
+    expect((await call(others, 'GET', url(lab))).statusCode).toBe(403);
+    expect((await call(outsider, 'GET', url(lab))).statusCode).toBe(404);
+    expect((await call(outsider, 'PUT', url(lab), body)).statusCode).toBe(404);
+    expect((await app.inject({ url: `/api/v1${url(lab)}` })).statusCode).toBe(401);
+    const saved = await call(admin, 'PUT', url(lab), body);
+    expect(saved.json()).toMatchObject({
+      patientPrefix: body.patientPrefix,
+      next: { patient: `${body.patientPrefix}-0001` },
+      version: 1,
+      changedBy: 'Test User 1',
+    });
+    expect(code(await call(admin, 'PUT', url(lab), body))).toBe('VERSION_CONFLICT');
+  });
+
+  it('takes 2 to 5 capital letters, and only a prefix no other lab has', async () => {
+    const { admin, lab, prefix } = await readyLab();
+    for (const patientPrefix of ['A', 'ABCDEF', 'ab', 'A1', 'A-B', ' AB', '']) {
+      const r = await call(admin, 'PUT', url(lab), { version: 1, patientPrefix });
+      expect(code(r), patientPrefix).toBe('VALIDATION_FAILED');
+    }
+    const other = await newLab();
+    const theirs = await join(other, 'Test User 2', 'lab_admin');
+    const taken = await call(theirs, 'PUT', url(other), { version: 0, patientPrefix: prefix });
+    expect([taken.statusCode, code(taken)]).toEqual([409, 'PREFIX_TAKEN']);
+    expect(taken.body).not.toContain(lab);
+    expect((await call(theirs, 'GET', url(other))).json()).toMatchObject({ version: 0 });
+    // Given up by the first lab, it is free again.
+    await call(admin, 'PUT', url(lab), { version: 1, patientPrefix: freePrefix() });
+    const now = await call(theirs, 'PUT', url(other), { version: 0, patientPrefix: prefix });
+    expect(now.statusCode).toBe(200);
+  });
+
+  it('fixes the prefix once a patient has a number, in the API and in the database', async () => {
+    const { admin, lab, prefix } = await readyLab();
+    expect(await take(lab, 'patient')).toBe(`${prefix}-0001`);
+    expect((await call(admin, 'GET', url(lab))).json()).toMatchObject({
+      locked: true,
+      next: { patient: `${prefix}-0002` },
+    });
+    const r = await call(admin, 'PUT', url(lab), { version: 1, patientPrefix: freePrefix() });
+    expect([r.statusCode, code(r)]).toEqual([409, 'PREFIX_LOCKED']);
+    await expect(
+      asOwner(lab, sql`UPDATE app.lab_numbering_settings SET patient_prefix = 'ZZ'`),
+    ).rejects.toMatchObject({ cause: { constraint: 'lab_numbering_settings_locked' } });
+  });
+
+  it('gives a patient no number before the lab has a prefix', async () => {
+    const lab = await newLab();
+    await expect(take(lab, 'patient')).rejects.toMatchObject({
+      cause: { constraint: 'lab_numbering_settings_missing' },
+    });
+    expect(await take(lab, 'invoice')).toBe(`INV-${thisYear()}-0001`);
+  });
+
+  it('two labs count on their own, and 20 at once never collide or skip', async () => {
+    const [a, b] = [await readyLab(), await readyLab()];
+    const taken = await Promise.all(
+      Array.from({ length: 40 }, (_, i) => take(i % 2 === 0 ? a.lab : b.lab, 'patient')),
+    );
+    for (const { prefix } of [a, b]) {
+      const mine = taken.filter((n) => n.startsWith(`${prefix}-`)).sort();
+      const all = Array.from({ length: 20 }, (_, i) => `${prefix}-${String(i + 1).padStart(4, '0')}`); // prettier-ignore
+      expect(mine).toEqual(all);
+    }
+  });
+
+  it('gives a number back when the work it was for fails', async () => {
+    const { lab, prefix } = await readyLab();
+    await take(lab, 'patient');
+    await expect(
+      db.withTenant(ctx(lab), async (tx) => {
+        expect(await nextNumber(tx, 'patient')).toBe(`${prefix}-0002`);
+        throw new Error('synthetic fault');
+      }),
+    ).rejects.toThrow('synthetic fault');
+    expect(await take(lab, 'patient')).toBe(`${prefix}-0002`);
+  });
+
+  it('counts invoices and reports per year in the lab time zone, patients for ever', async () => {
+    const { lab, prefix } = await readyLab();
+    const last = Number(thisYear()) - 1;
+    await asOwner(
+      lab,
+      sql`INSERT INTO app.tenant_counters (tenant_id, kind, period, last_value)
+          VALUES (${lab}, 'invoice', ${last}, 41), (${lab}, 'patient', 0, 9999)`,
+    );
+    expect(await take(lab, 'invoice')).toBe(`INV-${thisYear()}-0001`);
+    expect(await take(lab, 'provider_invoice')).toBe(`PRV-${thisYear()}-0001`);
+    expect(await take(lab, 'report')).toBe(`RPT-${thisYear()}-0001`);
+    // Longer than four digits, never cut short.
+    expect(await take(lab, 'patient')).toBe(`${prefix}-10000`);
+    for (const [zone, offset] of [
+      ['Pacific/Kiritimati', 14],
+      ['Pacific/Pago_Pago', -11],
+    ] as const) {
+      // prettier-ignore
+      await asOwner(lab, sql`UPDATE app.tenants SET timezone = ${zone} WHERE id = ${lab}`);
+      const local = new Date(Date.now() + offset * 3_600_000).getUTCFullYear();
+      const [r] = await asOwner(lab, sql`SELECT app.number_period('invoice') AS y`);
+      expect(r?.['y']).toBe(local);
+    }
+  });
+
+  it('nobody can write a counter: not the API, and not backwards by the owner', async () => {
+    const { lab } = await readyLab();
+    await take(lab, 'patient');
+    await take(lab, 'patient');
+    for (const query of [
+      sql`UPDATE app.tenant_counters SET last_value = 90`,
+      sql`INSERT INTO app.tenant_counters (tenant_id, kind, period, last_value)
+          VALUES (${lab}, 'report', 2026, 5)`,
+      sql`DELETE FROM app.tenant_counters`,
+    ]) {
+      await expect(db.withTenant(ctx(lab), (tx) => tx.execute(query))).rejects.toMatchObject({
+        cause: { code: '42501' },
+      });
+    }
+    for (const query of [
+      sql`UPDATE app.tenant_counters SET last_value = 1`,
+      sql`UPDATE app.tenant_counters SET kind = 'report', period = 2026, last_value = 9`,
+      sql`DELETE FROM app.tenant_counters`,
+    ]) {
+      await expect(asOwner(lab, query)).rejects.toMatchObject({
+        cause: { constraint: 'tenant_counters_forward' },
+      });
+    }
+    // Without a lab there is no counter to take from.
+    await expect(
+      db.withTenant(ctx(randomUUID()), (tx) => nextNumber(tx, 'report')),
+    ).rejects.toMatchObject({ cause: { code: '23502' } });
+  });
 });

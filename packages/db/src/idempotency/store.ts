@@ -6,6 +6,7 @@
 // A row is written only when the request succeeds, in the same transaction as
 // its work, so a failed request leaves nothing behind and can simply be retried.
 import { sql } from 'drizzle-orm';
+import { brokenConstraint } from '../client/errors.js';
 import type { TenantDb } from '../tenant/with-tenant.js';
 
 export interface StoredResponse {
@@ -52,13 +53,5 @@ export async function saveStoredResponse(tx: TenantDb, entry: NewStoredResponse)
 }
 
 /** True when an error is the unique violation on (lab, user, key). */
-export function isDuplicateKey(error: unknown): boolean {
-  for (let e: unknown = error, depth = 0; e && depth < 5; depth++) {
-    if (typeof e !== 'object') return false;
-    if ('code' in e && e.code === '23505') {
-      return 'constraint' in e && e.constraint === 'idempotency_keys_key';
-    }
-    e = 'cause' in e ? e.cause : undefined;
-  }
-  return false;
-}
+export const isDuplicateKey = (error: unknown): boolean =>
+  brokenConstraint(error) === 'idempotency_keys_key';

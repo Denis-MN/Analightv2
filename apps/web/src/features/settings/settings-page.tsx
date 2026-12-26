@@ -1,11 +1,12 @@
 // W-20: the shell every settings page shares. Only pages that work are listed.
-// The rest arrive with Phase 1. REQ-SET-01, 03, 06, 08.
+// The rest arrive with Phase 1. REQ-SET-01, 03, 04, 06, 08.
 import type { labContext } from '@labflow/contracts';
 import { type AnswerOf } from '@labflow/contracts';
 import { Link } from '@tanstack/react-router';
 import { useTitle, useWide } from '../../shared/lib/hooks.js';
-import { paymentsQuery, securityQuery, settingsQuery } from './data.js';
+import { numberingQuery, paymentsQuery, securityQuery, settingsQuery } from './data.js';
 import { Loaded } from './loaded.js';
+import { NumberingForm } from './numbering-form.js';
 import { PaymentsForm } from './payments-form.js';
 import { ProfileForm } from './profile-form.js';
 import { RegionForm } from './region-form.js';
@@ -13,12 +14,13 @@ import { SecurityForm } from './security-form.js';
 
 const PAGES = [
   { to: '/l/$labSlug/settings/profile', label: 'Profile' },
+  { to: '/l/$labSlug/settings/numbering', label: 'Numbering' },
   { to: '/l/$labSlug/settings/region', label: 'Region' },
   { to: '/l/$labSlug/settings/payments', label: 'Payments' },
   { to: '/l/$labSlug/settings/security', label: 'Security' },
 ] as const;
 
-export type SettingsPageName = 'profile' | 'region' | 'payments' | 'security';
+export type SettingsPageName = 'profile' | 'numbering' | 'region' | 'payments' | 'security';
 
 export function SettingsPage({
   active,
@@ -66,6 +68,17 @@ export function SettingsPage({
                   <Form key={now.version} settings={now} readOnly={readOnly} onSaved={onSaved} />
                 );
               }}
+            </Loaded>
+          ) : page === 'numbering' ? (
+            <Loaded key="numbering" query={numberingQuery(lab.id)}>
+              {(now) => (
+                <NumberingForm
+                  key={`${String(now.version)} ${String(now.locked)}`}
+                  labId={lab.id}
+                  saved={now}
+                  readOnly={readOnly}
+                />
+              )}
             </Loaded>
           ) : page === 'payments' ? (
             <Loaded key="payments" query={paymentsQuery(lab.id)}>

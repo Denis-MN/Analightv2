@@ -15,7 +15,7 @@
 // Values must be synthetic (D-45, D-73): nothing that looks like a real person,
 // lab or patient. app.tenants is the root and is built by the suite.
 
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 
 export type Fixture = (tenantId: string) => Record<string, unknown>;
 
@@ -78,6 +78,12 @@ export const FIXTURES: Readonly<Record<string, FixtureEntry>> = {
   // P1-02a. One row per lab for each settings page.
   'app.lab_security_settings': () => ({ updated_by: '00000000-0000-4000-8000-000000000001' }),
   'app.lab_payment_settings': () => ({ updated_by: '00000000-0000-4000-8000-000000000001' }),
+  // P1-02b. The prefix is unique across labs. Counters: read only for the app role.
+  'app.lab_numbering_settings': () => ({
+    patient_prefix: Array.from({ length: 5 }, () => 'ABCDEFGHIJ'[randomInt(10)]).join(''),
+    updated_by: '00000000-0000-4000-8000-000000000001',
+  }),
+  'app.tenant_counters': () => ({ kind: 'patient', period: 0, last_value: 1 }),
   // P0-10a. Work a lab's change asks for. sealed is opaque to the database.
   'app.outbox': () => ({
     topic: 'email.invitation',
