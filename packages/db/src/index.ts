@@ -27,6 +27,12 @@ export {
   type UserStatus,
 } from './identity/with-identity.js';
 export {
+  FirstOwnersError,
+  setUpFirstOwners,
+  type FirstOwner,
+  type FirstOwnersPlan,
+} from './client/first-owners.js';
+export {
   checkSchema,
   formatViolations,
   type Queryable,

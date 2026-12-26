@@ -170,6 +170,39 @@ describe('the database', () => {
   });
 });
 
+describe('the first platform owners (P1-01d, REQ-ACC-20)', () => {
+  const owners = (...args: string[]) =>
+    compose(
+      ...['run', '--rm', '-T', '-e', 'RUN_BY=Test Operator'],
+      ...['-e', 'OWNER_1_NAME=Test Owner 1', '-e', 'OWNER_1_EMAIL=owner1@example.test'],
+      ...['-e', 'OWNER_2_NAME=Test Owner 2', '-e', 'OWNER_2_EMAIL=owner2@example.test'],
+      'platform-owners',
+      ...args,
+    );
+  const count = () => sql('labflow_owner', 'SELECT count(*) FROM platform.owners');
+
+  // A stack that was used before already has them. Then only the refusal is left to see.
+  it('are made once, with the real login service, after a preview', () => {
+    if (count() === '0') {
+      const preview = owners();
+      expect(preview.out, preview.err).toContain('Nothing has changed yet');
+      expect(count()).toBe('0');
+      expect(owners('--confirm').out).toContain('Done.');
+    }
+    expect(count()).toBe('2');
+    const again = owners('--confirm');
+    expect(again.status).toBe(1);
+    expect(again.err).toContain('already set up');
+    expect(count()).toBe('2');
+  });
+
+  it("can't be made from the API's own container", () => {
+    const r = inside('api', ['node', 'apps/api/dist/platform/first-owners-cli.js', '--confirm']);
+    expect(r.status).toBe(1);
+    expect(r.err).toContain('DATABASE_OWNER_URL');
+  });
+});
+
 describe('the storage keys (SEC-C-36, architecture/20)', () => {
   /** Tries each call with one key, and gives the answers' status codes. */
   const tries = (

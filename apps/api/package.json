@@ -18,6 +18,7 @@
     "dev": "node --conditions=source --env-file-if-exists=../../.env --import tsx src/main.ts",
     "storage:setup": "node --conditions=source --env-file-if-exists=../../.env --import tsx src/files/local-bucket-cli.ts",
     "seed:people": "node --conditions=source --import tsx src/dev/seed-people-cli.ts",
+    "platform:owners": "node --conditions=source --env-file-if-exists=../../.env --import tsx src/platform/first-owners-cli.ts",
     "start": "node dist/main.js"
   },
   "dependencies": {

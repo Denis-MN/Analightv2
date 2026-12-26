@@ -15,6 +15,8 @@ export type IdentityEmail =
   | { kind: 'password_changed'; to: string; at: string }
   /** The old codes stopped (P1-01b). */
   | { kind: 'backup_codes_replaced'; to: string; at: string }
+  /** To each of the first two platform owners (P1-01d). */
+  | { kind: 'platform_owner_added'; to: string; resetLink: string }
   | { kind: 'failed_sign_ins'; to: string; at: string; resetLink: string }
   | { kind: 'session_reuse'; to: string; resetLink: string }
   /** To the new address (P1-01a). */

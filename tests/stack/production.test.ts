@@ -43,8 +43,9 @@ const env = (name: string): Record<string, string | number> => services[name]?.e
 describe('docker-compose.prod.yml', () => {
   it('has the whole system, and the one-off commands on their own', () => {
     expect(running.map(([n]) => n).sort()).toEqual(['api', 'gotrue', 'mailpit', 'objectstore', 'postgres', 'web', 'worker']); // prettier-ignore
-    expect(all.length - running.length).toBe(2);
+    expect(all.length - running.length).toBe(3);
     expect(services['migrate']?.profiles).toEqual(['setup']);
+    expect(services['platform-owners']?.profiles).toEqual(['setup']);
   });
 
   it.each(all)('%s: pinned, limited and locked down', (_name, s) => {
@@ -94,6 +95,7 @@ describe('docker-compose.prod.yml', () => {
       'worker',
       'migrate',
       'storage-setup',
+      'platform-owners',
     ]) {
       expect(services[name]?.networks, name).toEqual(['data']);
       expect(services[name]?.ports, name).toBeUndefined();
@@ -104,7 +106,7 @@ describe('docker-compose.prod.yml', () => {
     const urls = all.flatMap(([, s]) =>
       Object.values(s.environment ?? {}).filter((v) => String(v).startsWith('postgres://')),
     );
-    expect(urls.length).toBe(5);
+    expect(urls.length).toBe(6);
     for (const url of urls) {
       expect(url).toContain('sslmode=verify-full&sslrootcert=/run/labflow/ca.pem');
     }
@@ -115,12 +117,13 @@ describe('docker-compose.prod.yml', () => {
       all.filter(([, s]) => s.environment && name in s.environment).map(([n]) => n);
     expect(holders('GOTRUE_JWT_KEYS')).toEqual(['gotrue']);
     expect(holders('GOTRUE_JWT_SECRET')).toEqual(['gotrue']);
-    expect(holders('GOTRUE_ADMIN_TOKEN')).toEqual(['api']);
+    expect(holders('GOTRUE_ADMIN_TOKEN').sort()).toEqual(['api', 'platform-owners']);
     expect(holders('AUTH_SECRET')).toEqual(['api']);
     expect(holders('MFA_KEYS')).toEqual(['api']);
-    expect(holders('OUTBOX_SECRET')).toEqual(['api', 'worker']);
+    expect(holders('OUTBOX_SECRET').sort()).toEqual(['api', 'platform-owners', 'worker']);
     expect(holders('JOBS_DATABASE_URL')).toEqual(['worker']);
-    expect(holders('DATABASE_OWNER_URL')).toEqual(['migrate']);
+    // One-off commands only. Nothing that keeps running can sign in as the owner.
+    expect(holders('DATABASE_OWNER_URL').sort()).toEqual(['migrate', 'platform-owners']);
     expect(holders('S3_SECRET_KEY').sort()).toEqual(['api', 'storage-setup']);
     expect(holders('SWEEP_SECRET_KEY').sort()).toEqual(['storage-setup', 'worker']);
     expect(holders('ANCHOR_SECRET_KEY').sort()).toEqual(['storage-setup', 'worker']);

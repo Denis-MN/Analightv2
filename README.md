@@ -33,6 +33,7 @@ pnpm build
 | `pnpm tokens:sync`                                           | Copies the Designer's tokens from `docs/design/tokens`                                                                                                          | P0-12        |
 | `pnpm db:seed`                                               | Two synthetic labs. Refuses any database without the `local` marker                                                                                             | P0-03        |
 | `pnpm db:migrate`, `db:reset`                                | Apply migrations. Reset empties every schema but `auth`, adds missing roles and migrates again (`--test` for labflow_test)                                      | P0-03        |
+| `pnpm --filter @labflow/api platform:owners`                 | The first two platform owners, once ever. See below                                                                                                             | P1-01        |
 | `pnpm test:db`                                               | Resets labflow_test, then migration, schema guard, RLS, `withTenant()` and API database tests. Needs `pnpm stack:up`                                            | P0-03        |
 | `pnpm test:isolation`                                        | Tenant isolation suite: every `app` and `audit` table, two labs, blocks merge. Needs `pnpm stack:up`                                                            | P0-04        |
 | `pnpm --filter @labflow/api dev`                             | API on http://127.0.0.1:3000. Every non-public route answers 401 until sign in lands (P0-07)                                                                    | P0-06        |
@@ -65,3 +66,19 @@ No real patient data in this repo, ever (D-45).
 - Every tenant table: `tenant_id uuid NOT NULL REFERENCES app.tenants (id)`, `UNIQUE (tenant_id, id)`, composite FKs to other tenant tables, then `SELECT platform.apply_tenant_rls('app.<table>')` in the same migration.
 - Migrations are plain SQL in `packages/db/migrations`, forward only. Never edit an applied file; the runner checks its SHA-256.
 - The schema guard (`packages/db/src/guard`) checks every rule in CI. If it fails, fix the table, not the guard.
+
+## The first two platform owners (REQ-ACC-20)
+
+One command, run once per environment, as the database owner. Set `OWNER_1_NAME`, `OWNER_1_EMAIL`, `OWNER_2_NAME`, `OWNER_2_EMAIL` and `RUN_BY` (the person at the keyboard). The addresses must be new: never one that has an account.
+
+1. Run it as it is. It checks everything, shows the two people, and changes nothing.
+2. Read both addresses out loud. A wrong letter would make a stranger an owner.
+3. Run it again with `--confirm`. It works once and can't be undone.
+
+Each owner gets an email that points to the forgotten password page. On the production build, the service is `platform-owners` in `docker-compose.prod.yml`:
+
+```bash
+node scripts/prod.mjs compose run --rm platform-owners
+```
+
+It is never part of a deploy, and the API and worker don't have the login it needs.

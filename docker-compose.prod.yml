@@ -178,7 +178,7 @@ services:
       retries: 20
 
   # One-off: `docker compose run migrate`, before the app. The owner's password is
-  # here and nowhere else.
+  # here and in platform-owners, and nowhere else.
   migrate:
     <<: *app
     profiles: [setup]
@@ -188,6 +188,27 @@ services:
     command: [packages/db/dist/client/migrate-cli.js]
     environment:
       DATABASE_OWNER_URL: postgres://labflow_owner:${LABFLOW_OWNER_PASSWORD}@postgres:5432/labflow?sslmode=verify-full&sslrootcert=/run/labflow/ca.pem
+
+  # One-off, once ever: the first two platform owners (REQ-ACC-20). README says how.
+  platform-owners:
+    <<: *app
+    profiles: [setup]
+    restart: 'no'
+    mem_limit: 256m
+    networks: [data]
+    entrypoint: ['node', 'apps/api/dist/platform/first-owners-cli.js']
+    command: []
+    environment:
+      DATABASE_OWNER_URL: postgres://labflow_owner:${LABFLOW_OWNER_PASSWORD}@postgres:5432/labflow?sslmode=verify-full&sslrootcert=/run/labflow/ca.pem
+      GOTRUE_URL: http://gotrue:9999
+      GOTRUE_ADMIN_TOKEN: ${GOTRUE_ADMIN_TOKEN}
+      OUTBOX_SECRET: ${OUTBOX_SECRET}
+      WEB_ORIGINS: http://localhost:8080
+      OWNER_1_NAME: ${OWNER_1_NAME:-}
+      OWNER_1_EMAIL: ${OWNER_1_EMAIL:-}
+      OWNER_2_NAME: ${OWNER_2_NAME:-}
+      OWNER_2_EMAIL: ${OWNER_2_EMAIL:-}
+      RUN_BY: ${RUN_BY:-}
 
   # One-off: buckets and limited keys. Reads docker/prod/storage-setup.mjs from stdin.
   storage-setup:
