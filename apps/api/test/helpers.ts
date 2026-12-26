@@ -86,6 +86,17 @@ export class FakeIdp implements IdentityProvider {
     for (const u of this.users.values()) if (u.id === userId) u.password = password;
     return Promise.resolve();
   }
+  setEmail(userId: string, email: string): Promise<boolean> {
+    if (this.down) return Promise.reject(new IdentityProviderError('login service unreachable'));
+    const holder = this.users.get(email);
+    if (holder) return Promise.resolve(holder.id === userId);
+    const found = [...this.users].find(([, u]) => u.id === userId);
+    if (found) {
+      this.users.delete(found[0]);
+      this.users.set(email, found[1]);
+    }
+    return Promise.resolve(true);
+  }
 }
 
 /** The real outbox writer, which also remembers what it was asked to send. */

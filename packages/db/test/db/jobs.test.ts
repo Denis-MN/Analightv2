@@ -105,10 +105,13 @@ describe('pointers', () => {
       );
       expect(await pointer(id)).toBeDefined();
       const seen: string[] = [];
-      await queue.relay((pointers) => {
-        seen.push(...pointers.map((p) => p.outboxId));
-        return Promise.resolve();
-      });
+      const take = () =>
+        queue.relay((pointers) => {
+          seen.push(...pointers.map((p) => p.outboxId));
+          return Promise.resolve();
+        });
+      // One call takes the oldest 100, and other test files leave rows behind.
+      while ((await take()) > 0);
       expect(seen.filter((x) => x === id)).toHaveLength(1);
       expect(await pointer(id)).toBeUndefined();
     } finally {

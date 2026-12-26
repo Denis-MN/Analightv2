@@ -10,8 +10,10 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
+  cancelEmailChange,
   captchaChallenge,
   changePassword,
+  confirmEmailChange,
   endMySession,
   forgotPassword,
   lock,
@@ -24,6 +26,7 @@ import {
   mfaVerify,
   mySessions,
   register,
+  requestEmailChange,
   resetPassword,
   stepUp,
   unlock,
@@ -53,6 +56,7 @@ import {
   type SessionManager,
 } from '../identity/sessions.js';
 import {
+  ACCOUNT_EMAIL_CHANGE,
   ACCOUNT_FORGOT,
   ACCOUNT_LOGIN,
   ACCOUNT_MFA,
@@ -214,7 +218,10 @@ export function registerAuthRoutes(
       });
 
       const existing = await tx(request, async (s) => {
-        if (!(await s.loginLookup(address))) return false;
+        if (!(await s.loginLookup(address))) {
+          // Held for someone who can still cancel an email change: same answer, nothing sent.
+          return s.emailHeld(address);
+        }
         await email.identity(s, {
           kind: 'account_exists',
           to: address,
@@ -654,6 +661,146 @@ export function registerAuthRoutes(
     }
     return null;
   });
+
+  // Changing the email (P1-01a, SEC-B-01, security/15 C5) ------------------------------------
+  // The address lives in two places: our users table and the login service. The
+  // login service goes first and the link is spent last, so a call that stops
+  // half way is finished by opening the same link again.
+  add(app, deps, requestEmailChange, ({ body, session, request }) =>
+    padded(async () => {
+      const pre = await tx(request, async (s) => {
+        const profile = await s.userProfile(session.userId);
+        if (!profile) return null;
+        const login = await s.throttleStatus(
+          tk.accountLogin(profile.email),
+          ACCOUNT_LOGIN.windowSeconds,
+        );
+        return { profile, login };
+      });
+      if (!pre) throw new AppError('UNAUTHENTICATED');
+      if (pre.profile.mfaEnabled && !isMfaFresh(session)) throw new AppError('MFA_REQUIRED');
+      if (pre.login.notBefore) throw tooSoon(pre.login.notBefore, pre.login.now);
+      const current = pre.profile.email;
+      const userId = await idpCall(() => idp.checkPassword(current, body.currentPassword));
+      if (userId !== session.userId) {
+        await tx(request, (s) => s.throttleHit(tk.accountLogin(current), ACCOUNT_LOGIN));
+        throw new AppError('PASSWORD_REJECTED', [
+          passwordError('currentPassword', 'wrong_password'),
+        ]);
+      }
+      const address = normaliseEmail(body.newEmail);
+      if (address === current) {
+        throw new AppError('VALIDATION_FAILED', [
+          {
+            pointer: '/body/newEmail',
+            code: 'same_email',
+            message: 'This is already your email address.',
+          },
+        ]);
+      }
+      const confirm = newToken();
+      const cancel = newToken();
+      const limit = await tx(request, async (s) => {
+        const hit = await s.throttleHit(
+          tk.accountEmailChange(session.userId),
+          ACCOUNT_EMAIL_CHANGE,
+        );
+        if (hit.notBefore) return hit.notBefore;
+        const started = await s.startEmailChange({
+          userId: session.userId,
+          newEmail: address,
+          confirmHash: tokenDigest(confirm),
+          cancelHash: tokenDigest(cancel),
+        });
+        if (!started) throw new AppError('UNAUTHENTICATED');
+        await email.identity(
+          s,
+          started.available
+            ? {
+                kind: 'confirm_new_email',
+                to: address,
+                link: link('/confirm-email-change', confirm),
+              }
+            : { kind: 'new_email_taken', to: address },
+        );
+        await email.identity(s, {
+          kind: 'email_change_asked',
+          to: started.oldEmail,
+          at: new Date().toISOString(),
+          cancelLink: link('/cancel-email-change', cancel),
+        });
+        await event(s, request, session.userId, 'auth.email_change_asked', session.sessionId);
+        return null;
+      });
+      if (limit) throw tooSoon(limit, new Date());
+      return { status: 'check_email' as const };
+    }),
+  );
+
+  /** Sets the login service back to the address our own record holds. */
+  const syncLoginEmail = async (request: FastifyRequest, userId: string): Promise<void> => {
+    const profile = await tx(request, (s) => s.userProfile(userId));
+    if (profile) await idpCall(() => idp.setEmail(userId, profile.email));
+  };
+
+  // Signed in as the person who asked, not only the link: otherwise a stranger
+  // could move their own account to someone's address and hope they click (SEC-C-50).
+  add(app, deps, confirmEmailChange, async ({ body, session, request, reply }) => {
+    const hash = tokenDigest(body.token);
+    const address = await tx(request, (s) => s.peekEmailChange(session.userId, hash));
+    if (address === null) throw new AppError('TOKEN_INVALID');
+    if (!(await idpCall(() => idp.setEmail(session.userId, address)))) {
+      throw new AppError('TOKEN_INVALID');
+    }
+    const done = await tx(request, async (s) => {
+      const old = await s.confirmEmailChange(session.userId, hash);
+      if (old === null) return null;
+      await s.revokeUserSessions(session.userId, session.sessionId, 'email_changed');
+      await event(s, request, session.userId, 'auth.email_changed', session.sessionId);
+      await email.identity(s, { kind: 'email_changed', to: old, at: new Date().toISOString() });
+      return { token: await sessions.rotate(s, request) };
+    });
+    if (!done) {
+      // Cancelled or taken since the check above.
+      await syncLoginEmail(request, session.userId);
+      throw new AppError('TOKEN_INVALID');
+    }
+    if (done.token) {
+      sessions.setCookie(
+        reply,
+        done.token,
+        session.sharedComputer
+          ? null
+          : (session.expiresAt.getTime() - session.now.getTime()) / 1000,
+      );
+    }
+    return { status: 'changed' as const };
+  });
+
+  add(app, deps, cancelEmailChange, ({ body, request }) =>
+    padded(async () => {
+      const hash = tokenDigest(body.token);
+      const found = await tx(request, (s) => s.peekEmailChangeCancel(hash));
+      if (!found) throw new AppError('TOKEN_INVALID');
+      if (!(await idpCall(() => idp.setEmail(found.userId, found.oldEmail)))) {
+        throw new AppError('SERVICE_UNAVAILABLE');
+      }
+      const cancelled = await tx(request, async (s) => {
+        if (!(await s.cancelEmailChange(hash))) return false;
+        await event(s, request, found.userId, 'auth.email_change_cancelled');
+        await email.identity(s, {
+          kind: 'email_change_cancelled',
+          to: found.oldEmail,
+          resetLink: resetPage(identity.webUrl),
+        });
+        return true;
+      });
+      // A confirm that ran at the same moment may have written after us.
+      await syncLoginEmail(request, found.userId);
+      if (!cancelled) throw new AppError('TOKEN_INVALID');
+      return { status: 'cancelled' as const };
+    }),
+  );
 
   // The signed-in person ---------------------------------------------------------------------
   add(app, deps, me, async ({ session, request }) => {

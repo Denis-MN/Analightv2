@@ -31,6 +31,15 @@ const ALL: Email[] = [
   },
   { kind: 'session_reuse', to, resetLink: 'https://app.example.test/forgot-password' },
   invitation,
+  { kind: 'confirm_new_email', to, link },
+  { kind: 'new_email_taken', to },
+  { kind: 'email_change_asked', to, at: '2026-12-25T07:42:00.000Z', cancelLink: link },
+  { kind: 'email_changed', to, at: '2026-12-25T07:42:00.000Z' },
+  {
+    kind: 'email_change_cancelled',
+    to,
+    resetLink: 'https://app.example.test/forgot-password',
+  },
 ];
 
 describe('renderEmail()', () => {

@@ -61,7 +61,13 @@ const OWNED_SCHEMAS = `('app', 'audit', 'platform', 'identity', 'jobs')`;
 export const IDENTITY_FUNCTIONS: ReadonlySet<string> = new Set([
   'identity.captcha_spend(text,timestamp with time zone)',
   // P0-10a: adds a sealed email to the outbox. There is no way to read one back.
+  'identity.email_change_cancel(text)',
+  'identity.email_change_cancel_peek(text)',
+  'identity.email_change_confirm(uuid,text)',
+  'identity.email_change_peek(uuid,text)',
+  'identity.email_change_start(uuid,text,text,text)',
   'identity.email_enqueue(uuid,text,interval)',
+  'identity.email_held(text)',
   // P0-08: tenancy core. Lab-scoped ones act only on the lab withTenant() set.
   'identity.invitation_issue(text,text,uuid,jsonb,interval)',
   'identity.invitation_peek(text)',
