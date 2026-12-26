@@ -25,11 +25,13 @@ import {
   mfaEnroll,
   mfaVerify,
   mySessions,
+  newBackupCodes,
   register,
   requestEmailChange,
   resetPassword,
   stepUp,
   unlock,
+  updateMe,
   verifyEmail,
   type FieldError,
 } from '@labflow/contracts';
@@ -811,6 +813,7 @@ export function registerAuthRoutes(
         id: session.userId,
         email: profile.email,
         fullName: profile.fullName,
+        phone: profile.phone,
         mfaEnabled: profile.mfaEnabled,
         emailVerified: profile.emailVerified,
         backupCodesLeft: profile.codesLeft,
@@ -822,6 +825,38 @@ export function registerAuthRoutes(
         expiresAt: session.expiresAt.toISOString(),
       },
     };
+  });
+
+  add(app, deps, updateMe, async ({ body, session, request }) => {
+    const profile = await tx(request, async (s) => {
+      if (!(await s.updateProfile(session.userId, body))) return null;
+      await event(s, request, session.userId, 'auth.profile_changed', session.sessionId);
+      return s.userProfile(session.userId);
+    });
+    if (!profile) throw new AppError('UNAUTHENTICATED');
+    return { fullName: profile.fullName, phone: profile.phone };
+  });
+
+  add(app, deps, newBackupCodes, async ({ session, request }) => {
+    const codes = newRecoveryCodes();
+    await tx(request, async (s) => {
+      const profile = await s.userProfile(session.userId);
+      if (!profile) throw new AppError('UNAUTHENTICATED');
+      if (!profile.mfaEnabled) throw new AppError('MFA_NOT_STARTED');
+      if (!isMfaFresh(session)) throw new AppError('MFA_REQUIRED');
+      const replaced = await s.replaceRecoveryCodes(
+        session.userId,
+        codes.map((c) => recoveryCodeDigest(keys, c)),
+      );
+      if (!replaced) throw new AppError('MFA_NOT_STARTED');
+      await event(s, request, session.userId, 'auth.backup_codes_replaced', session.sessionId);
+      await email.identity(s, {
+        kind: 'backup_codes_replaced',
+        to: profile.email,
+        at: new Date().toISOString(),
+      });
+    });
+    return { backupCodes: codes };
   });
 
   add(app, deps, mySessions, async ({ session, request }) => {

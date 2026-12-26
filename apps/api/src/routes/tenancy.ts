@@ -17,6 +17,7 @@ import {
   getLabSettings,
   grantableRoles,
   labContext,
+  leaveLab,
   listInvitations,
   listMembers,
   myLabs,
@@ -196,14 +197,23 @@ export function registerTenancyRoutes(
     for (const tenantId of ids) {
       const found = await database.withTenant(
         { tenantId, userId: session.userId, requestId: request.id },
-        async (db) => ({ own: await tenancy.findOwnMembership(db), lab: await tenancy.getLab(db) }),
+        async (db) => ({
+          own: await tenancy.findOwnMembership(db),
+          lab: await tenancy.getLab(db),
+          onlyLabAdmin: await tenancy.isOnlyLabAdmin(db),
+        }),
       );
       if (found.own?.status !== 'active' || !found.lab) continue;
       const labStatus = status(found.lab.status);
       const held = roles(found.own.roles);
       if (labAccess(labStatus, 'GET') === 'hidden') continue;
       if (labStatus === 'suspended' && !held.includes('lab_admin')) continue;
-      data.push({ ...labSummary(found.lab), roles: held });
+      data.push({
+        ...labSummary(found.lab),
+        roles: held,
+        joinedAt: found.own.joinedAt.toISOString(),
+        onlyLabAdmin: found.onlyLabAdmin,
+      });
     }
     data.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
     return { data };
@@ -216,6 +226,16 @@ export function registerTenancyRoutes(
     permissions: [...me.permissions].sort(),
     grantableRoles: grantableRoles(me.permissions),
   }));
+
+  // Leaving is removing yourself: same rules, same record (REQ-ACC-10, 11, 19).
+  add(app, deps, leaveLab, async ({ db, lab: me, body }) => {
+    const own = await member(db, me.membershipId);
+    await checkLoss(db, own, null, body.confirmLastApprover);
+    if (!(await tenancy.setMemberStatus(db, own.id, 'removed'))) {
+      throw new AppError('MEMBER_STATE_CONFLICT');
+    }
+    return null;
+  });
 
   // Lab profile and region ----------------------------------------------------------------
   add(app, deps, getLabSettings, async ({ db }) => labProfile(await lab(db)));

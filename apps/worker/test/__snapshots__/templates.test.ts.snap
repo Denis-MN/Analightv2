@@ -22,6 +22,22 @@ This is an automatic email. Nobody reads replies to it.
 "
 `;
 
+exports[`renderEmail() > backup_codes_replaced 1`] = `
+"Subject: You have new backup codes
+
+Hello,
+
+New backup codes were just made for your LabFlow account. The old ones no longer work.
+
+When: 25 Dec 2026, 10:42 (East Africa Time)
+
+If this wasn't you, open LabFlow, choose "Forgot password" and set a new one now.
+
+LabFlow, built by Analight
+This is an automatic email. Nobody reads replies to it.
+"
+`;
+
 exports[`renderEmail() > confirm_new_email 1`] = `
 "Subject: Confirm your new email address
 

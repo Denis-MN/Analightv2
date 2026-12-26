@@ -13,6 +13,8 @@ export type IdentityEmail =
   | { kind: 'reset_password'; to: string; link: string }
   /** `at` is when it happened, in ISO 8601. */
   | { kind: 'password_changed'; to: string; at: string }
+  /** The old codes stopped (P1-01b). */
+  | { kind: 'backup_codes_replaced'; to: string; at: string }
   | { kind: 'failed_sign_ins'; to: string; at: string; resetLink: string }
   | { kind: 'session_reuse'; to: string; resetLink: string }
   /** To the new address (P1-01a). */

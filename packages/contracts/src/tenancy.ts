@@ -5,21 +5,11 @@ import { z } from 'zod';
 import { PERMISSIONS, TENANT_STATUSES } from './permissions.js';
 import { ROLE_KEYS } from './roles.js';
 import { defineRoute } from './routes.js';
+import { line } from './text.js';
 
 const role = z.enum(ROLE_KEYS);
 const permission = z.enum(PERMISSIONS);
 const email = z.string().trim().toLowerCase().max(254).pipe(z.email());
-/** Plain text, one line (SEC-B-20). Never rendered as HTML. */
-const line = (max: number) =>
-  z
-    .string()
-    .trim()
-    .min(1)
-    .max(max)
-    .refine(
-      (s) => Array.from(s).every((c) => c.charCodeAt(0) > 31 && c.charCodeAt(0) !== 127),
-      'no control characters',
-    );
 const token = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 const version = z.number().int().min(1);
 
@@ -82,7 +72,16 @@ export const myLabs = defineRoute({
     'The labs the signed-in person can open, for the lab picker and switcher (S-02, S-03). One lab: go straight in.',
   access: { kind: 'user' },
   response: z.strictObject({
-    data: z.array(labSummary.extend({ roles: z.array(role) }).strict()),
+    data: z.array(
+      labSummary
+        .extend({
+          roles: z.array(role),
+          joinedAt: z.iso.datetime(),
+          /** They can't leave until someone else is Lab Admin (REQ-ACC-10, A-01). */
+          onlyLabAdmin: z.boolean(),
+        })
+        .strict(),
+    ),
   }),
 });
 
@@ -103,6 +102,18 @@ export const labContext = defineRoute({
 });
 
 // Lab profile and region (REQ-SET-01, SET-06) -------------------------------------------------
+
+export const leaveLab = defineRoute({
+  id: 'leaveLab',
+  method: 'POST',
+  path: '/labs/:labId/me/leave',
+  summary:
+    'The signed-in person leaves this lab. Their name stays on past records. Coming back needs a new invitation (REQ-ACC-19).',
+  access: { kind: 'lab', permission: 'profile.self' },
+  body: z.strictObject({ confirmLastApprover: z.boolean().optional() }),
+  status: 204,
+  response: z.null(),
+});
 
 export const getLabSettings = defineRoute({
   id: 'getLabSettings',
@@ -332,6 +343,7 @@ export const acceptInvitation = defineRoute({
 export const TENANCY_ROUTES = [
   myLabs,
   labContext,
+  leaveLab,
   getLabSettings,
   updateLabSettings,
   listMembers,

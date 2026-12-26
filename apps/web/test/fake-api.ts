@@ -89,6 +89,7 @@ export const meAs = (state: Me['session']['state'] = 'active', sharedComputer = 
     id: '00000000-0000-4000-8000-0000000000f1',
     email: 'user1@example.test',
     fullName: 'Test User',
+    phone: null,
     mfaEnabled: false,
     emailVerified: true,
     backupCodesLeft: 0,
@@ -102,6 +103,8 @@ export const labA: Lab = {
   name: 'Test Lab A',
   status: 'active',
   roles: ['receptionist'],
+  joinedAt: '2026-01-01T00:00:00.000Z',
+  onlyLabAdmin: false,
 };
 export const labB: Lab = {
   id: LAB_B,
@@ -109,11 +112,14 @@ export const labB: Lab = {
   name: 'Test Lab B',
   status: 'active',
   roles: ['lab_technician'],
+  joinedAt: '2026-01-01T00:00:00.000Z',
+  onlyLabAdmin: false,
 };
 
 export function withLabs(api: FakeApi, ...labs: Lab[]): FakeApi {
   api.answer(myLabs, { data: labs });
-  for (const { roles, ...lab } of labs) {
+  for (const { id, slug, name, status, roles } of labs) {
+    const lab = { id, slug, name, status };
     api.answer(
       labContext,
       {
