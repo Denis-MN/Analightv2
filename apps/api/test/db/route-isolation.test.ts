@@ -1,0 +1,220 @@
+// Another lab's record under your own lab, for every route that takes a record id
+// (doc 10 check 4, Phase 0 exit criterion 1, REQ-TEN-01, TEN-02). guards.test.ts
+// covers the other half: another lab's id in the address.
+//
+// The list comes from the route table. A new route with a record id fails here
+// until it has an entry below. The caller has every role in BOTH labs, so only the
+// lab in the address can stop them, not a missing permission.
+import { randomUUID } from 'node:crypto';
+import type { FastifyInstance } from 'fastify';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { sql, type SQL } from 'drizzle-orm';
+import { API_ROUTES, HEADERS, type RoleKey, type RouteContract } from '@labflow/contracts';
+import { createDatabase, type Database } from '@labflow/db';
+import { buildApp } from '../../src/app.js';
+import { storeFile } from '../../src/files/files.js';
+import {
+  headerSessions,
+  MemoryStorage,
+  MFA_AGE_HEADER,
+  send,
+  testIdentity,
+  WEB_ORIGIN,
+} from '../helpers.js';
+
+let db: Database;
+let ownerDb: Database;
+let app: FastifyInstance;
+const storage = new MemoryStorage();
+const caller = randomUUID();
+let labA = '';
+let labB = '';
+
+function testUrl(key: 'DATABASE_TEST_OWNER_URL' | 'DATABASE_TEST_URL'): string {
+  const value = process.env[key];
+  if (!value) throw new Error(`${key} is not set. Copy .env.example to .env`);
+  if (new URL(value).pathname !== '/labflow_test') throw new Error(`${key} must use labflow_test`);
+  return value;
+}
+
+async function asOwner(lab: string, query: SQL): Promise<Record<string, unknown>[]> {
+  const ctx = { tenantId: lab, userId: randomUUID(), requestId: 'test-setup' };
+  const result = (await ownerDb.withTenant(ctx, (tx) => tx.execute(query))) as {
+    rows: Record<string, unknown>[];
+  };
+  return result.rows;
+}
+
+async function newPerson(id: string = randomUUID()): Promise<string> {
+  await asOwner(
+    randomUUID(),
+    sql`INSERT INTO identity.users (id, email, full_name, email_verified_at)
+        VALUES (${id}, ${`person-${id.slice(0, 8)}@example.test`}, 'Synthetic Person', now())`,
+  );
+  return id;
+}
+
+async function addMember(lab: string, user: string, roles: readonly RoleKey[]): Promise<string> {
+  const [m] = await asOwner(
+    lab,
+    sql`INSERT INTO app.memberships (tenant_id, user_id) VALUES (${lab}, ${user}) RETURNING id`,
+  );
+  const id = String(m?.['id']);
+  for (const role of roles) {
+    await asOwner(
+      lab,
+      sql`INSERT INTO app.membership_roles (tenant_id, membership_id, role)
+          VALUES (${lab}, ${id}, ${role}::app.role_key)`,
+    );
+  }
+  return id;
+}
+
+async function newLab(): Promise<string> {
+  const id = randomUUID();
+  await asOwner(
+    id,
+    sql`INSERT INTO app.tenants (id, slug, name, status)
+        VALUES (${id}, ${`lab-${id.slice(0, 8)}`}, 'Synthetic Lab', 'active'::app.tenant_status)`,
+  );
+  await addMember(id, caller, ['lab_admin', 'lab_technician']);
+  return id;
+}
+
+const ask = (method: RouteContract['method'], path: string, body?: object, idempotent = false) =>
+  send(app, {
+    method,
+    url: `/api/v1${path}`,
+    user: caller,
+    ...(body ? { payload: body } : {}),
+    headers: {
+      [MFA_AGE_HEADER]: '0',
+      ...(idempotent ? { [HEADERS.idempotencyKey]: `test-key-${randomUUID()}` } : {}),
+    },
+  });
+
+/** Makes a real record of the lab for each kind of id a path can hold. */
+const RECORDS: Readonly<Record<string, (lab: string, route: string) => Promise<string>>> = {
+  membershipId: async (lab, route) => {
+    const id = await addMember(lab, await newPerson(), ['receptionist']);
+    if (route === 'reactivateMember') {
+      const r = await ask('POST', `/labs/${lab}/members/${id}/suspend`, {});
+      expect(r.statusCode).toBe(200);
+    }
+    return id;
+  },
+  invitationId: async (lab) => {
+    const invitations = [
+      { email: `invited-${randomUUID()}@example.test`, roles: ['receptionist'] },
+    ];
+    const r = await ask('POST', `/labs/${lab}/invitations`, { invitations }, true);
+    expect(r.statusCode).toBe(201);
+    return r.json<{ data: { id: string }[] }>().data[0]?.id ?? '';
+  },
+  fileId: async (lab) => {
+    const ctx = { tenantId: lab, userId: caller, requestId: 'test-store' };
+    const bytes = new TextEncoder().encode('%PDF-1.7 synthetic');
+    const file = await db.withTenant(ctx, (tx) =>
+      storeFile(tx, storage, { tenantId: lab, kind: 'report_pdf', bytes }),
+    );
+    return file.id;
+  },
+};
+
+/** A body the route accepts, so a 404 is about the record and nothing else. */
+const BODIES: Readonly<Record<string, object>> = {
+  updateMember: { version: 1, title: 'Synthetic title' },
+  setMemberRoles: { roles: ['lab_technician'] },
+  suspendMember: {},
+  removeMember: {},
+};
+
+const recordParams = (route: RouteContract): string[] =>
+  [...route.path.matchAll(/:([A-Za-z]+)/g)].map((m) => m[1] ?? '').filter((p) => p !== 'labId');
+
+const ROUTES = API_ROUTES.filter((r) => r.access.kind === 'lab' && recordParams(r).length > 0);
+
+/** Everything a route could change in a lab, audit events included. */
+async function everythingIn(lab: string): Promise<unknown> {
+  const all: Record<string, unknown> = {};
+  for (const table of [
+    'app.memberships',
+    'app.membership_roles',
+    'app.invitations',
+    'app.files',
+    'app.outbox',
+    'audit.audit_events',
+  ]) {
+    const [name, relation] = table.split('.') as [string, string];
+    all[table] = await asOwner(
+      lab,
+      sql`SELECT to_jsonb(t) AS row FROM ${sql.identifier(name)}.${sql.identifier(relation)} t
+           WHERE tenant_id = ${lab} ORDER BY to_jsonb(t)::text`,
+    );
+  }
+  return all;
+}
+
+beforeAll(async () => {
+  db = createDatabase({ connectionString: testUrl('DATABASE_TEST_URL'), max: 4 });
+  ownerDb = createDatabase({ connectionString: testUrl('DATABASE_TEST_OWNER_URL'), max: 2 });
+  app = buildApp({
+    database: db,
+    identity: testIdentity(db),
+    storage,
+    authenticator: headerSessions,
+    webOrigins: [WEB_ORIGIN],
+    logLevel: 'silent',
+  });
+  await app.ready();
+  await newPerson(caller);
+  labA = await newLab();
+  labB = await newLab();
+});
+
+afterAll(async () => {
+  await app.close();
+  await db.close();
+  await ownerDb.close();
+});
+
+describe("another lab's record under your own lab", () => {
+  it('finds the routes in the route table', () => {
+    expect(ROUTES.map((r) => r.id)).toEqual(
+      expect.arrayContaining(['setMemberRoles', 'resendInvitation', 'downloadFile']),
+    );
+  });
+
+  it.each(ROUTES.map((route) => [route.id, route] as const))(
+    '%s answers 404 and changes nothing',
+    async (id, route) => {
+      const ids = new Map<string, string>();
+      for (const param of recordParams(route)) {
+        const make = RECORDS[param];
+        if (!make) throw new Error(`${id}: add a record for :${param} to RECORDS`);
+        ids.set(param, await make(labB, id));
+      }
+      const body = BODIES[id];
+      if (route.body && !body) throw new Error(`${id}: add a body to BODIES`);
+      const under = (lab: string) =>
+        ask(
+          route.method,
+          route.path.replace(/:([A-Za-z]+)/g, (_, p: string) =>
+            p === 'labId' ? lab : (ids.get(p) ?? ''),
+          ),
+          body,
+          route.idempotent === true,
+        );
+
+      const before = await everythingIn(labB);
+      const crossed = await under(labA);
+      expect(crossed.statusCode, crossed.body).toBe(404);
+      for (const value of ids.values()) expect(crossed.body).not.toContain(value);
+      expect(await everythingIn(labB)).toEqual(before);
+
+      // The same call works in the record's own lab, so the 404 was about the lab.
+      const own = await under(labB);
+      expect(own.statusCode, own.body).toBeLessThan(300);
+    },
+  );
+});
