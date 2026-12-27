@@ -417,6 +417,12 @@ const PatientBookings = lazyRouteComponent(
   () => import('../features/bookings/patient-bookings.js'),
   'PatientBookings',
 );
+const PatientVisits = lazyRouteComponent(
+  () => import('../features/orders/patient-visits.js'),
+  'PatientVisits',
+);
+const OrderPage = lazyRouteComponent(() => import('../features/orders/order-page.js'), 'OrderPage');
+const VisitPage = lazyRouteComponent(() => import('../features/orders/visit-page.js'), 'VisitPage');
 const CataloguePage = lazyRouteComponent(
   () => import('../features/catalogue/catalogue-page.js'),
   'CataloguePage',
@@ -466,11 +472,12 @@ const patientRoute = createRoute({
         active={active}
         patientId={patientId}
         below={
-          can('bookings.read') && (
-            <Later>
+          <Later>
+            {can('orders.read') && <PatientVisits labId={active.lab.id} patientId={patientId} />}
+            {can('bookings.read') && (
               <PatientBookings labId={active.lab.id} patientId={patientId} />
-            </Later>
-          )
+            )}
+          </Later>
         }
       />
     ) : (
@@ -501,6 +508,48 @@ const bookingsRoute = createRoute({
             if (patient) void navigate({ search: {}, replace: true });
           }}
         />
+      </Later>
+    ) : (
+      <NoAccess />
+    );
+  },
+});
+const orderRoute = createRoute({
+  getParentRoute: () => labRoute,
+  path: '/patients/$patientId/order',
+  // The arrived booking this visit is for. An id, never a name (SEC-B-06).
+  validateSearch: (search): { booking?: string } => {
+    const { booking } = search;
+    return typeof booking === 'string' && UUID.test(booking) ? { booking } : {};
+  },
+  component: function Order() {
+    const active = useLab();
+    const { patientId } = orderRoute.useParams();
+    const { booking = null } = orderRoute.useSearch();
+    // The key: a cart is never carried over to another patient or booking.
+    return useCan()('orders.create') ? (
+      <Later>
+        <OrderPage
+          key={`${patientId} ${booking ?? ''}`}
+          active={active}
+          patientId={patientId}
+          bookingId={booking}
+        />
+      </Later>
+    ) : (
+      <NoAccess />
+    );
+  },
+});
+const visitRoute = createRoute({
+  getParentRoute: () => labRoute,
+  path: '/visits/$visitId',
+  component: function OneVisit() {
+    const active = useLab();
+    const { visitId } = visitRoute.useParams();
+    return useCan()('orders.read') ? (
+      <Later>
+        <VisitPage key={visitId} active={active} visitId={visitId} />
       </Later>
     ) : (
       <NoAccess />
@@ -664,6 +713,8 @@ const routeTree = rootRoute.addChildren([
       dashboardRoute,
       patientsRoute,
       patientRoute,
+      orderRoute,
+      visitRoute,
       bookingsRoute,
       catalogueRoute,
       categoriesRoute,

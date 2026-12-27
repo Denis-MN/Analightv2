@@ -27,7 +27,7 @@ import {
   sumOf,
   weekOf,
   type Booking,
-} from '../src/features/bookings/data.js';
+} from '../src/shared/data/bookings.js';
 import { check, EMPTY, errorsFrom } from '../src/features/bookings/booking-form.js';
 import { phoneItems } from '../src/features/workspace/phone-bar.js';
 import { NAV_ITEMS } from '../src/features/workspace/navigation.js';
@@ -51,6 +51,7 @@ const booking = (n: number, over: Partial<Booking> = {}): Booking => ({
   tests: [],
   notes: null,
   cancelReason: null,
+  visitId: null,
   version: 1,
   ...over,
 });
@@ -277,7 +278,7 @@ describe('the day and the week (W-05)', () => {
   it('marks as arrived', async () => {
     inLabAs('receptionist');
     today([booking(1)]);
-    open();
+    const router = open();
     const route = `POST ${LAB}/bookings/${id(701)}/arrive`;
     api.on(route, () => {
       today([booking(1, { status: 'arrived', version: 2 })]);
@@ -285,10 +286,32 @@ describe('the day and the week (W-05)', () => {
     });
     await user.click(await screen.findByRole('button', { name: 'Mark as arrived' }));
     expect(await screen.findByText('Marked as arrived')).toBeTruthy();
+    // On to the visit, with what was booked (REQ-PAT-08).
     await waitFor(() => {
-      expect(screen.queryByRole('button', { name: 'Mark as arrived' })).toBeNull();
+      expect(router.state.location.href).toBe(
+        `/l/test-lab-a/patients/${id(1)}/order?booking=${id(701)}`,
+      );
     });
     expect(api.calls(route)).toHaveLength(1);
+  });
+
+  it('opens the visit of who has arrived: the order first, then the visit itself', async () => {
+    inLabAs('receptionist');
+    today([
+      booking(1, { status: 'arrived' }),
+      booking(2, { status: 'arrived', visitId: id(801) }),
+      booking(3),
+    ]);
+    open();
+    const link = async (name: string) =>
+      (await screen.findByRole('link', { name })).getAttribute('href');
+    expect(await link('Open visit of Test Patient 1, 01:30')).toBe(
+      `/l/test-lab-a/patients/${id(1)}/order?booking=${id(701)}`,
+    );
+    expect(await link('Open visit of Test Patient 2, 02:30')).toBe(
+      `/l/test-lab-a/visits/${id(801)}`,
+    );
+    expect(screen.getAllByRole('link', { name: /^Open visit/ })).toHaveLength(2);
   });
 
   it("asks before marking another day's booking as arrived", async () => {

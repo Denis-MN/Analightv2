@@ -2,7 +2,7 @@
 import { sql } from 'drizzle-orm';
 import type { TenantDb } from '../tenant/with-tenant.js';
 
-export type NumberKind = 'patient' | 'invoice' | 'provider_invoice' | 'report';
+export type NumberKind = 'patient' | 'visit' | 'invoice' | 'provider_invoice' | 'report';
 
 /**
  * Takes the lab's next number. Call it in the transaction that saves the record

@@ -1,5 +1,5 @@
 // W-04: one patient. REQ-PAT-03 to 06, SEC-C-51.
-// Tiles, history and orders arrive with visits (P1-08).
+// Tiles and tabs arrive with reports and billing (P1-11, P1-12).
 import {
   deactivatePatient,
   reactivatePatient,
@@ -12,6 +12,7 @@ import { DropdownMenu } from 'radix-ui';
 import { useMemo, useState, type ReactNode, type SyntheticEvent } from 'react';
 import { call, isApiError } from '../../shared/lib/api.js';
 import { useCleared, useTitle, useWide } from '../../shared/lib/hooks.js';
+import { downloadLabels, qrOf } from '../../shared/lib/label.js';
 import { dayOf } from '../../shared/lib/labels.js';
 import { actionError } from '../../shared/lib/step-up.js';
 import { Button, buttonClass, LinkButton } from '../../shared/ui/button.js';
@@ -34,7 +35,6 @@ import {
   type ActiveLab,
   type Patient,
 } from '../../shared/data/patients.js';
-import { downloadLabel, qrOf } from './label.js';
 import { EditDialog } from './patient-dialog.js';
 import { StatusChip } from './patients-page.js';
 
@@ -127,7 +127,7 @@ function Profile({
   const canChange = useWide() && lab.status === 'active';
   const canEdit = canChange && permissions.includes('patients.update') && !p.deactivated;
   const label = (): void => {
-    downloadLabel(p.id, p.patientNumber).catch(() => {
+    downloadLabels(p.id, [p.patientNumber]).catch(() => {
       toast("We couldn't make the label. Try again.");
     });
   };
@@ -164,6 +164,15 @@ function Profile({
             <StatusChip active={!p.deactivated} />
           </p>
         </div>
+        {canChange && permissions.includes('orders.create') && !p.deactivated && (
+          <Link
+            to="/l/$labSlug/patients/$patientId/order"
+            params={{ labSlug: lab.slug, patientId: p.id }}
+            className={buttonClass('primary')}
+          >
+            Order tests
+          </Link>
+        )}
         {canChange && permissions.includes('bookings.manage') && !p.deactivated && (
           <Link
             to="/l/$labSlug/bookings"

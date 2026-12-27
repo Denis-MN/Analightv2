@@ -1,10 +1,12 @@
 // The patient's QR and its tube label. REQ-PAT-05, SEC-A-12. The code holds the
-// record's random id and nothing about the person. The label adds the patient ID.
+// record's random id and nothing about the person. The label adds the patient ID,
+// and on a tube the specimen and the visit (W-06).
 import { encode } from 'uqr';
 
 const QUIET = 4;
 const MODULE = 8;
 const TEXT = 56;
+const LINE = 32;
 
 export interface QrShape {
   /** In modules, quiet zone included. */
@@ -20,23 +22,36 @@ export function qrOf(patientId: string): QrShape {
   return { size, dark, path: dark.map(([x, y]) => `M${String(x)} ${String(y)}h1v1h-1z`).join('') };
 }
 
-/** Saves the label as a picture. Drawn here, so nothing about it leaves the computer. */
-export async function downloadLabel(patientId: string, patientNumber: string): Promise<void> {
+/**
+ * Saves labels for one patient as one picture, below each other. Each has the QR
+ * and its own lines of text. Drawn here, so nothing about it leaves the computer.
+ */
+export async function downloadLabels(
+  patientId: string,
+  ...labels: readonly (readonly [patientNumber: string, ...more: string[]])[]
+): Promise<void> {
   const { size, dark } = qrOf(patientId);
   const side = size * MODULE;
+  const heights = labels.map((lines) => side + TEXT + (lines.length - 1) * LINE);
   const canvas = document.createElement('canvas');
   canvas.width = side;
-  canvas.height = side + TEXT;
+  canvas.height = heights.reduce((sum, h) => sum + h, 0);
   const pen = canvas.getContext('2d');
   if (!pen) throw new Error('This browser cannot draw the label');
   // Black on white whatever the theme: scanners and label printers need it.
   pen.fillStyle = 'white';
   pen.fillRect(0, 0, canvas.width, canvas.height);
   pen.fillStyle = 'black';
-  for (const [x, y] of dark) pen.fillRect(x * MODULE, y * MODULE, MODULE, MODULE);
-  pen.font = '500 30px "JetBrains Mono", monospace';
   pen.textAlign = 'center';
-  pen.fillText(patientNumber, side / 2, side + 24, side - 16);
+  let top = 0;
+  for (const [i, lines] of labels.entries()) {
+    for (const [x, y] of dark) pen.fillRect(x * MODULE, top + y * MODULE, MODULE, MODULE);
+    for (const [n, text] of lines.entries()) {
+      pen.font = `500 ${n === 0 ? '30' : '22'}px "JetBrains Mono", monospace`;
+      pen.fillText(text, side / 2, top + side + 24 + n * LINE, side - 16);
+    }
+    top += heights[i] ?? 0;
+  }
   const blob = await new Promise<Blob | null>((resolve) => {
     canvas.toBlob(resolve, 'image/png');
   });
@@ -44,7 +59,7 @@ export async function downloadLabel(patientId: string, patientNumber: string): P
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `${patientNumber}-label.png`;
+  link.download = `${labels[0]?.[0] ?? 'patient'}-label.png`;
   link.click();
   URL.revokeObjectURL(url);
 }

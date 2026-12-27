@@ -219,17 +219,20 @@ export async function saveRoles(
   }
 }
 
+/** Visit numbers are ours, not a document's, so the settings page has none. */
+type ShownNumber = Exclude<NumberKind, 'visit'>;
+
 export interface NumberingValues {
   readonly patientPrefix: string | null;
   /** A patient has a number, so the prefix is fixed. */
   readonly locked: boolean;
   /** What the next one of each will be. null: patients before the lab has a prefix. */
-  readonly next: Readonly<Record<NumberKind, string | null>>;
+  readonly next: Readonly<Record<ShownNumber, string | null>>;
 }
 
 export async function getNumbering(tx: TenantDb): Promise<NumberingValues & PageState> {
   const saved = (await read(tx, NUMBERING)) ?? { patientPrefix: null, ...NOT_SAVED };
-  const { rows } = await tx.execute<{ kind: NumberKind; next: string | null; used: boolean }>(
+  const { rows } = await tx.execute<{ kind: ShownNumber; next: string | null; used: boolean }>(
     sql`SELECT k.kind, c.id IS NOT NULL AS used,
                app.document_number(k.kind, ${saved.patientPrefix}::text, k.period,
                                    coalesce(c.last_value, 0) + 1) AS next
@@ -237,7 +240,7 @@ export async function getNumbering(tx: TenantDb): Promise<NumberingValues & Page
                   FROM unnest(ARRAY['patient', 'invoice', 'provider_invoice', 'report']) kind) k
           LEFT JOIN app.tenant_counters c ON c.kind = k.kind AND c.period = k.period`,
   );
-  const next = (kind: NumberKind) => rows.find((r) => r.kind === kind)?.next ?? null;
+  const next = (kind: ShownNumber) => rows.find((r) => r.kind === kind)?.next ?? null;
   return {
     ...saved,
     locked: rows.some((r) => r.kind === 'patient' && r.used),

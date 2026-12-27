@@ -157,6 +157,18 @@ export const ERRORS = {
     title: 'Conflict',
     detail: 'This booking has already arrived or been cancelled. Reload to see it as it is now.',
   },
+  VISIT_BOOKING_CONFLICT: {
+    status: 409,
+    title: 'Conflict',
+    detail:
+      'A visit can only be opened once, from a booking marked as arrived. Reload to see the booking as it is now.',
+  },
+  ORDER_CHANGED: {
+    status: 409,
+    title: 'Conflict',
+    detail:
+      'Prices or tests changed since you filled the cart. Nothing was saved. Check the cart and confirm again.',
+  },
   PATIENT_STATE_CONFLICT: {
     status: 409,
     title: 'Conflict',

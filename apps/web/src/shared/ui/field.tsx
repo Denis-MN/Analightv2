@@ -128,6 +128,7 @@ export function PasswordField(props: Omit<FieldProps, 'type' | 'adornment'>) {
 
 export function SelectField({
   label,
+  labelHidden = false,
   options,
   hint,
   error,
@@ -135,13 +136,14 @@ export function SelectField({
 }: Omit<ComponentProps<'select'>, 'id'> & {
   readonly error?: string | null | undefined;
   readonly label: string;
+  readonly labelHidden?: boolean;
   readonly options: readonly { readonly value: string; readonly label: string }[];
   readonly hint?: string;
 }) {
   const id = useId();
   return (
     <div className="flex flex-col gap-1">
-      <label htmlFor={id} className="font-medium text-muted">
+      <label htmlFor={id} className={labelHidden ? 'sr-only' : 'font-medium text-muted'}>
         {label}
       </label>
       <select
