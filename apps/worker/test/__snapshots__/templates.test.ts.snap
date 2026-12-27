@@ -385,9 +385,11 @@ exports[`renderEmail() > prices_changed 1`] = `
 
 Hello,
 
-Test User 2 changed 1 price in Test Lab A's catalogue.
+Test User 2 changed the price of Synthetic test (TST-1) in Test Lab A's catalogue.
 
 When: 25 Dec 2026, 10:42 (East Africa Time)
+
+If this person changes more prices one by one in the next hour, you won't get another email. Those changes are in the activity log.
 
 Every Lab Admin gets this email. If you did not expect the change, open Catalogue and check the prices now.
 

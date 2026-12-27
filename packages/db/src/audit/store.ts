@@ -19,3 +19,28 @@ export async function recordRead(tx: TenantDb, event: ReadEvent): Promise<void> 
                 ${event.counts ? JSON.stringify(event.counts) : null}::jsonb)`,
   );
 }
+
+/**
+ * Records that something was done for this person in this lab, such as an email
+ * about them, unless the log already has it from the last `hours`. True when it was
+ * recorded now. One at a time for each person, so two at once can't both be first.
+ */
+export async function recordOnce(
+  tx: TenantDb,
+  { action, labId, hours }: Pick<ReadEvent, 'action'> & { labId: string; hours: number },
+): Promise<boolean> {
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtextextended(
+          ${action} || ' ' || app.current_tenant_id() || ' ' || app.current_user_id(), 0))`,
+  );
+  const { rows } = await tx.execute(
+    sql`SELECT 1 FROM audit.audit_events e
+         WHERE e.entity_type = 'lab' AND e.entity_id = app.current_tenant_id()
+           AND e.occurred_at > now() - make_interval(hours => ${hours})
+           AND e.action = ${action} AND e.actor_user_id = app.current_user_id()
+         LIMIT 1`,
+  );
+  if (rows.length > 0) return false;
+  await recordRead(tx, { action, entityType: 'lab', entityId: labId });
+  return true;
+}

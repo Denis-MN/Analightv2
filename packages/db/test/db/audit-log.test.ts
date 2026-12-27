@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import type pg from 'pg';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { recordOnce } from '../../src/audit/store.js';
 import {
   createDatabase,
   type Database,
@@ -336,6 +337,23 @@ describe('who may write which event (SEC-C-20)', () => {
     const lab = await newLab();
     await direct(lab, action);
     expect((await events(lab)).at(-1)?.action).toBe(action);
+  });
+
+  it('records something once for each person, lab and stretch of time', async () => {
+    const [lab, other] = [await newLab(), await newLab()];
+    const me = ctx(lab);
+    const once = (who: TenantContext, hours = 1) =>
+      db.withTenant(who, (tx) =>
+        recordOnce(tx, { action: 'read.synthetic', labId: who.tenantId, hours }),
+      );
+    // Two at once: only one is the first.
+    expect((await Promise.all([once(me), once(me)])).sort()).toEqual([false, true]);
+    expect(await once(me)).toBe(false);
+    expect(await once(ctx(lab))).toBe(true);
+    expect(await once({ ...me, tenantId: other })).toBe(true);
+    // Older than the time asked about: it counts as new again.
+    expect(await once(me, 0)).toBe(true);
+    expect((await events(lab)).filter((e) => e.action === 'read.synthetic')).toHaveLength(3);
   });
 
   it('also holds the owner to the namespaces', async () => {

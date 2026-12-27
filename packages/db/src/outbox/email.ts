@@ -79,7 +79,8 @@ export type IdentityEmail =
       changedBy: string;
       /** How many tests and packages have another price now. */
       prices: number;
-      byImport: boolean;
+      /** The one that changed. null: a file was imported. Never an amount. */
+      item: { name: string; code: string } | null;
     }
   /** To each of the first two platform owners (P1-01d). */
   | { kind: 'platform_owner_added'; to: string; resetLink: string }
