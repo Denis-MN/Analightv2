@@ -12,6 +12,7 @@ export * from './roles.js';
 export * from './routes.js';
 export * from './tenancy.js';
 export * from './patients.js';
+export * from './providers.js';
 export * from './catalog-import.js';
 export * from './catalog.js';
 export * from './bookings.js';

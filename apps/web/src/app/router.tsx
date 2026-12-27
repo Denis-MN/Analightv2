@@ -425,6 +425,14 @@ const CategoriesPage = lazyRouteComponent(
   () => import('../features/catalogue/categories-page.js'),
   'CategoriesPage',
 );
+const ProvidersPage = lazyRouteComponent(
+  () => import('../features/providers/providers-page.js'),
+  'ProvidersPage',
+);
+const ProviderPage = lazyRouteComponent(
+  () => import('../features/providers/provider-page.js'),
+  'ProviderPage',
+);
 const Later = ({ children }: { readonly children: ReactNode }) => (
   <Suspense
     fallback={
@@ -521,6 +529,36 @@ const categoriesRoute = createRoute({
     return useCan()('catalog.read') ? (
       <Later>
         <CategoriesPage active={active} />
+      </Later>
+    ) : (
+      <NoAccess />
+    );
+  },
+});
+
+const providersRoute = createRoute({
+  getParentRoute: () => labRoute,
+  path: '/finance/providers',
+  component: function Providers() {
+    const active = useLab();
+    return useCan()('providers.read') ? (
+      <Later>
+        <ProvidersPage active={active} />
+      </Later>
+    ) : (
+      <NoAccess />
+    );
+  },
+});
+const providerRoute = createRoute({
+  getParentRoute: () => labRoute,
+  path: '/finance/providers/$providerId',
+  component: function OneProvider() {
+    const active = useLab();
+    const { providerId } = providerRoute.useParams();
+    return useCan()('providers.read') ? (
+      <Later>
+        <ProviderPage key={providerId} active={active} providerId={providerId} />
       </Later>
     ) : (
       <NoAccess />
@@ -629,6 +667,8 @@ const routeTree = rootRoute.addChildren([
       bookingsRoute,
       catalogueRoute,
       categoriesRoute,
+      providersRoute,
+      providerRoute,
       staffRoute,
       settingsRoute.addChildren([
         profileRoute,

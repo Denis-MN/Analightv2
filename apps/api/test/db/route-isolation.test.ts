@@ -127,6 +127,14 @@ const TEST = {
   ranges: [],
   tests: [],
 };
+const PROVIDER = {
+  kind: 'clinic',
+  contactName: null,
+  contactPhone: null,
+  billingEmail: null,
+  address: null,
+  termsDays: 30,
+};
 const BOOKED = { date: '2099-01-31', time: '09:30', tests: [], notes: null };
 async function addCategory(lab: string): Promise<string> {
   const r = await ask('POST', `/labs/${lab}/catalog/categories`, {
@@ -163,6 +171,12 @@ const RECORDS: Readonly<Record<string, (lab: string, route: string) => Promise<s
       expect(r.statusCode).toBe(200);
     }
     return patient;
+  },
+  providerId: async (lab) => {
+    const body = { ...PROVIDER, name: `Test Provider ${randomUUID()}` };
+    const r = await ask('POST', `/labs/${lab}/providers`, body);
+    expect(r.statusCode, r.body).toBe(201);
+    return r.json<{ id: string }>().id;
   },
   itemId: async (lab, route) => {
     const body = { ...TEST, code: randomUUID().slice(0, 8), categoryId: await addCategory(lab) };
@@ -208,6 +222,7 @@ const BODIES: Record<string, object> = {
   updatePatient: { version: 1, residence: 'Another Town' },
   deactivatePatient: { reason: 'mistake' },
   reactivatePatient: {},
+  updateProvider: { version: 1, termsDays: 60, billingEmail: 'billing@example.test' },
   updateBooking: { ...BOOKED, version: 1, notes: 'Synthetic note' },
   arriveBooking: {},
   cancelBooking: { reason: 'Synthetic reason' },
@@ -243,6 +258,7 @@ async function everythingIn(lab: string): Promise<unknown> {
     'app.lab_role_settings',
     'app.tenant_counters',
     'app.privacy_notices',
+    'app.providers',
     'app.patients',
     'app.test_categories',
     'app.test_subcategories',

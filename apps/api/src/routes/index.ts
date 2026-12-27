@@ -13,6 +13,7 @@ import { registerCatalogRoutes } from './catalog.js';
 import { registerFileRoutes } from './files.js';
 import { registerLabSettingsRoutes } from './lab-settings.js';
 import { registerPatientRoutes } from './patients.js';
+import { registerProviderRoutes } from './providers.js';
 import { registerTenancyRoutes } from './tenancy.js';
 
 export function registerRoutes(
@@ -48,6 +49,7 @@ export function registerRoutes(
   registerTenancyRoutes(app, deps, identity, add);
   registerLabSettingsRoutes(app, deps, storage, pictures, identity.email, add);
   registerPatientRoutes(app, deps, identity.email, add);
+  registerProviderRoutes(app, deps, identity.email, add);
   registerCatalogRoutes(app, deps, add);
   registerBookingRoutes(app, deps, identity.email, add);
   registerFileRoutes(app, deps, storage, pictures, identity.email, add);

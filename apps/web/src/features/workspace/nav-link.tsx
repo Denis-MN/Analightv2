@@ -4,17 +4,11 @@ import { Link } from '@tanstack/react-router';
 import { Tooltip } from 'radix-ui';
 import { useEffect, useRef, useState } from 'react';
 import { usePortal } from '../../shared/ui/portal.js';
-import type { visibleItems } from './navigation.js';
+import { pathOf, type NavItem } from './navigation.js';
 
 const LONG_PRESS_MS = 500;
 
-export function NavLink({
-  item,
-  labSlug,
-}: {
-  readonly item: ReturnType<typeof visibleItems>[number];
-  readonly labSlug: string;
-}) {
+export function NavLink({ item, labSlug }: { readonly item: NavItem; readonly labSlug: string }) {
   const portal = usePortal();
   const [open, setOpen] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -37,7 +31,7 @@ export function NavLink({
     <Tooltip.Root open={open} onOpenChange={setOpen}>
       <Tooltip.Trigger asChild>
         <Link
-          to={`/l/$labSlug/${item.key}` as '/l/$labSlug/dashboard'}
+          to={`/l/$labSlug/${pathOf(item)}` as '/l/$labSlug/dashboard'}
           params={{ labSlug }}
           // Focus from the keyboard shows the name. Focus left by a touch or a click doesn't.
           onFocus={(e) => {

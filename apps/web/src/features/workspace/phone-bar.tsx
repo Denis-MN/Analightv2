@@ -10,7 +10,7 @@ import { Dialog } from '../../shared/ui/dialog.js';
 import { useLab } from './lab.js';
 import { useSignOut, useToPicker } from './menus.js';
 import { NavLink } from './nav-link.js';
-import { visibleItems, type NavItem } from './navigation.js';
+import { pathOf, visibleItems, type NavItem } from './navigation.js';
 
 /**
  * Which pages come first, for the first role that applies. It only sorts. What
@@ -55,7 +55,7 @@ export function PhoneBar({
   const close = (): void => {
     setOpen(false);
   };
-  const inMore = more.some((i) => path.startsWith(`/l/${lab.slug}/${i.key}`));
+  const inMore = more.some((i) => path.startsWith(`/l/${lab.slug}/${pathOf(i)}`));
   return (
     <div className="no-print sticky bottom-0 z-10 border-t border-line bg-surface p-2">
       <nav aria-label="Main">
@@ -96,7 +96,7 @@ export function PhoneBar({
                   )}
                   <li>
                     <Link
-                      to={`/l/$labSlug/${item.key}` as '/l/$labSlug/dashboard'}
+                      to={`/l/$labSlug/${pathOf(item)}` as '/l/$labSlug/dashboard'}
                       params={{ labSlug: lab.slug }}
                       onClick={close}
                       className={ROW}

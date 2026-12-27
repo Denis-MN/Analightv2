@@ -165,6 +165,16 @@ function words(email: Email): { subject: string; body: string[] } {
         ],
       };
     }
+    case 'provider_email_changed':
+      return {
+        subject: "A provider's billing email was changed",
+        body: [
+          `${quiet(email.changedBy)} changed where ${quiet(email.labName)} sends invoices and statements for ${quiet(email.providerName)}.`,
+          when(email.at),
+          'Every Lab Admin and Finance Officer gets this email. If you did not expect the change, open Providers and check the billing email now.',
+          "If it is wrong, correct it and talk to the person named above. If that person didn't make the change, they should set a new password at once.",
+        ],
+      };
     case 'lab_admin_lost': {
       const [who, by, lab] = [quiet(email.adminName), quiet(email.changedBy), quiet(email.labName)];
       const happened = {

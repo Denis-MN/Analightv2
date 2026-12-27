@@ -66,6 +66,7 @@ const patient: AnswerOf<typeof getPatient> = {
   residence: 'Test Town',
   nextOfKin: null,
   identity: null,
+  usualPayer: null,
   privacyNotice: { number: 1, givenAt: '2026-12-01T08:00:00.000Z' },
   registeredAt: '2026-12-01T08:00:00.000Z',
   registeredBy: null,
@@ -518,7 +519,7 @@ describe('the menu on phones (S-01)', () => {
     };
     expect(keys('receptionist')).toEqual(['dashboard', 'patients', 'bookings']);
     expect(keys('lab_technician')).toEqual(['dashboard', 'patients']);
-    expect(keys('finance_officer')).toEqual(['dashboard']);
+    expect(keys('finance_officer')).toEqual(['dashboard', 'providers']);
     expect(phoneItems(all, ['lab_admin', 'receptionist']).bar).toHaveLength(3);
   });
 

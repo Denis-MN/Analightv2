@@ -136,6 +136,17 @@ export const ERRORS = {
     title: 'Conflict',
     detail: 'Your catalogue has as many entries as it can hold. Contact support.',
   },
+  PROVIDER_NAME_TAKEN: {
+    status: 409,
+    title: 'Conflict',
+    detail:
+      'Your lab already has a provider of this type with this name. If you can\'t see it, tick "Show inactive".',
+  },
+  PROVIDERS_FULL: {
+    status: 409,
+    title: 'Conflict',
+    detail: 'Your lab has as many providers as it can hold. Contact support.',
+  },
   PATIENT_DEACTIVATED: {
     status: 409,
     title: 'Conflict',

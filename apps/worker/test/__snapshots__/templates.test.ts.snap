@@ -380,6 +380,24 @@ This is an automatic email. Nobody reads replies to it.
 "
 `;
 
+exports[`renderEmail() > provider_email_changed 1`] = `
+"Subject: A provider's billing email was changed
+
+Hello,
+
+Test User 2 changed where Test Lab A sends invoices and statements for Test Provider 1.
+
+When: 25 Dec 2026, 10:42 (East Africa Time)
+
+Every Lab Admin and Finance Officer gets this email. If you did not expect the change, open Providers and check the billing email now.
+
+If it is wrong, correct it and talk to the person named above. If that person didn't make the change, they should set a new password at once.
+
+LabFlow, built by Analight
+This is an automatic email. Nobody reads replies to it.
+"
+`;
+
 exports[`renderEmail() > reset_password 1`] = `
 "Subject: Reset your password
 
