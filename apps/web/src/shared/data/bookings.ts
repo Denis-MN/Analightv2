@@ -1,4 +1,4 @@
-// Bookings of one lab (W-05, W-04). Patient names, so never useKept(). Every key
+// Bookings of one lab (W-05, W-04, W-06). Patient names, so never useKept(). Every key
 // starts with ['lab', labId, 'bookings'], so one call brings all of it up to date.
 //
 // Days are the lab's, as text: "2027-01-31". They are worked out as UTC, so the
@@ -10,7 +10,7 @@ import {
   type BOOKING_STATUSES,
 } from '@labflow/contracts';
 import { queryOptions } from '@tanstack/react-query';
-import { call } from '../../shared/lib/api.js';
+import { call } from '../lib/api.js';
 
 export type Bookings = AnswerOf<typeof listBookings>;
 export type Booking = Bookings['data'][number];

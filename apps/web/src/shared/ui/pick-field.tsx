@@ -19,6 +19,8 @@ export function PickField({
   picks,
   none,
   error,
+  hint,
+  autoFocus = false,
   disabled = false,
   onPick,
 }: {
@@ -31,6 +33,8 @@ export function PickField({
   /** Said when there is nothing to pick. */
   readonly none: ReactNode;
   readonly error?: string | undefined;
+  readonly hint?: string;
+  readonly autoFocus?: boolean;
   readonly disabled?: boolean;
   readonly onPick: (id: string) => void;
 }) {
@@ -50,6 +54,8 @@ export function PickField({
         maxLength={100}
         value={typed}
         error={error}
+        hint={hint}
+        autoFocus={autoFocus}
         disabled={disabled}
         aria-controls={`${id}-matches`}
         onChange={(e) => {

@@ -20,7 +20,7 @@ import {
   searchQuery,
   type ActiveLab,
 } from '../../shared/data/patients.js';
-import { sumOf } from './data.js';
+import { sumOf } from '../../shared/data/bookings.js';
 
 export interface BookingForm {
   readonly patientId: string | null;

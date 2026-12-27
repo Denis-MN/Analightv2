@@ -24,7 +24,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeClient } from '../src/app/client.js';
 import { makeRouter } from '../src/app/router.js';
 import { ageOn, changesBetween, check, dayFrom, EMPTY } from '../src/features/patients/form.js';
-import { qrOf } from '../src/features/patients/label.js';
+import { qrOf } from '../src/shared/lib/label.js';
 import { setCsrfToken } from '../src/shared/lib/api.js';
 import { locked } from '../src/shared/lib/session.js';
 import { clearToast } from '../src/shared/ui/toast.js';

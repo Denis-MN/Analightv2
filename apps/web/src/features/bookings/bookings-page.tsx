@@ -1,5 +1,4 @@
 // W-05: bookings by day or week. REQ-PAT-07, REQ-PAT-08, SEC-C-51.
-// "Open visit" and the booked tests in the cart arrive with visits (P1-08).
 import {
   arriveBooking,
   BOOKING_STATUSES,
@@ -8,14 +7,14 @@ import {
   updateBooking,
 } from '@labflow/contracts';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useBlocker } from '@tanstack/react-router';
+import { Link, useBlocker, useNavigate } from '@tanstack/react-router';
 import { ChevronLeft, ChevronRight, Ellipsis } from 'lucide-react';
 import { DropdownMenu } from 'radix-ui';
 import { useRef, useState } from 'react';
 import { call, isApiError } from '../../shared/lib/api.js';
 import { useCleared, useTitle, useWide } from '../../shared/lib/hooks.js';
 import { actionError } from '../../shared/lib/step-up.js';
-import { Button } from '../../shared/ui/button.js';
+import { Button, buttonClass } from '../../shared/ui/button.js';
 import { Field } from '../../shared/ui/field.js';
 import { ConfirmDialog } from '../../shared/ui/dialog.js';
 import { FormDialog, LeaveDialog } from '../../shared/ui/form-dialog.js';
@@ -41,7 +40,7 @@ import {
   STATUS,
   weekOf,
   type Booking,
-} from './data.js';
+} from '../../shared/data/bookings.js';
 
 type View = 'day' | 'week';
 
@@ -68,7 +67,9 @@ export function BookingsPage({
   const client = useQueryClient();
   const wide = useWide();
   const cleared = useCleared();
+  const navigate = useNavigate();
   const may = wide && lab.status !== 'suspended' && permissions.includes('bookings.manage');
+  const orders = wide && lab.status === 'active' && permissions.includes('orders.create');
 
   // The day ------------------------------------------------------------------------------------
   const [picked, setPicked] = useState<string | null>(null);
@@ -194,6 +195,15 @@ export function BookingsPage({
       await call(arriveBooking, { params: { labId: lab.id, bookingId: b.id }, body: {} });
       if (changing?.id === b.id) clear();
       toast('Marked as arrived');
+      void refresh();
+      if (orders) {
+        // Their visit, with the booked tests in the cart (REQ-PAT-08).
+        await navigate({
+          to: '/l/$labSlug/patients/$patientId/order',
+          params: { labSlug: lab.slug, patientId: b.patient.id },
+          search: { booking: b.id },
+        });
+      }
     } catch (error) {
       setRowProblem(actionError(error));
     }
@@ -209,7 +219,11 @@ export function BookingsPage({
         <div>
           <h1 className="text-h1">Bookings</h1>
           <p className="text-muted">
-            {may ? 'Mark a patient as arrived when they come in.' : 'Who is coming, by time.'}
+            {!may
+              ? 'Who is coming, by time.'
+              : orders
+                ? 'Mark a patient as arrived to open their visit with the booked tests in the cart.'
+                : 'Mark a patient as arrived when they come in.'}
           </p>
         </div>
         {may && <Button onClick={toForm}>New booking</Button>}
@@ -326,6 +340,8 @@ export function BookingsPage({
                   labSlug={lab.slug}
                   booking={b}
                   may={may}
+                  orders={orders}
+                  sees={permissions.includes('orders.read')}
                   arriving={arriving === b.id}
                   onArrive={() => {
                     if (b.date === labDay) void arrive(b);
@@ -448,6 +464,8 @@ function DayRow({
   labSlug,
   booking: b,
   may,
+  orders,
+  sees,
   arriving,
   onArrive,
   onChange,
@@ -456,6 +474,10 @@ function DayRow({
   readonly labSlug: string;
   readonly booking: Booking;
   readonly may: boolean;
+  /** May open a visit. */
+  readonly orders: boolean;
+  /** May look at one. */
+  readonly sees: boolean;
   readonly arriving: boolean;
   readonly onArrive: () => void;
   readonly onChange: () => void;
@@ -485,6 +507,30 @@ function DayRow({
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <Badge tone={STATUS[b.status].tone}>{STATUS[b.status].label}</Badge>
+        {b.visitId !== null
+          ? sees && (
+              <Link
+                to="/l/$labSlug/visits/$visitId"
+                params={{ labSlug, visitId: b.visitId }}
+                aria-label={`Open visit of ${b.patient.fullName}, ${b.time}`}
+                className={buttonClass('secondary')}
+              >
+                Open visit
+              </Link>
+            )
+          : orders &&
+            b.status === 'arrived' &&
+            b.patient.active && (
+              <Link
+                to="/l/$labSlug/patients/$patientId/order"
+                params={{ labSlug, patientId: b.patient.id }}
+                search={{ booking: b.id }}
+                aria-label={`Open visit of ${b.patient.fullName}, ${b.time}`}
+                className={buttonClass('secondary')}
+              >
+                Open visit
+              </Link>
+            )}
         {may && b.status === 'scheduled' && (
           <>
             <Button busy={arriving} onClick={onArrive}>

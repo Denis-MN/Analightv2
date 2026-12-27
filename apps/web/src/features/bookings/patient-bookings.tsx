@@ -6,7 +6,7 @@ import { actionError } from '../../shared/lib/step-up.js';
 import { LinkButton } from '../../shared/ui/button.js';
 import { Badge, Card, ErrorNote } from '../../shared/ui/surface.js';
 import { BookedTests } from './bookings-page.js';
-import { dayTitle, nextBooking, patientBookingsQuery, STATUS } from './data.js';
+import { dayTitle, nextBooking, patientBookingsQuery, STATUS } from '../../shared/data/bookings.js';
 
 export function PatientBookings({
   labId,
