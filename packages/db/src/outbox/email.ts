@@ -70,6 +70,17 @@ export type IdentityEmail =
       providerName: string;
       changedBy: string;
     }
+  /** To every Lab Admin: prices changed by an import, or by someone else (SEC-C-75). */
+  | {
+      kind: 'prices_changed';
+      to: string;
+      at: string;
+      labName: string;
+      changedBy: string;
+      /** How many tests and packages have another price now. */
+      prices: number;
+      byImport: boolean;
+    }
   /** To each of the first two platform owners (P1-01d). */
   | { kind: 'platform_owner_added'; to: string; resetLink: string }
   | { kind: 'failed_sign_ins'; to: string; at: string; resetLink: string }

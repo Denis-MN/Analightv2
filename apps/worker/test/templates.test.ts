@@ -76,6 +76,17 @@ const ALL: Email[] = [
     providerName: 'Test Provider 1',
     changedBy: 'Test User 2',
   },
+  ...[
+    { prices: 1, byImport: false },
+    { prices: 1240, byImport: true },
+  ].map((o) => ({
+    kind: 'prices_changed' as const,
+    to,
+    at: '2026-12-25T07:42:00.000Z',
+    labName: 'Test Lab A',
+    changedBy: 'Test User 2',
+    ...o,
+  })),
   ...(['suspended', 'removed', 'demoted', 'left'] as const).map((change) => ({
     kind: 'lab_admin_lost' as const,
     to,

@@ -51,7 +51,7 @@ export function registerRoutes(
   registerLabSettingsRoutes(app, deps, storage, pictures, identity.email, add);
   registerPatientRoutes(app, deps, identity.email, add);
   registerProviderRoutes(app, deps, identity.email, add);
-  registerCatalogRoutes(app, deps, add);
+  registerCatalogRoutes(app, deps, identity.email, add);
   registerBookingRoutes(app, deps, identity.email, add);
   registerVisitRoutes(app, deps, add);
   registerFileRoutes(app, deps, storage, pictures, identity.email, add);

@@ -38,6 +38,7 @@ export const EMAIL_TTL_SECONDS: Readonly<Record<Email['kind'], number>> = {
   lab_admin_lost: DAY,
   patient_limit_reached: DAY,
   provider_email_changed: DAY,
+  prices_changed: DAY,
   platform_owner_added: DAY,
   failed_sign_ins: DAY,
   session_reuse: DAY,

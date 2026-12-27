@@ -15,7 +15,7 @@ import {
   type Provider,
 } from '../../shared/data/providers.js';
 import { call, isApiError } from '../../shared/lib/api.js';
-import { actionError } from '../../shared/lib/step-up.js';
+import { actionError, withFreshCode } from '../../shared/lib/step-up.js';
 import { Field, RadioCards, Switch } from '../../shared/ui/field.js';
 import { FormDialog } from '../../shared/ui/form-dialog.js';
 import { toast } from '../../shared/ui/toast.js';
@@ -130,10 +130,14 @@ export function ProviderSheet({
       form.active === saved.active && form.reason.trim() === saved.reason
         ? {}
         : { inactive: form.active ? null : { reason: form.reason } };
-    const now = await call(updateProvider, {
-      params: { labId, providerId: provider.id },
-      body: { ...Object.fromEntries(changed), ...inactive, version: provider.version },
-    });
+    const now = await withFreshCode(
+      'Changing a billing email needs a fresh code from your authenticator app.',
+      () =>
+        call(updateProvider, {
+          params: { labId, providerId: provider.id },
+          body: { ...Object.fromEntries(changed), ...inactive, version: provider.version },
+        }),
+    );
     client.setQueryData(providerQuery(labId, provider.id).queryKey, now);
   };
   const submit = async (): Promise<void> => {

@@ -251,6 +251,36 @@ describe('one provider (W-34)', () => {
     expect(api.calls(`PATCH ${ONE}`).at(-1)?.body).toEqual({ address: 'Test Town', version: 4 });
   });
 
+  it('asks for a fresh code to move the billing email, then saves it (SEC-C-76)', async () => {
+    const me = meAs();
+    api.on('GET /me', { body: { ...me, user: { ...me.user, mfaEnabled: true } } });
+    inLabAs('finance_officer');
+    api.answer(getProvider, provider(), ONE);
+    api.on(`PATCH ${ONE}`, problem('MFA_REQUIRED'));
+    open(`/${id(1)}`);
+    await screen.findByText('60 days');
+    await click('Edit provider');
+    const box = screen.getByLabelText('Billing email (optional)');
+    await user.clear(box);
+    await user.type(box, 'billing2@example.test');
+    await click('Save');
+    const asked = within(await screen.findByRole('dialog', { name: "Confirm it's you" }));
+    expect(asked.getByText(/^Changing a billing email needs a fresh code/)).toBeTruthy();
+    const now = provider({ billingEmail: 'billing2@example.test', version: 4 });
+    api.on('POST /auth/step-up', () => {
+      api.on(`PATCH ${ONE}`, { body: now });
+      api.answer(getProvider, now, ONE);
+      return { body: { codesLeft: 8 } };
+    });
+    await user.type(asked.getByLabelText('Code'), '123456');
+    await user.click(asked.getByRole('button', { name: 'Confirm' }));
+    expect(await screen.findByText('Statements to billing2@example.test')).toBeTruthy();
+    expect(api.calls(`PATCH ${ONE}`).at(-1)?.body).toEqual({
+      billingEmail: 'billing2@example.test',
+      version: 3,
+    });
+  });
+
   it('says when there is no such provider', async () => {
     inLabAs('finance_officer');
     api.on(`GET ${ONE}`, problem('NOT_FOUND'));
