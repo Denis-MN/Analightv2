@@ -28,6 +28,10 @@ export interface PatientForm {
   /** '' is None shown. */
   readonly idType: string;
   readonly idNumber: string;
+  /** 'cash' or 'credit'. */
+  readonly payer: string;
+  readonly providerId: string;
+  readonly memberNumber: string;
 }
 export type FormField = keyof PatientForm;
 export type FormErrors = Partial<Record<FormField, string>>;
@@ -47,6 +51,9 @@ export const EMPTY: PatientForm = {
   kinPhone: '',
   idType: '',
   idNumber: '',
+  payer: 'cash',
+  providerId: '',
+  memberNumber: '',
 };
 
 const FUTURE = "Date of birth can't be in the future";
@@ -66,6 +73,9 @@ export const ERROR_TEXT: Readonly<Record<FormField, string>> = {
   kinPhone: PHONE,
   idType: 'Enter the ID number, or set ID type to None shown',
   idNumber: 'Enter the ID number, or set ID type to None shown',
+  payer: 'Pick the provider who usually pays',
+  providerId: 'Pick the provider who usually pays',
+  memberNumber: 'Check the member number',
 };
 
 /** The field a path in the body belongs to, for our own checks and the API's. */
@@ -82,6 +92,8 @@ const FIELDS: readonly (readonly [path: string, field: FormField])[] = [
   ['nextOfKin/relation', 'kinRelation'],
   ['nextOfKin/phone', 'kinPhone'],
   ['identity', 'idNumber'],
+  ['usualPayer/memberNumber', 'memberNumber'],
+  ['usualPayer', 'providerId'],
 ];
 export const fieldAt = (path: string): FormField | undefined =>
   FIELDS.find(([start]) => path === start || path.startsWith(`${start}/`))?.[1];
@@ -123,6 +135,9 @@ export const formOf = (p: AnswerOf<typeof getPatient>): PatientForm => ({
   kinPhone: p.nextOfKin?.phone ?? '',
   idType: p.identity?.type ?? '',
   idNumber: p.identity?.number ?? '',
+  payer: p.usualPayer ? 'credit' : 'cash',
+  providerId: p.usualPayer?.providerId ?? '',
+  memberNumber: p.usualPayer?.memberNumber ?? '',
 });
 
 const orNull = (typed: string): string | null => (typed.trim() === '' ? null : typed);
@@ -152,6 +167,10 @@ export function check(form: PatientForm): Checked {
       ? { name: form.kinName, relation: form.kinRelation, phone: orNull(form.kinPhone) }
       : null,
     identity: form.idType === '' ? null : { type: form.idType, number: form.idNumber },
+    usualPayer:
+      form.payer === 'credit'
+        ? { providerId: form.providerId, memberNumber: orNull(form.memberNumber) }
+        : null,
   });
   const errors: FormErrors = {};
   for (const issue of parsed.error?.issues ?? []) {

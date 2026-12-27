@@ -28,6 +28,7 @@ import {
   type ActiveLab,
   type Patient,
 } from '../../shared/data/patients.js';
+import { providersKey } from '../../shared/data/providers.js';
 import { PatientFields } from './fields.js';
 import {
   changesBetween,
@@ -43,7 +44,8 @@ import {
 import { SimilarPatients } from './similar.js';
 
 /** One save at a time. The fields the API refuses are marked, the rest is said below. */
-function useSaving() {
+function useSaving(labId: string) {
+  const client = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [errors, setErrors] = useState<FormErrors>({});
@@ -58,6 +60,8 @@ function useSaving() {
         const field = fieldAt(e.pointer.replace('/body/', ''));
         if (field) found[field] = field === 'born' && e.message ? e.message : ERROR_TEXT[field];
       }
+      // It became inactive while the form was open, so the list is old.
+      if (found.providerId) void client.invalidateQueries({ queryKey: providersKey(labId) });
       if (Object.keys(found).length > 0) setErrors(found);
       else setProblem(actionError(error));
     } finally {
@@ -73,6 +77,7 @@ const without = (errors: FormErrors, change: Partial<PatientForm>): FormErrors =
   if (names.includes('bornUnknown')) names.push('born', 'age');
   if (names.some((n) => n.startsWith('kin'))) names.push('kinName', 'kinRelation', 'kinPhone');
   if (names.includes('idType')) names.push('idNumber');
+  if (names.includes('payer')) names.push('providerId', 'memberNumber');
   return Object.fromEntries(Object.entries(errors).filter(([name]) => !names.includes(name)));
 };
 
@@ -116,7 +121,7 @@ export function RegisterDialog({
   const [notGiven, setNotGiven] = useState(false);
   const [reading, setReading] = useState(false);
   const [newNotice, setNewNotice] = useState(false);
-  const { busy, problem, errors, setErrors, run } = useSaving();
+  const { busy, problem, errors, setErrors, run } = useSaving(lab.id);
   const info = useQuery({ ...formInfoQuery(lab.id), enabled: !cleared });
   const last = useRef({ body: '', key: '' });
   const notice = info.data?.notice ?? null;
@@ -201,6 +206,7 @@ export function RegisterDialog({
       {ready && (
         <>
           <PatientFields
+            labId={lab.id}
             form={form}
             errors={errors}
             onChange={(change) => {
@@ -271,7 +277,7 @@ export function EditDialog({
 }) {
   const client = useQueryClient();
   const [typed, setTyped] = useState<Partial<PatientForm>>({});
-  const { busy, problem, errors, setErrors, run } = useSaving();
+  const { busy, problem, errors, setErrors, run } = useSaving(lab.id);
   if (!patient) return null;
 
   const saved = formOf(patient);
@@ -326,6 +332,8 @@ export function EditDialog({
       onClose={onClose}
     >
       <PatientFields
+        labId={lab.id}
+        payerNow={patient.usualPayer}
         form={form}
         errors={errors}
         onChange={(change) => {

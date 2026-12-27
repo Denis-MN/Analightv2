@@ -5,6 +5,7 @@
 import {
   getPrivacyNotice,
   labContext,
+  listUsualProviders,
   patientFormInfo,
   permissionsOf,
   USUAL_NAMES,
@@ -58,6 +59,7 @@ const patient = (over: Partial<Patient> = {}): Patient => ({
   residence: 'Test Estate, Test Town',
   nextOfKin: { name: 'Test Kin', relation: 'sibling', phone: '+254700000002' },
   identity: { type: 'passport', number: 'TEST-1' },
+  usualPayer: null,
   privacyNotice: { number: 3, givenAt: '2026-12-01T08:00:00.000Z' },
   registeredAt: '2026-12-01T08:00:00.000Z',
   registeredBy: 'Test User 2',
@@ -276,6 +278,7 @@ describe('registering a patient (W-03)', () => {
       residence: 'Test Town',
       nextOfKin: null,
       identity: null,
+      usualPayer: null,
       privacyNotice: 3,
     });
     expect(a?.headers['idempotency-key']).toBeTruthy();
@@ -324,6 +327,62 @@ describe('registering a patient (W-03)', () => {
     await user.click(await screen.findByRole('button', { name: 'Open that patient, TST-0001' }));
     await waitFor(() => {
       expect(router.state.location.pathname).toBe(`/l/test-lab-a/patients/${id(1)}`);
+    });
+  });
+
+  it('takes a provider who usually pays, and asks for one (REQ-PRV-02)', async () => {
+    await openForm();
+    await fill();
+    api.answer(
+      listUsualProviders,
+      { data: [{ id: id(50), name: 'Test Provider 1', kind: 'insurance' }] },
+      `${LAB}/patient-form/providers`,
+    );
+    await click('Credit', 'radio');
+    await screen.findByRole('option', { name: 'Test Provider 1 · Insurance' });
+    await user.click(screen.getByLabelText("Patient was given the lab's privacy notice"));
+    await click('Register');
+    expect(screen.getByText('Pick the provider who usually pays')).toBeTruthy();
+    expect(api.calls(`POST ${LAB}/patients`)).toHaveLength(0);
+    await user.selectOptions(screen.getByLabelText('Usual provider'), id(50));
+    expect(screen.queryByText('Pick the provider who usually pays')).toBeNull();
+    await type('Member number (optional)', 'TEST-0009');
+    api.on(`POST ${LAB}/patients`, { status: 201, body: { id: id(2), patientNumber: 'TST-0002' } });
+    await click('Register');
+    await screen.findByText('Registered. The patient ID is TST-0002');
+    expect(api.calls(`POST ${LAB}/patients`)[0]?.body).toMatchObject({
+      usualPayer: { providerId: id(50), memberNumber: 'TEST-0009' },
+    });
+  });
+
+  it('keeps a provider that became inactive, until another is picked', async () => {
+    inLabAs('receptionist');
+    const now = patient({
+      usualPayer: {
+        providerId: id(51),
+        name: 'Test Provider 2',
+        kind: 'clinic',
+        active: false,
+        memberNumber: 'TEST-1',
+      },
+    });
+    api.on(`GET ${LAB}/patients/${id(1)}`, { body: now });
+    api.on(`POST ${LAB}/patients/similar`, { body: { data: [] } });
+    api.answer(listUsualProviders, { data: [] }, `${LAB}/patient-form/providers`);
+    open(`/patients/${id(1)}`);
+    expect(await screen.findByText('Credit: Test Provider 2')).toBeTruthy();
+    await click(/^More/);
+    await click('Edit details', 'menuitem');
+    const select = await screen.findByLabelText<HTMLSelectElement>('Usual provider');
+    await screen.findByRole('option', { name: 'Test Provider 2 (inactive)' });
+    expect(select.value).toBe(id(51));
+    await click('Cash', 'radio');
+    api.on(`PATCH ${LAB}/patients/${id(1)}`, { body: patient({ version: 5 }) });
+    await click('Save');
+    expect(await screen.findByText('Cash patient')).toBeTruthy();
+    expect(api.calls(`PATCH ${LAB}/patients/${id(1)}`)[0]?.body).toEqual({
+      usualPayer: null,
+      version: 4,
     });
   });
 

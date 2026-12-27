@@ -87,7 +87,7 @@ export function Badge({
   tone,
   children,
 }: {
-  readonly tone: 'red' | 'amber' | 'green' | 'blue' | 'neutral';
+  readonly tone: 'red' | 'amber' | 'green' | 'blue' | 'violet' | 'neutral';
   readonly children: ReactNode;
 }) {
   const tones = {
@@ -95,6 +95,7 @@ export function Badge({
     amber: 'bg-badge-amber-bg text-badge-amber-fg',
     green: 'bg-badge-green-bg text-badge-green-fg',
     blue: 'bg-badge-blue-bg text-badge-blue-fg',
+    violet: 'bg-badge-violet-bg text-badge-violet-fg',
     neutral: 'bg-badge-neutral-bg text-badge-neutral-fg',
   } as const;
   return (

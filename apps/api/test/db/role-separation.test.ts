@@ -72,6 +72,7 @@ const SAMPLES: Readonly<Record<string, () => readonly Sample[]>> = {
         residence: 'Test Town',
         nextOfKin: null,
         identity: null,
+        usualPayer: null,
         privacyNotice: 1,
       },
     },
@@ -81,6 +82,25 @@ const SAMPLES: Readonly<Record<string, () => readonly Sample[]>> = {
   // Deactivated once, by whoever comes first. No answer holds a result either way.
   deactivatePatient: () => [
     { params: { patientId: randomUUID() }, body: { reason: 'mistake' }, status: 404 },
+  ],
+  listProviders: () => [{}],
+  listUsualProviders: () => [{}],
+  getProvider: () => [{ params: { providerId } }],
+  createProvider: () => [
+    {
+      body: {
+        name: `Test Provider ${randomUUID()}`,
+        kind: 'clinic',
+        contactName: null,
+        contactPhone: null,
+        billingEmail: null,
+        address: null,
+        termsDays: 30,
+      },
+    },
+  ],
+  updateProvider: () => [
+    { params: { providerId }, body: { version: 99, termsDays: 60 }, status: 409 },
   ],
   getCatalog: () => [{}],
   getCatalogItem: () => [{ params: { itemId } }],
@@ -129,6 +149,7 @@ const storage = new MemoryStorage();
 const lab = randomUUID();
 let patientId = '';
 let itemId = '';
+let providerId = '';
 let bookingId = '';
 let reportFile = '';
 let invoiceFile = '';
@@ -218,6 +239,11 @@ beforeAll(async () => {
         RETURNING id`,
   );
   patientId = String(p?.['id']);
+  const [pv] = await asOwner(
+    sql`INSERT INTO app.providers (tenant_id, name, kind, terms_days, created_by)
+        VALUES (${lab}, 'Test Provider', 'clinic', 30, ${lab}) RETURNING id`,
+  );
+  providerId = String(pv?.['id']);
   const [c] = await asOwner(
     sql`INSERT INTO app.test_categories (tenant_id, name, sort_order)
         VALUES (${lab}, 'Synthetic', 1) RETURNING id`,

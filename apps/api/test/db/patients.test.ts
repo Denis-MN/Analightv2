@@ -100,6 +100,7 @@ const PERSON = {
   residence: 'Test Estate, Test Town',
   nextOfKin: null,
   identity: null,
+  usualPayer: null,
   privacyNotice: 1,
 };
 
@@ -449,6 +450,7 @@ describe('changing a patient (REQ-PAT-03, REQ-PAT-06)', () => {
     expect(r.json()).toMatchObject({
       residence: 'Another Town',
       identity: null,
+      usualPayer: null,
       fullName: 'Test Patient One',
       version: 2,
     });

@@ -8,6 +8,7 @@ import { CATALOG_ROUTES } from './catalog.js';
 import { FILE_ROUTES } from './files.js';
 import { LAB_SETTINGS_ROUTES } from './lab-settings.js';
 import { PATIENT_ROUTES } from './patients.js';
+import { PROVIDER_ROUTES } from './providers.js';
 import { TENANCY_ROUTES } from './tenancy.js';
 import { defineRoute, type RouteContract } from './routes.js';
 
@@ -48,6 +49,7 @@ export const API_ROUTES: readonly RouteContract[] = [
   ...TENANCY_ROUTES,
   ...LAB_SETTINGS_ROUTES,
   ...PATIENT_ROUTES,
+  ...PROVIDER_ROUTES,
   ...CATALOG_ROUTES,
   ...CATALOG_IMPORT_ROUTES,
   ...BOOKING_ROUTES,

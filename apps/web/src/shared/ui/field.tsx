@@ -218,6 +218,57 @@ export function Checkbox({
   );
 }
 
+/** One choice of a few, each in its own card. */
+export function RadioCards({
+  legend,
+  options,
+  value,
+  error,
+  className,
+  onChange,
+}: {
+  readonly legend: string;
+  readonly options: readonly { readonly value: string; readonly label: string }[];
+  readonly value: string;
+  readonly error?: string | null | undefined;
+  /** How many columns. */
+  readonly className: string;
+  readonly onChange: (value: string) => void;
+}) {
+  const id = useId();
+  return (
+    <fieldset aria-describedby={error ? `${id}-error` : undefined}>
+      <legend className="mb-1 font-medium text-muted">{legend}</legend>
+      <div className={`grid gap-3 ${className}`}>
+        {options.map((o) => (
+          <label
+            key={o.value}
+            className="flex items-center gap-3 rounded-md border border-line-strong p-3 font-medium has-checked:border-primary has-checked:bg-primary-subtle"
+          >
+            <input
+              type="radio"
+              name={id}
+              value={o.value}
+              checked={value === o.value}
+              data-wrong={error ? true : undefined}
+              className="size-4 accent-primary"
+              onChange={() => {
+                onChange(o.value);
+              }}
+            />
+            {o.label}
+          </label>
+        ))}
+      </div>
+      {error && (
+        <p id={`${id}-error`} className="mt-1 text-danger">
+          {error}
+        </p>
+      )}
+    </fieldset>
+  );
+}
+
 /** On or off, for a setting. The whole row can be pressed (design/tokens, Switch). */
 export function Switch({ label, hint, ...input }: CheckboxProps) {
   const id = useId();

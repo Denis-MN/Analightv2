@@ -18,7 +18,7 @@ import {
   type ErrorCode,
   type ResponseOf,
 } from '@labflow/contracts';
-import { labSettings, patients, tenancy, type TenantDb } from '@labflow/db';
+import { labSettings, patients, providers, tenancy, type TenantDb } from '@labflow/db';
 import { AppError } from '../http/errors.js';
 import type { addRoute, RouteDeps } from '../http/routes.js';
 import type { EmailQueue } from '../identity/email.js';
@@ -42,6 +42,7 @@ function toView(p: patients.Patient): PatientView {
     residence: p.residence,
     nextOfKin: p.nextOfKin as PatientView['nextOfKin'],
     identity: p.identity as PatientView['identity'],
+    usualPayer: p.usualPayer as PatientView['usualPayer'],
     privacyNotice: { number: p.noticeNumber, givenAt: p.noticeGivenAt.toISOString() },
     registeredAt: p.registeredAt.toISOString(),
     registeredBy: p.registeredBy,
@@ -71,6 +72,21 @@ const live = (n: patients.LiveNotice | null) =>
     publishedBy: n.publishedBy,
   };
 
+const NOT_A_PROVIDER = {
+  pointer: '/body/usualPayer/providerId',
+  code: 'not_active',
+  message: 'Pick a provider that is active.',
+};
+async function checkPayer(
+  db: TenantDb,
+  payer: patients.PatientDetails['usualPayer'] | undefined,
+  patientId: string | null,
+): Promise<void> {
+  if (payer && !(await providers.canBeUsual(db, payer.providerId, patientId))) {
+    throw new AppError('VALIDATION_FAILED', [NOT_A_PROVIDER]);
+  }
+}
+
 /** Turns what the database refused into an answer the person can act on. */
 async function saving<T>(work: () => Promise<T>): Promise<T> {
   try {
@@ -84,6 +100,7 @@ async function saving<T>(work: () => Promise<T>): Promise<T> {
     };
     const code = codes[why];
     if (code) throw new AppError(code);
+    if (why === 'provider_inactive') throw new AppError('VALIDATION_FAILED', [NOT_A_PROVIDER]);
     const message =
       why === 'born_in_future'
         ? "Date of birth can't be in the future."
@@ -181,6 +198,7 @@ export function registerPatientRoutes(
     if (!now) throw new AppError('PRIVACY_NOTICE_MISSING');
     // A newer one was published while the form was open.
     if (now.number !== privacyNotice) throw new AppError('PRIVACY_NOTICE_CHANGED');
+    await checkPayer(db, details.usualPayer, null);
     return saving(() => patients.registerPatient(db, details, now.id));
   });
 
@@ -188,6 +206,7 @@ export function registerPatientRoutes(
 
   add(app, deps, updatePatient, async ({ db, params, body }) => {
     const { version, ...changes } = body;
+    await checkPayer(db, changes.usualPayer, params.patientId);
     const saved = await saving(() =>
       patients.updatePatient(db, params.patientId, changes, version),
     );

@@ -68,6 +68,14 @@ const ALL: Email[] = [
     labName: 'Test Lab A',
     person: 'Test User 2',
   },
+  {
+    kind: 'provider_email_changed',
+    to,
+    at: '2026-12-25T07:42:00.000Z',
+    labName: 'Test Lab A',
+    providerName: 'Test Provider 1',
+    changedBy: 'Test User 2',
+  },
   ...(['suspended', 'removed', 'demoted', 'left'] as const).map((change) => ({
     kind: 'lab_admin_lost' as const,
     to,

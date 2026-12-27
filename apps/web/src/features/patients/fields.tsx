@@ -1,14 +1,18 @@
 // The fields of the patient dialog, for registering and editing (W-03).
-import { useId, type ReactNode } from 'react';
 import { SEXES } from '@labflow/contracts';
-import { Checkbox, Field, SelectField } from '../../shared/ui/field.js';
-import { Badge } from '../../shared/ui/surface.js';
+import { useQuery } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
+import { PROVIDER_LABELS, usualProvidersQuery } from '../../shared/data/providers.js';
+import { actionError } from '../../shared/lib/step-up.js';
+import { Checkbox, Field, RadioCards, SelectField } from '../../shared/ui/field.js';
+import { Badge, ErrorNote, QuietNote } from '../../shared/ui/surface.js';
 import {
   ageLabel,
   ID_LABELS,
   optionsOf,
   RELATION_LABELS,
   SEX_LABELS,
+  type Patient,
 } from '../../shared/data/patients.js';
 import { ageOn, dayFrom, type FormErrors, type PatientForm } from './form.js';
 
@@ -19,19 +23,28 @@ const UNITS = [
   { value: 'months', label: 'Months' },
 ];
 
+const PAYERS = [
+  { value: 'cash', label: 'Cash' },
+  { value: 'credit', label: 'Credit' },
+];
+
 export function PatientFields({
+  labId,
+  payerNow = null,
   form,
   errors,
   onChange,
   similar,
 }: {
+  readonly labId: string;
+  /** The saved one. It stays on offer after it became inactive. */
+  readonly payerNow?: Patient['usualPayer'];
   readonly form: PatientForm;
   readonly errors: FormErrors;
   readonly onChange: (change: Partial<PatientForm>) => void;
   /** Shown above the phone. */
   readonly similar: ReactNode;
 }) {
-  const group = useId();
   const age = ageOn(dayFrom(form.born));
   const text = (name: Exclude<keyof PatientForm, 'bornUnknown'>) => ({
     value: form[name],
@@ -45,35 +58,16 @@ export function PatientFields({
   return (
     <>
       <Field label="Full name" maxLength={200} {...text('fullName')} />
-      <fieldset aria-describedby={errors.sex ? `${group}-sex` : undefined}>
-        <legend className="mb-1 font-medium text-muted">Sex</legend>
-        <div className="grid gap-3 sm:grid-cols-3">
-          {SEXES.map((sex) => (
-            <label
-              key={sex}
-              className="flex items-center gap-3 rounded-md border border-line-strong p-3 font-medium has-checked:border-primary has-checked:bg-primary-subtle"
-            >
-              <input
-                type="radio"
-                name={group}
-                value={sex}
-                checked={form.sex === sex}
-                data-wrong={errors.sex ? true : undefined}
-                className="size-4 accent-primary"
-                onChange={() => {
-                  onChange({ sex });
-                }}
-              />
-              {SEX_LABELS[sex]}
-            </label>
-          ))}
-        </div>
-        {errors.sex && (
-          <p id={`${group}-sex`} className="mt-1 text-danger">
-            {errors.sex}
-          </p>
-        )}
-      </fieldset>
+      <RadioCards
+        legend="Sex"
+        className="sm:grid-cols-3"
+        options={SEXES.map((value) => ({ value, label: SEX_LABELS[value] }))}
+        value={form.sex}
+        error={errors.sex}
+        onChange={(sex) => {
+          onChange({ sex });
+        }}
+      />
       <div className="flex flex-col gap-3">
         {form.bornUnknown ? (
           <div className="grid gap-3 sm:grid-cols-2">
@@ -137,6 +131,80 @@ export function PatientFields({
           <Field label="ID number" className="font-mono" maxLength={40} {...text('idNumber')} />
         )}
       </div>
+      <RadioCards
+        legend="Usually pays"
+        className="sm:grid-cols-2"
+        options={PAYERS}
+        value={form.payer}
+        onChange={(payer) => {
+          onChange({ payer });
+        }}
+      />
+      {form.payer === 'credit' && (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <UsualProvider
+            labId={labId}
+            payerNow={payerNow}
+            value={form.providerId}
+            error={errors.providerId}
+            onChange={(providerId) => {
+              // A number from one provider is never kept for another.
+              onChange({ providerId, memberNumber: '' });
+            }}
+          />
+          <Field
+            label="Member number (optional)"
+            hint="If the provider gives one."
+            className="font-mono"
+            maxLength={40}
+            {...text('memberNumber')}
+          />
+        </div>
+      )}
     </>
+  );
+}
+
+function UsualProvider({
+  labId,
+  payerNow,
+  value,
+  error,
+  onChange,
+}: {
+  readonly labId: string;
+  readonly payerNow: Patient['usualPayer'];
+  readonly value: string;
+  readonly error: string | undefined;
+  readonly onChange: (providerId: string) => void;
+}) {
+  const { data, error: failed } = useQuery(usualProvidersQuery(labId));
+  if (failed && !data) return <ErrorNote>{actionError(failed)}</ErrorNote>;
+  const gone = payerNow && data && !data.some((p) => p.id === payerNow.providerId);
+  if (data?.length === 0 && !gone) {
+    return (
+      <QuietNote>
+        No providers yet. A Lab Admin or a Finance Officer adds them, in Providers.
+      </QuietNote>
+    );
+  }
+  return (
+    <SelectField
+      label="Usual provider"
+      disabled={!data}
+      options={[
+        { value: '', label: data ? 'Pick one' : 'Loading…' },
+        ...(data ?? []).map((p) => ({
+          value: p.id,
+          label: `${p.name} · ${PROVIDER_LABELS[p.kind]}`,
+        })),
+        ...(gone ? [{ value: payerNow.providerId, label: `${payerNow.name} (inactive)` }] : []),
+      ]}
+      value={data ? value : ''}
+      error={error}
+      onChange={(e) => {
+        onChange(e.target.value);
+      }}
+    />
   );
 }

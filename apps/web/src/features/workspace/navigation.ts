@@ -6,6 +6,7 @@ import {
   CalendarDays,
   ContactRound,
   FlaskConical,
+  Handshake,
   LayoutDashboard,
   Settings,
   Users,
@@ -14,6 +15,8 @@ import {
 
 export interface NavItem {
   readonly key: string;
+  /** Under /l/{lab}/. Left out: the key. */
+  readonly path?: string;
   readonly label: string;
   readonly group: 'Front desk' | 'Laboratory' | 'Finance' | 'Setup' | null;
   readonly icon: LucideIcon;
@@ -48,6 +51,15 @@ export const NAV_ITEMS: readonly NavItem[] = [
     shipped: true,
   },
   {
+    key: 'providers',
+    path: 'finance/providers',
+    label: 'Providers',
+    group: 'Finance',
+    icon: Handshake,
+    permission: 'providers.read',
+    shipped: true,
+  },
+  {
     key: 'catalogue',
     label: 'Catalogue',
     group: 'Setup',
@@ -72,6 +84,8 @@ export const NAV_ITEMS: readonly NavItem[] = [
     shipped: true,
   },
 ];
+
+export const pathOf = (item: NavItem): string => item.path ?? item.key;
 
 export function visibleItems(
   permissions: readonly Permission[],

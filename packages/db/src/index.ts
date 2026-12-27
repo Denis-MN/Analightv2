@@ -72,6 +72,7 @@ export { recordRead, type ReadEvent } from './audit/store.js';
 export * as bookings from './bookings/store.js';
 export * as catalog from './catalog/store.js';
 export * as patients from './patients/store.js';
+export * as providers from './providers/store.js';
 export * as files from './files/store.js';
 export type { FileRecord } from './files/store.js';
 export { queueIdentityEmail, queueInvitationEmail } from './outbox/store.js';

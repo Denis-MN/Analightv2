@@ -158,6 +158,9 @@ function Profile({
               {ageLabel(p.age)} · {SEX_LABELS[p.sex]}
             </span>
             <span className="font-mono">{phoneLabel(p.phone)}</span>
+            <span className="min-w-0 break-words">
+              {p.usualPayer ? `Credit: ${p.usualPayer.name}` : 'Cash patient'}
+            </span>
             <StatusChip active={!p.deactivated} />
           </p>
         </div>
@@ -267,6 +270,20 @@ function Details({ patient: p }: { readonly patient: Patient }) {
         </>
       ) : (
         'None shown'
+      ),
+    ],
+    [
+      'Usually pays',
+      p.usualPayer ? (
+        <>
+          Credit, {p.usualPayer.name}
+          {!p.usualPayer.active && ' (inactive)'}
+          {p.usualPayer.memberNumber && (
+            <span className="block font-mono">{p.usualPayer.memberNumber}</span>
+          )}
+        </>
+      ) : (
+        'Cash'
       ),
     ],
     ['Registered', `${dayLabel(p.registeredAt)}${p.registeredBy ? ` by ${p.registeredBy}` : ''}`],

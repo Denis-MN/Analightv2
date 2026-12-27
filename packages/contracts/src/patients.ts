@@ -2,9 +2,10 @@
 // REQ-NFR-14, SEC-B-06, D-30, D-35, D-47, D-87, D-105. Screens: W-02, W-03, W-04
 // and W-32.
 //
-// Usual payer and provider (REQ-PRV-02) come with providers (P1-07). Visits,
+// Visits,
 // balances and the "last visit" filter come with ordering (P1-08).
 import { z } from 'zod';
+import { PROVIDER_KINDS } from './providers.js';
 import { defineRoute } from './routes.js';
 import { line, lines, personName } from './text.js';
 
@@ -71,6 +72,14 @@ const details = {
     .nullable(),
   /** Only if the patient shows it. Never searched, matched or printed (D-105). */
   identity: z.strictObject({ type: z.enum(ID_TYPES), number: line(40) }).nullable(),
+  /**
+   * Who usually pays: a provider, on credit. null: the patient, in cash. Only a
+   * default for new visits (REQ-PRV-02). The member number is the provider's own
+   * and, like the ID number, never searched or matched.
+   */
+  usualPayer: z
+    .strictObject({ providerId: z.uuid(), memberNumber: line(40).nullable() })
+    .nullable(),
 };
 
 const age = z.strictObject({
@@ -269,6 +278,16 @@ const patient = z.strictObject({
     })
     .nullable(),
   identity: z.strictObject({ type: z.enum(ID_TYPES), number: z.string() }).nullable(),
+  /** null: cash. */
+  usualPayer: z
+    .strictObject({
+      providerId: z.uuid(),
+      name: z.string(),
+      kind: z.enum(PROVIDER_KINDS),
+      active: z.boolean(),
+      memberNumber: z.string().nullable(),
+    })
+    .nullable(),
   privacyNotice: z.strictObject({ number: z.number().int(), givenAt: z.iso.datetime() }),
   registeredAt: z.iso.datetime(),
   registeredBy: z.string().nullable(),

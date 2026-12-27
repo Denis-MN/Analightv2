@@ -107,6 +107,13 @@ export const FIXTURES: Readonly<Record<string, FixtureEntry>> = {
     published_at: new Date().toISOString(),
     published_by: '00000000-0000-4000-8000-000000000001',
   }),
+  // P1-07. Before patients, who can point at one.
+  'app.providers': () => ({
+    name: `Test Provider ${randomUUID()}`,
+    kind: 'clinic',
+    terms_days: 30,
+    created_by: '00000000-0000-4000-8000-000000000001',
+  }),
   'app.patients': () => ({
     patient_number: 'TST-0001',
     full_name: 'Test Patient',

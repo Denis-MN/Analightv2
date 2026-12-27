@@ -116,6 +116,8 @@ export interface PatientDetails {
     readonly phone: string | null;
   } | null;
   readonly identity: { readonly type: string; readonly number: string } | null;
+  /** null: pays cash. */
+  readonly usualPayer: { readonly providerId: string; readonly memberNumber: string | null } | null;
 }
 type Changes = { readonly [K in keyof PatientDetails]?: PatientDetails[K] | undefined };
 
@@ -132,6 +134,13 @@ export interface Patient {
   readonly residence: string;
   readonly nextOfKin: PatientDetails['nextOfKin'];
   readonly identity: PatientDetails['identity'];
+  readonly usualPayer: {
+    readonly providerId: string;
+    readonly name: string;
+    readonly kind: string;
+    readonly active: boolean;
+    readonly memberNumber: string | null;
+  } | null;
   readonly noticeNumber: number;
   readonly noticeGivenAt: Date;
   readonly registeredAt: Date;
@@ -186,16 +195,22 @@ function columns(d: Changes): [string, SQL][] {
     put('id_type', d.identity?.type ?? null);
     put('id_number', d.identity?.number ?? null);
   }
+  if (d.usualPayer !== undefined) {
+    put('usual_provider_id', d.usualPayer?.providerId ?? null);
+    put('provider_member_number', d.usualPayer?.memberNumber ?? null);
+  }
   return set;
 }
 
-export type PatientRefusal = 'lab_not_active' | 'no_prefix' | 'born_in_future' | 'born_too_early';
+export type PatientRefusal =
+  'lab_not_active' | 'no_prefix' | 'born_in_future' | 'born_too_early' | 'provider_inactive';
 
 const REFUSALS: Readonly<Record<string, PatientRefusal>> = {
   patients_lab_active: 'lab_not_active',
   lab_numbering_settings_missing: 'no_prefix',
   patients_birth_future: 'born_in_future',
   patients_birth: 'born_too_early',
+  patients_provider_active: 'provider_inactive',
 };
 
 /** Why the database refused a patient, or null when it was something else. */
@@ -232,9 +247,12 @@ export async function getPatient(tx: TenantDb, id: string): Promise<Patient | nu
   const [r] = await rows(
     tx,
     sql`SELECT pt.*, to_char(pt.birth_date, 'YYYY-MM-DD') AS born, ${AGE_MONTHS},
-               n.number AS notice_number, p.full_name AS registered_by_name
+               n.number AS notice_number, p.full_name AS registered_by_name,
+               pv.name AS provider_name, pv.kind AS provider_kind,
+               pv.deactivated_at IS NULL AS provider_active
           FROM app.patients pt
           JOIN app.privacy_notices n ON n.tenant_id = pt.tenant_id AND n.id = pt.privacy_notice_id
+          LEFT JOIN app.providers pv ON pv.tenant_id = pt.tenant_id AND pv.id = pt.usual_provider_id
           LEFT JOIN identity.lab_member_profiles() p ON p.user_id = pt.registered_by
          WHERE pt.id = ${id}`,
   );
@@ -258,6 +276,16 @@ export async function getPatient(tx: TenantDb, id: string): Promise<Patient | nu
         : { name: text('kin_name'), relation: text('kin_relation'), phone: maybe('kin_phone') },
     identity:
       maybe('id_type') === null ? null : { type: text('id_type'), number: text('id_number') },
+    usualPayer:
+      maybe('usual_provider_id') === null
+        ? null
+        : {
+            providerId: text('usual_provider_id'),
+            name: text('provider_name'),
+            kind: text('provider_kind'),
+            active: r['provider_active'] === true,
+            memberNumber: maybe('provider_member_number'),
+          },
     noticeNumber: r['notice_number'] as number,
     noticeGivenAt: date(r['privacy_notice_given_at']),
     registeredAt: date(r['registered_at']),

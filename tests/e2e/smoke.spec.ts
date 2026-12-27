@@ -27,6 +27,8 @@ const ASKED = [
   '/settings/payments',
   '/settings/privacy-notice',
   '/patient-form',
+  '/providers',
+  '/patient-form/providers',
   '/catalog',
   '/bookings?from=2030-01-01&to=2030-01-07',
   '/settings/security',
@@ -315,6 +317,42 @@ test('the admin registers a patient, finds them and prints a label', async () =>
   expect((await saving).suggestedFilename()).toMatch(/^[A-Z]+-0001-label\.png$/);
   await fitsPhones();
   await adminPage.getByRole('link', { name: 'Lab settings' }).click();
+});
+
+test('the admin adds a provider, and picks it as who usually pays for a patient', async () => {
+  await adminPage.getByRole('link', { name: 'Providers' }).click();
+  await adminPage.getByRole('button', { name: 'Add provider' }).click();
+  const sheet = adminPage.getByRole('dialog', { name: 'Add provider' });
+  await sheet.getByLabel('Name', { exact: true }).fill('Test Provider 1');
+  await sheet.getByLabel('Insurance').check();
+  await sheet.getByLabel(/^Billing email/).fill('billing1@example.test');
+  await sheet.getByRole('button', { name: 'Add provider' }).click();
+  await expect(adminPage.getByText('Showing 1 of 1 provider')).toBeVisible();
+  await fitsPhones();
+  await adminPage.getByRole('link', { name: 'Test Provider 1' }).click();
+  await expect(adminPage.getByText('Statements to billing1@example.test')).toBeVisible();
+  await fitsPhones();
+  await adminPage.getByRole('button', { name: 'Edit provider' }).click();
+  const edit = adminPage.getByRole('dialog', { name: 'Edit provider' });
+  await edit.getByLabel(/^Billing email/).fill('billing2@example.test');
+  await edit.getByRole('button', { name: 'Save' }).click();
+  await expect(adminPage.getByText('Statements to billing2@example.test')).toBeVisible();
+
+  await adminPage.getByRole('link', { name: 'Patients' }).click();
+  await adminPage.getByRole('link', { name: 'Test Patient', exact: true }).click();
+  await adminPage.getByRole('button', { name: 'More' }).click();
+  await adminPage.getByRole('menuitem', { name: 'Edit details' }).click();
+  const form = adminPage.getByRole('dialog', { name: 'Edit patient' });
+  await form.getByLabel('Credit').check();
+  await form.getByLabel('Usual provider').selectOption({ label: 'Test Provider 1 · Insurance' });
+  await form.getByLabel(/^Member number/).fill('TEST-0001');
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect(adminPage.getByText('Credit: Test Provider 1')).toBeVisible();
+  await fitsPhones();
+});
+
+test('a new billing address is emailed to the admin', async ({ request }) => {
+  await mailTo(request, world.admin.email, /Test Admin changed where Test Lab A/);
 });
 
 test('the admin sets up the catalogue: categories, a test and a package', async () => {

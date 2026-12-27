@@ -61,6 +61,15 @@ export type IdentityEmail =
       labName: string;
       person: string;
     }
+  /** To every Lab Admin and Finance Officer (security/17 section 4). */
+  | {
+      kind: 'provider_email_changed';
+      to: string;
+      at: string;
+      labName: string;
+      providerName: string;
+      changedBy: string;
+    }
   /** To each of the first two platform owners (P1-01d). */
   | { kind: 'platform_owner_added'; to: string; resetLink: string }
   | { kind: 'failed_sign_ins'; to: string; at: string; resetLink: string }

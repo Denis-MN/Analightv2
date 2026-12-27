@@ -1,5 +1,6 @@
 // An email to every active Lab Admin of the lab, the one who did it included
 // (SEC-B-27, SEC-C-67, SEC-C-72). It goes out with the transaction or not at all.
+import type { RoleKey } from '@labflow/contracts';
 import { tenancy, type IdentityEmail, type TenantDb } from '@labflow/db';
 import { AppError } from '../http/errors.js';
 import type { LabContext } from '../http/routes.js';
@@ -16,14 +17,17 @@ export async function tellAdmins(
     /** The name of the person who did it. */
     readonly by: string;
   }) => IdentityEmail,
+  /** Who else gets it, each person once. */
+  alsoRoles: readonly RoleKey[] = [],
 ): Promise<void> {
   const lab = await tenancy.getLab(db);
   const members = await tenancy.listMembers(db);
   const by = members.find((m) => m.id === me.membershipId);
   if (!lab || !by) throw new AppError('LAB_NOT_FOUND');
   const at = new Date().toISOString();
+  const told: readonly string[] = ['lab_admin', ...alsoRoles];
   for (const admin of members) {
-    if (admin.status !== 'active' || !admin.roles.includes('lab_admin')) continue;
+    if (admin.status !== 'active' || !admin.roles.some((r) => told.includes(r))) continue;
     await email.identityFromLab(
       db,
       words({ to: admin.email, at, labName: lab.name, by: by.fullName }),
