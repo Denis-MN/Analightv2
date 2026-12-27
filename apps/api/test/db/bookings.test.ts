@@ -4,8 +4,8 @@ import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 import { sql, type SQL } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { HEADERS, type RoleKey } from '@labflow/contracts';
-import { createDatabase, type Database } from '@labflow/db';
+import { HEADERS, PATIENTS_SHOWN_PER_HOUR, type RoleKey } from '@labflow/contracts';
+import { createDatabase, patients, type Database } from '@labflow/db';
 import { buildApp } from '../../src/app.js';
 import {
   headerSessions,
@@ -20,6 +20,7 @@ import {
 let db: Database;
 let ownerDb: Database;
 let app: FastifyInstance;
+let identity: ReturnType<typeof testIdentity>;
 
 function testUrl(key: 'DATABASE_TEST_OWNER_URL' | 'DATABASE_TEST_URL'): string {
   const value = process.env[key];
@@ -84,9 +85,10 @@ const newKey = (): string => `test-key-${randomUUID()}`;
 beforeAll(async () => {
   db = createDatabase({ connectionString: testUrl('DATABASE_TEST_URL'), max: 4 });
   ownerDb = createDatabase({ connectionString: testUrl('DATABASE_TEST_OWNER_URL'), max: 2 });
+  identity = testIdentity(db);
   app = buildApp({
     database: db,
-    identity: testIdentity(db),
+    identity,
     storage: new MemoryStorage(),
     pictures: testPictures,
     authenticator: headerSessions,
@@ -317,6 +319,104 @@ describe('the list', () => {
   });
 });
 
+describe('looking back through bookings (SEC-C-74, SEC-C-72)', () => {
+  const dayFromNow = (n: number): string =>
+    new Date(Date.now() + 3 * 3_600_000 + n * 86_400_000).toISOString().slice(0, 10);
+  const looks = (lab: string) =>
+    asOwner(
+      lab,
+      sql`SELECT action, actor_user_id AS who, changes FROM audit.audit_events
+           WHERE action LIKE 'read.%' ORDER BY seq`,
+    );
+  /** What earlier looks leave in the log. */
+  const saw = (lab: string, who: string, shown: number) =>
+    db.withTenant({ tenantId: lab, userId: who, requestId: 'test-setup' }, (tx) =>
+      patients.recordBookingsList(tx, lab, shown, true),
+    );
+
+  it('records every list with its count, and tells past ones apart', async () => {
+    const { lab, desk, add, list } = await setUp();
+    const id = await add();
+    await list('2099-01-31');
+    await asOwner(
+      lab,
+      sql`UPDATE app.bookings SET scheduled_at = now() - interval '40 days' WHERE id = ${id}`,
+    );
+    expect((await list(dayFromNow(-42), dayFromNow(-38))).data).toHaveLength(1);
+    // Yesterday is still today's work. The day before it is the past.
+    await list(dayFromNow(-7), dayFromNow(-1));
+    await list(dayFromNow(-8), dayFromNow(-2));
+    const seen = { action: 'read.list_bookings', who: desk };
+    const past = { action: 'read.list_past_bookings', who: desk };
+    expect(await looks(lab)).toEqual([
+      { ...seen, changes: { shown: 1 } },
+      { ...past, changes: { shown: 1 } },
+      { ...seen, changes: { shown: 0 } },
+      { ...past, changes: { shown: 0 } },
+    ]);
+  });
+
+  it('counts past ones with the searches, and never stops the daily work', async () => {
+    const { lab, desk, url, list } = await setUp();
+    await saw(lab, desk, PATIENTS_SHOWN_PER_HOUR);
+    const past = `${url}?from=${dayFromNow(-9)}&to=${dayFromNow(-3)}`;
+    const refused = await call(desk, 'GET', past);
+    expect([refused.statusCode, code(refused)]).toEqual([429, 'PATIENT_SEARCH_LIMIT']);
+    expect(Number(refused.headers['retry-after'])).toBeGreaterThan(3500);
+    const search = await call(desk, 'POST', `/labs/${lab}/patients/search`, {});
+    expect(code(search)).toBe('PATIENT_SEARCH_LIMIT');
+    await list(dayFromNow(0));
+    await list(dayFromNow(-3), dayFromNow(3));
+    // A colleague goes on.
+    await list(dayFromNow(-9), dayFromNow(-3), await join(lab, 'receptionist'));
+  });
+
+  it('emails every active Lab Admin once a day for each person who reaches the limit', async () => {
+    const { lab, desk, list } = await setUp();
+    const admins = [await join(lab, 'lab_admin'), await join(lab, 'lab_admin', 'pathologist')];
+    const gone = await join(lab, 'lab_admin');
+    await asOwner(
+      lab,
+      sql`UPDATE app.memberships SET status = 'suspended', suspended_at = now()
+           WHERE user_id = ${gone}`,
+    );
+    const other = await join(lab, 'receptionist');
+    const before = identity.email.sent.length;
+    const sent = () => identity.email.sent.slice(before);
+    const lookBack = (who: string) => list(dayFromNow(-9), dayFromNow(-3), who);
+
+    await saw(lab, desk, PATIENTS_SHOWN_PER_HOUR - 2);
+    await lookBack(desk);
+    expect(sent()).toHaveLength(0);
+    // The one that uses up the room, though it shows nobody.
+    await lookBack(desk);
+    expect(
+      sent()
+        .map((m) => m.to)
+        .sort(),
+    ).toEqual(admins.map((id) => `person-${id.slice(0, 8)}@example.test`).sort());
+    for (const m of sent()) {
+      expect(m).toMatchObject({
+        kind: 'patient_limit_reached',
+        labName: 'Test Lab A',
+        person: 'Test User 1',
+      });
+    }
+    // An hour later the same person reaches it again: in the log already, so no email.
+    const again = await db.withTenant(
+      { tenantId: lab, userId: desk, requestId: 'test-setup' },
+      (tx) => patients.recordLimitReached(tx, lab),
+    );
+    expect(again).toBe(false);
+    // Someone else does: another email. By searching this time.
+    await saw(lab, other, PATIENTS_SHOWN_PER_HOUR - 1);
+    expect((await call(other, 'POST', `/labs/${lab}/patients/search`, {})).statusCode).toBe(200);
+    expect(sent()).toHaveLength(2 * admins.length);
+    const reached = (await looks(lab)).filter((e) => e['action'] === 'read.patient_limit_reached');
+    expect(reached.map((e) => e['who'])).toEqual([desk, other]);
+  });
+});
+
 describe('changing a booking', () => {
   it('moves it, swaps tests and keeps the old ones with when they ended', async () => {
     const { add, addTest, desk, url, lab } = await setUp();
@@ -434,12 +534,12 @@ describe('who may', () => {
         expect(r.statusCode, `${role} ${what}`).toBe(403);
       }
     }
-    // An Auditor's look at the list is recorded.
+    // Every look at the list is recorded, an Auditor's too (SEC-C-74).
     const seen = await asOwner(
       lab,
       sql`SELECT count(*)::int AS n FROM audit.audit_events WHERE action = 'read.list_bookings'`,
     );
-    expect(seen).toEqual([{ n: 1 }]);
+    expect(seen).toEqual([{ n: 6 }]);
     await asOwner(lab, sql`UPDATE app.tenants SET status = 'suspended' WHERE id = ${lab}`);
     // Only Lab Admins can still open it.
     const admin = await join(lab, 'lab_admin');

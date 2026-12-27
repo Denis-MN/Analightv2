@@ -53,6 +53,14 @@ export type IdentityEmail =
       /** left: by themselves (SEC-C-68). */
       change: 'suspended' | 'removed' | 'demoted' | 'left';
     }
+  /** To every Lab Admin: someone was shown the most patients an hour allows (SEC-C-72). */
+  | {
+      kind: 'patient_limit_reached';
+      to: string;
+      at: string;
+      labName: string;
+      person: string;
+    }
   /** To each of the first two platform owners (P1-01d). */
   | { kind: 'platform_owner_added'; to: string; resetLink: string }
   | { kind: 'failed_sign_ins'; to: string; at: string; resetLink: string }

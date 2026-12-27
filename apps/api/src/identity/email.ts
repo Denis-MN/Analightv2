@@ -36,6 +36,7 @@ export const EMAIL_TTL_SECONDS: Readonly<Record<Email['kind'], number>> = {
   payment_details_changed: DAY,
   invoice_footer_changed: DAY,
   lab_admin_lost: DAY,
+  patient_limit_reached: DAY,
   platform_owner_added: DAY,
   failed_sign_ins: DAY,
   session_reuse: DAY,

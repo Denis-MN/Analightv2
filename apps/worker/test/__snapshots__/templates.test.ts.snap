@@ -324,6 +324,24 @@ This is an automatic email. Nobody reads replies to it.
 "
 `;
 
+exports[`renderEmail() > patient_limit_reached 1`] = `
+"Subject: Someone in your lab looked through a lot of patients
+
+Hello,
+
+Test User 2 looked through 3,000 patients in Test Lab A within an hour. Searching patients and opening past bookings is now paused for them. It opens again within the hour.
+
+When: 25 Dec 2026, 10:42 (East Africa Time)
+
+Every Lab Admin gets this email, at most once a day for each person. Everyday work does not need this many, so ask them what they were doing.
+
+If it wasn't them, they should set a new password at once. If you are not sure, open Staff and suspend them until you know.
+
+LabFlow, built by Analight
+This is an automatic email. Nobody reads replies to it.
+"
+`;
+
 exports[`renderEmail() > payment_details_changed 1`] = `
 "Subject: Your lab's payment details were changed
 

@@ -290,6 +290,41 @@ describe('the day and the week (W-05)', () => {
     expect(api.calls(route)).toHaveLength(1);
   });
 
+  it("asks before marking another day's booking as arrived", async () => {
+    inLabAs('receptionist');
+    today([]);
+    const tomorrow = addDays(TODAY, 1);
+    days(tomorrow, tomorrow, [booking(1, { date: tomorrow })]);
+    const route = `POST ${LAB}/bookings/${id(701)}/arrive`;
+    api.on(route, { body: booking(1, { date: tomorrow, status: 'arrived', version: 2 }) });
+    open();
+    await user.click(await screen.findByRole('button', { name: 'Next day' }));
+    const arrive = () => screen.findByRole('button', { name: 'Mark as arrived' });
+    await user.click(await arrive());
+    const dialog = await screen.findByRole('alertdialog', {
+      name: 'This booking is for Thu 10 Jan.',
+    });
+    expect(within(dialog).getByText('Mark Test Patient 1 as arrived today?')).toBeTruthy();
+    await user.click(within(dialog).getByRole('button', { name: 'Not now' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(api.calls(route)).toHaveLength(0);
+    await user.click(await arrive());
+    const again = within(await screen.findByRole('alertdialog'));
+    await user.click(again.getByRole('button', { name: 'Mark as arrived' }));
+    expect(await screen.findByText('Marked as arrived')).toBeTruthy();
+    expect(api.calls(route)).toHaveLength(1);
+  });
+
+  it('says why past bookings are paused (SEC-C-74)', async () => {
+    inLabAs('receptionist');
+    today([]);
+    const old = addDays(TODAY, -1);
+    api.on(`GET ${LAB}/bookings?from=${old}&to=${old}`, problem('PATIENT_SEARCH_LIMIT'));
+    open();
+    await user.click(await screen.findByRole('button', { name: 'Previous day' }));
+    expect((await screen.findByRole('alert')).textContent).toMatch(/opening past bookings/);
+  });
+
   it('says why when someone else was first', async () => {
     inLabAs('receptionist');
     today([booking(1)]);
