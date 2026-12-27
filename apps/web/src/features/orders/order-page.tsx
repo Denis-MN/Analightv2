@@ -367,6 +367,7 @@ function Order({
         params: { labSlug: lab.slug, visitId: id },
         // Back goes to the patient, not to a cart that was ordered.
         replace: true,
+        state: { confirmed: true },
       });
       void client.invalidateQueries({ queryKey: visitsKey(lab.id) });
       void client.invalidateQueries({ queryKey: bookingsKey(lab.id) });
