@@ -17,6 +17,7 @@ import { useCleared, useTitle, useWide } from '../../shared/lib/hooks.js';
 import { actionError } from '../../shared/lib/step-up.js';
 import { Button } from '../../shared/ui/button.js';
 import { Field } from '../../shared/ui/field.js';
+import { ConfirmDialog } from '../../shared/ui/dialog.js';
 import { FormDialog, LeaveDialog } from '../../shared/ui/form-dialog.js';
 import { usePortal } from '../../shared/ui/portal.js';
 import { Badge, ErrorNote, textLink } from '../../shared/ui/surface.js';
@@ -181,6 +182,9 @@ export function BookingsPage({
 
   // The row actions ------------------------------------------------------------------------------
   const [arriving, setArriving] = useState<string | null>(null);
+  /** Another day's booking, asked about first. Its id only, so the name goes with the list. */
+  const [asking, setAsking] = useState<string | null>(null);
+  const asked = shown?.find((b) => b.id === asking && b.status === 'scheduled');
   const [cancelling, setCancelling] = useState<string | null>(null);
   const [rowProblem, setRowProblem] = useState<string | null>(null);
   const arrive = async (b: Booking): Promise<void> => {
@@ -323,7 +327,10 @@ export function BookingsPage({
                   booking={b}
                   may={may}
                   arriving={arriving === b.id}
-                  onArrive={() => void arrive(b)}
+                  onArrive={() => {
+                    if (b.date === labDay) void arrive(b);
+                    else setAsking(b.id);
+                  }}
                   onChange={() => {
                     change(b);
                   }}
@@ -358,6 +365,21 @@ export function BookingsPage({
           />
         )}
       </div>
+      {asked && (
+        <ConfirmDialog
+          title={`This booking is for ${dayTitle(asked.date, labDay)}.`}
+          text={`Mark ${asked.patient.fullName} as arrived today?`}
+          confirm="Mark as arrived"
+          cancel="Not now"
+          onConfirm={() => {
+            setAsking(null);
+            void arrive(asked);
+          }}
+          onCancel={() => {
+            setAsking(null);
+          }}
+        />
+      )}
       {cancelling && (
         <CancelDialog
           labId={lab.id}

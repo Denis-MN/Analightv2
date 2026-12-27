@@ -15,6 +15,8 @@ import {
 import { bookings, catalog, patients, type TenantDb } from '@labflow/db';
 import { AppError } from '../http/errors.js';
 import type { addRoute, RouteDeps } from '../http/routes.js';
+import type { EmailQueue } from '../identity/email.js';
+import { withinPatientLimit } from './patient-limit.js';
 
 const PATIENT_MOST = 100;
 const DAY = 86_400_000;
@@ -69,6 +71,7 @@ async function check(db: TenantDb, d: Details, before?: bookings.Booking): Promi
 export function registerBookingRoutes(
   app: FastifyInstance,
   deps: RouteDeps,
+  email: EmailQueue,
   add: typeof addRoute,
 ): void {
   const found = async (db: TenantDb, id: string): Promise<bookings.Booking> => {
@@ -85,14 +88,22 @@ export function registerBookingRoutes(
     );
   };
 
-  add(app, deps, listBookings, async ({ db, query: { from, to } }) => {
+  add(app, deps, listBookings, async ({ db, lab, query: { from, to } }) => {
     const days = (Date.parse(to) - Date.parse(from)) / DAY + 1;
     if (days < 1 || days > BOOKING_DAYS) {
       const message = `From 1 to ${String(BOOKING_DAYS)} days.`;
       throw new AppError('VALIDATION_FAILED', [{ pointer: '/query/to', code: 'days', message }]);
     }
-    const data = (await bookings.listBookings(db, from, to)).map(view);
-    return { ...(await bookings.clock(db)), data };
+    const clock = await bookings.clock(db);
+    // Today's list and this week's are open all day and don't count. Going back
+    // through old ones does (SEC-C-74). Yesterday, in the lab, is still today's work.
+    const past = Date.parse(to) < Date.parse(clock.today) - DAY;
+    const look = async () => {
+      const data = (await bookings.listBookings(db, from, to)).map(view);
+      await patients.recordBookingsList(db, lab.labId, data.length, past);
+      return { shown: data.length, answer: { ...clock, data } };
+    };
+    return past ? withinPatientLimit(db, email, lab, look) : (await look()).answer;
   });
 
   add(app, deps, listPatientBookings, async ({ db, params: { patientId } }) => {

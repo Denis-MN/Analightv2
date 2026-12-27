@@ -223,8 +223,13 @@ function check(contract: RouteContract): void {
   if (contract.recordsView && (contract.method !== 'GET' || access?.kind !== 'lab')) {
     fail('recordsView is for lab GET routes');
   }
-  if (contract.recordsItself && (!contract.reads || contract.recordsView)) {
-    fail('recordsItself is for reads: true routes');
+  if (
+    contract.recordsItself &&
+    (!(contract.reads || contract.method === 'GET') ||
+      access?.kind !== 'lab' ||
+      contract.recordsView)
+  ) {
+    fail('recordsItself is for lab routes that only read');
   }
   if (contract.stepUp && access?.kind !== 'lab') fail('stepUp is for lab routes only');
   if (objectsIn(contract.response).some((o) => !isStrict(o))) {
