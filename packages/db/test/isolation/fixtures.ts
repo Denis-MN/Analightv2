@@ -134,6 +134,13 @@ export const FIXTURES: Readonly<Record<string, FixtureEntry>> = {
     amount: 1,
     set_by: '00000000-0000-4000-8000-000000000001',
   }),
+  // P1-04d.
+  'app.catalog_imports': () => ({
+    file_name: 'synthetic.csv',
+    added: 1,
+    updated: 0,
+    imported_by: '00000000-0000-4000-8000-000000000001',
+  }),
   // P1-06a. The patient and the test come from the lab's own rows above.
   'app.bookings': () => ({
     scheduled_at: new Date(Date.now() + 86_400_000).toISOString(),

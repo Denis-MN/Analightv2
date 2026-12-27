@@ -250,6 +250,7 @@ async function everythingIn(lab: string): Promise<unknown> {
     'app.panel_components',
     'app.reference_ranges',
     'app.catalog_prices',
+    'app.catalog_imports',
     'app.bookings',
     'app.booking_items',
     'audit.audit_events',

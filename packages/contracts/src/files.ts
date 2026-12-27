@@ -46,15 +46,18 @@ export const SIGNATURE_MAX_BYTES = 1024 * 1024;
 /** The same for a lab's logo, which must also be this wide to print well (REQ-SET-02). */
 export const LOGO_MAX_BYTES = 1024 * 1024;
 export const LOGO_MIN_WIDTH = 600;
-const BASE64_MAX = Math.ceil(SIGNATURE_MAX_BYTES / 3) * 4;
-/** A picture on its way in, in base64. */
-export const pictureUpload = z
-  .string()
-  .min(1)
-  .max(BASE64_MAX)
-  .regex(/^[A-Za-z0-9+/]+={0,2}$/);
+const base64Length = (bytes: number): number => Math.ceil(bytes / 3) * 4;
+/** A file on its way in, in base64. */
+export const base64File = (maxBytes: number) =>
+  z
+    .string()
+    .min(1)
+    .max(base64Length(maxBytes))
+    .regex(/^[A-Za-z0-9+/]+={0,2}$/);
+/** A picture on its way in. */
+export const pictureUpload = base64File(SIGNATURE_MAX_BYTES);
 /** Room for one picture and a little text. */
-export const PICTURE_BODY_BYTES = BASE64_MAX + 8192;
+export const PICTURE_BODY_BYTES = base64Length(SIGNATURE_MAX_BYTES) + 8192;
 
 const MySignature = z.strictObject({
   /** How the person is named on this lab's reports. A Lab Admin sets these. */

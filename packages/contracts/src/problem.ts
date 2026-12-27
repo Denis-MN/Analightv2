@@ -111,6 +111,11 @@ export const ERRORS = {
     title: 'Conflict',
     detail: 'Your lab already uses this name. Choose a different one.',
   },
+  CATALOG_IMPORT_CHANGED: {
+    status: 409,
+    title: 'Conflict',
+    detail: 'The catalogue changed since you checked this file. Nothing was saved. Check it again.',
+  },
   CATALOG_STATE_CONFLICT: {
     status: 409,
     title: 'Conflict',
