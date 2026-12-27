@@ -201,6 +201,7 @@ describe('making a booking (REQ-PAT-07)', () => {
       ],
       notes: 'Synthetic note\nsecond line',
       cancelReason: null,
+      visitId: null,
       version: 1,
     });
     expect((await list('2099-01-30')).data).toEqual([]);

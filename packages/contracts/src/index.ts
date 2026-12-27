@@ -16,6 +16,7 @@ export * from './providers.js';
 export * from './catalog-import.js';
 export * from './catalog.js';
 export * from './bookings.js';
+export * from './visits.js';
 export { hidesDirection, personName } from './text.js';
 export * from './files.js';
 export * from './lab-settings.js';

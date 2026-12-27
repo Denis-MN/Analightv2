@@ -10,6 +10,7 @@ import { LAB_SETTINGS_ROUTES } from './lab-settings.js';
 import { PATIENT_ROUTES } from './patients.js';
 import { PROVIDER_ROUTES } from './providers.js';
 import { TENANCY_ROUTES } from './tenancy.js';
+import { VISIT_ROUTES } from './visits.js';
 import { defineRoute, type RouteContract } from './routes.js';
 
 export const health = defineRoute({
@@ -53,5 +54,6 @@ export const API_ROUTES: readonly RouteContract[] = [
   ...CATALOG_ROUTES,
   ...CATALOG_IMPORT_ROUTES,
   ...BOOKING_ROUTES,
+  ...VISIT_ROUTES,
   ...FILE_ROUTES,
 ];

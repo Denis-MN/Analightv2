@@ -144,6 +144,29 @@ async function addCategory(lab: string): Promise<string> {
   return r.json<{ id: string }>().id;
 }
 
+async function addVisit(lab: string): Promise<string> {
+  const test = await ask('POST', `/labs/${lab}/catalog/items`, {
+    ...TEST,
+    code: randomUUID().slice(0, 8),
+    categoryId: await addCategory(lab),
+    price: '100',
+  });
+  expect(test.statusCode, test.body).toBe(201);
+  const { id: itemId } = test.json<{ id: string }>();
+  const body = {
+    patientId: await addPatient(lab),
+    bookingId: null,
+    requester: { kind: 'self' },
+    collected: { date: '2026-01-02', time: '08:00' },
+    payment: { mode: 'cash' },
+    items: [{ itemId, specimens: [{ testId: itemId, specimen: 'Serum' }] }],
+    expectedTotal: '100.00',
+  };
+  const r = await ask('POST', `/labs/${lab}/visits`, body, true);
+  expect(r.statusCode, r.body).toBe(201);
+  return r.json<{ id: string }>().id;
+}
+
 /** Makes a real record of the lab for each kind of id a path can hold. */
 const RECORDS: Readonly<Record<string, (lab: string, route: string) => Promise<string>>> = {
   membershipId: async (lab, route) => {
@@ -196,6 +219,7 @@ const RECORDS: Readonly<Record<string, (lab: string, route: string) => Promise<s
     expect(r.statusCode, r.body).toBe(201);
     return r.json<{ id: string }>().id;
   },
+  visitId: (lab) => addVisit(lab),
   categoryId: (lab) => addCategory(lab),
   subcategoryId: async (lab) => {
     const category = await addCategory(lab);
@@ -269,6 +293,11 @@ async function everythingIn(lab: string): Promise<unknown> {
     'app.catalog_imports',
     'app.bookings',
     'app.booking_items',
+    'app.visits',
+    'app.orders',
+    'app.order_tests',
+    'app.invoices',
+    'app.invoice_lines',
     'audit.audit_events',
   ]) {
     const [name, relation] = table.split('.') as [string, string];

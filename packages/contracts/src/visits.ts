@@ -1,0 +1,161 @@
+// Visits: ordering tests, and what was ordered (P1-08a). REQ-ORD-01 to 05,
+// REQ-ORD-07, REQ-PRV-02, REQ-PRV-03, REQ-PAT-08. Screens: W-06, and W-04 for one
+// patient's.
+//
+// Everyone with orders.read sees these answers, Finance and the front desk too.
+// So they hold names, specimens and prices, and never a result (REQ-ACC-23).
+import { z } from 'zod';
+import { PROVIDER_KINDS } from './providers.js';
+import { defineRoute } from './routes.js';
+import { line } from './text.js';
+
+/** Lines in one cart. */
+export const CART_MOST = 50;
+/** A cash invoice is due this many days after it was made (D-29). */
+export const CASH_DUE_DAYS = 7;
+export const INVOICE_STATUSES = [
+  'pending',
+  'sent',
+  'partially_paid',
+  'paid',
+  'overdue',
+  'cancelled',
+] as const;
+
+const money = z.string().regex(/^\d{1,12}\.\d{2}$/);
+/** In the lab's time zone, like bookings. */
+const moment = z.strictObject({
+  date: z.iso.date(),
+  time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+});
+const facility = line(200).nullable();
+const specimen = line(60);
+
+const createBody = z.strictObject({
+  patientId: z.uuid(),
+  /** The arrived booking this visit is for. null: the patient walked in. */
+  bookingId: z.uuid().nullable(),
+  /** Who asked for the tests. It never decides who pays (REQ-PRV-03). */
+  requester: z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('self') }),
+    z.strictObject({ kind: z.literal('provider'), providerId: z.uuid(), facility }),
+    z.strictObject({ kind: z.literal('person'), name: line(200), facility }),
+  ]),
+  /** Not later than now. */
+  collected: moment,
+  payment: z.discriminatedUnion('mode', [
+    z.strictObject({ mode: z.literal('cash') }),
+    z.strictObject({
+      mode: z.literal('credit'),
+      /** The whole visit is billed to it. The patient owes nothing (REQ-PRV-02). */
+      providerId: z.uuid(),
+      memberNumber: line(40).nullable(),
+      /** The patient asked us not to share with the provider who requested it (D-87). */
+      keepFromRequester: z.boolean(),
+    }),
+  ]),
+  items: z
+    .array(
+      z.strictObject({
+        itemId: z.uuid(),
+        /** One for each bench test: the test itself, or every test in the package. */
+        specimens: z
+          .array(z.strictObject({ testId: z.uuid(), specimen }))
+          .min(1)
+          .max(100),
+      }),
+    )
+    .min(1)
+    .max(CART_MOST),
+  /** What the person saw. When prices changed since, nothing is saved. */
+  expectedTotal: money,
+});
+
+const visit = z.strictObject({
+  id: z.uuid(),
+  visitNumber: z.string(),
+  patient: z.strictObject({ id: z.uuid(), patientNumber: z.string(), fullName: z.string() }),
+  bookingId: z.uuid().nullable(),
+  openedAt: z.iso.datetime(),
+  openedBy: z.string().nullable(),
+  collected: moment,
+  /** null: the patient asked for the tests ("Self"). */
+  requester: z
+    .strictObject({
+      name: z.string(),
+      providerId: z.uuid().nullable(),
+      facility: z.string().nullable(),
+    })
+    .nullable(),
+  /** Who pays. null: the patient, in cash. */
+  billTo: z
+    .strictObject({
+      providerId: z.uuid(),
+      name: z.string(),
+      kind: z.enum(PROVIDER_KINDS),
+      memberNumber: z.string().nullable(),
+      keepFromRequester: z.boolean(),
+    })
+    .nullable(),
+  orders: z.array(
+    z.strictObject({
+      id: z.uuid(),
+      code: z.string(),
+      name: z.string(),
+      isPackage: z.boolean(),
+      price: money,
+      /** What goes to the bench. */
+      tests: z.array(
+        z.strictObject({ id: z.uuid(), code: z.string(), name: z.string(), specimen: z.string() }),
+      ),
+    }),
+  ),
+  invoice: z.strictObject({
+    id: z.uuid(),
+    invoiceNumber: z.string(),
+    status: z.enum(INVOICE_STATUSES),
+    issueDate: z.iso.date(),
+    /** null: on credit. The provider's own invoice has the date. */
+    dueDate: z.iso.date().nullable(),
+    total: money,
+  }),
+});
+
+const read = { kind: 'lab', permission: 'orders.read' } as const;
+
+export const createVisit = defineRoute({
+  id: 'createVisit',
+  method: 'POST',
+  path: '/labs/:labId/visits',
+  summary:
+    'Opens a visit with its orders and its invoice, all or nothing (REQ-ORD-04). The server sets the prices and the total. When they are not what the person saw, or a package holds other tests now, the answer is ORDER_CHANGED and nothing is saved. The Idempotency-Key stops a double (REQ-ORD-05).',
+  access: { kind: 'lab', permission: 'orders.create' },
+  idempotent: true,
+  body: createBody,
+  status: 201,
+  // Kept with the Idempotency-Key for a day, so it holds nothing about the person.
+  response: z.strictObject({ id: z.uuid() }),
+});
+
+export const getVisit = defineRoute({
+  id: 'getVisit',
+  method: 'GET',
+  path: '/labs/:labId/visits/:visitId',
+  summary:
+    'One visit: who asked, who pays, what was ordered and the invoice. Never a result. Every look is recorded (SEC-B-15).',
+  access: read,
+  recordsView: true,
+  response: visit,
+});
+
+export const listPatientVisits = defineRoute({
+  id: 'listPatientVisits',
+  method: 'GET',
+  path: '/labs/:labId/patients/:patientId/visits',
+  summary: "One patient's visits, latest first, 100 at most. Every look is recorded (SEC-B-15).",
+  access: read,
+  recordsView: true,
+  response: z.strictObject({ data: z.array(visit) }),
+});
+
+export const VISIT_ROUTES = [createVisit, getVisit, listPatientVisits] as const;
