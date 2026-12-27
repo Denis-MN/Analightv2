@@ -512,10 +512,61 @@ test('the admin books a visit, moves it and marks the patient as arrived', async
   await expect(asks.getByText('Mark Test Patient as arrived today?')).toBeVisible();
   await fitsPhones();
   await asks.getByRole('button', { name: 'Mark as arrived' }).click();
-  await expect(day.getByText('Arrived')).toBeVisible();
-  await expect(day.getByRole('button', { name: 'Mark as arrived' })).toHaveCount(0);
+  // Straight on to their visit, with the booked test in the cart (REQ-PAT-08).
+  await expect(adminPage.getByText('Visit opened from booking at 10:15')).toBeVisible();
+  expect(adminPage.url()).toMatch(/\/patients\/[0-9a-f-]{36}\/order\?booking=[0-9a-f-]{36}$/);
+  await expect(adminPage.getByText('1 item · 1 bench test')).toBeVisible();
+});
 
-  await day.getByRole('link', { name: 'Test Patient' }).click();
+test('the admin orders the booked test, billed to who usually pays', async () => {
+  // As the patient usually pays (REQ-PRV-02).
+  const billTo = adminPage.getByLabel('Bill to');
+  await expect(billTo.locator('option:checked')).toHaveText(
+    'Test Provider 1 · Insurance · pays in 30 days',
+  );
+  await expect(adminPage.getByLabel('Member number')).toHaveValue('TEST-0001');
+  const cart = adminPage.getByRole('region', { name: 'Cart' });
+  await expect(cart.getByText('Credit: billed to Test Provider 1')).toBeVisible();
+
+  // One already in the cart can't go in twice. A package without a price can't go in.
+  await expect(adminPage.getByRole('button', { name: 'Added Synthetic test' })).toBeDisabled();
+  await expect(
+    adminPage.getByRole('button', { name: 'No price for Synthetic package' }),
+  ).toBeDisabled();
+
+  await cart.getByRole('button', { name: 'Confirm order' }).click();
+  await expect(adminPage.getByText('Say who asked for the tests, or tick Self.')).toBeVisible();
+  await expect(cart.getByText('Choose a specimen.')).toBeVisible();
+  await expect(adminPage.getByLabel('Referred by')).toBeFocused();
+  await adminPage.getByLabel('Referred by').fill('test prov');
+  await adminPage.getByRole('button', { name: 'Pick Test Provider 1' }).click();
+  await adminPage.getByLabel("Don't share results with Test Provider 1").check();
+  await cart.getByLabel('Specimen for Synthetic test').selectOption({ index: 1 });
+  // Three layouts: a note for phones, the cart below, the cart beside.
+  await adminPage.setViewportSize({ width: 375, height: 760 });
+  await expect(adminPage.getByText(/^Ordering tests needs a bigger screen/)).toBeVisible();
+  await fitsPhones();
+  await adminPage.setViewportSize({ width: 1440, height: 900 });
+  expect(await adminPage.evaluate<number>('document.documentElement.scrollWidth')).toBe(1440);
+  await adminPage.setViewportSize({ width: 1280, height: 720 });
+  // What was typed is still there after the turn.
+  await expect(cart.getByText('1 item · 1 bench test')).toBeVisible();
+
+  await cart.getByRole('button', { name: 'Confirm order' }).click();
+  await expect(adminPage.getByRole('heading', { name: 'Order confirmed' })).toBeVisible();
+  expect(adminPage.url()).toMatch(/\/visits\/[0-9a-f-]{36}$/);
+  await expect(adminPage.getByText('Billed to Test Provider 1')).toBeVisible();
+  await expect(adminPage.getByText('Pending')).toBeVisible();
+  await expect(
+    adminPage.getByText('The patient asked not to share results with Test Provider 1.'),
+  ).toBeVisible();
+  await fitsPhones();
+  const saving = adminPage.waitForEvent('download');
+  await adminPage.getByRole('button', { name: 'Download tube labels' }).click();
+  expect((await saving).suggestedFilename()).toMatch(/^[A-Z]+-0001-label\.png$/);
+
+  await adminPage.getByRole('link', { name: 'Back to patient' }).click();
+  await expect(adminPage.getByText(/^VIS-\d{4}-0001$/)).toBeVisible();
   await expect(adminPage.getByText('5 Jan 2099, 10:15')).toBeVisible();
   await fitsPhones();
 });
