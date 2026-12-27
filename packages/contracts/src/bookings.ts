@@ -4,8 +4,8 @@
 // Days and times are the lab's own, "2027-01-31" and "09:30", in the lab's time
 // zone. A screen never has to work them out from its own clock.
 //
-// Marking as arrived records who came and when. Opening the visit with the booked
-// tests in the cart comes with visits (P1-08), and so does "completed".
+// Marking as arrived records who came and when. The visit opens when its order is
+// confirmed (visits.ts). "completed" comes with released reports.
 import { z } from 'zod';
 import { defineRoute } from './routes.js';
 import { line, lines } from './text.js';
@@ -37,6 +37,8 @@ const booking = z.strictObject({
   tests: z.array(z.strictObject({ id: z.uuid(), code: z.string(), name: z.string() })),
   notes: z.string().nullable(),
   cancelReason: z.string().nullable(),
+  /** The visit it opened. null: not yet. */
+  visitId: z.uuid().nullable(),
   version: z.number().int(),
 });
 const bookings = z.strictObject({

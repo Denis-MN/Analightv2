@@ -112,6 +112,21 @@ const SAMPLES: Readonly<Record<string, () => readonly Sample[]>> = {
   createBooking: () => [
     { body: { patientId, date: '2030-01-02', time: '09:30', tests: [itemId], notes: null } },
   ],
+  createVisit: () => [
+    {
+      body: {
+        patientId,
+        bookingId: null,
+        requester: { kind: 'self' },
+        collected: { date: '2026-01-02', time: '08:00' },
+        payment: { mode: 'cash' },
+        items: [{ itemId, specimens: [{ testId: itemId, specimen: 'Serum' }] }],
+        expectedTotal: '100.00',
+      },
+    },
+  ],
+  getVisit: () => [{ params: { visitId } }],
+  listPatientVisits: () => [{ params: { patientId } }],
   updateBooking: () => [
     {
       params: { bookingId },
@@ -151,6 +166,7 @@ let patientId = '';
 let itemId = '';
 let providerId = '';
 let bookingId = '';
+let visitId = '';
 let reportFile = '';
 let invoiceFile = '';
 
@@ -279,6 +295,15 @@ beforeAll(async () => {
     );
   reportFile = (await store('report_pdf')).id;
   invoiceFile = (await store('invoice_pdf')).id;
+  const ordered = await send(app, {
+    method: 'POST',
+    url: `/api/v1/labs/${lab}/visits`,
+    user: await join(['receptionist'], []),
+    payload: SAMPLES['createVisit']?.()[0]?.body ?? {},
+    headers: { [HEADERS.idempotencyKey]: `test-key-${randomUUID()}` },
+  });
+  expect(ordered.statusCode, ordered.body).toBe(201);
+  visitId = ordered.json<{ id: string }>().id;
   for (const seed of Object.values(RESULT_TABLES)) await seed(lab);
 });
 afterAll(async () => {

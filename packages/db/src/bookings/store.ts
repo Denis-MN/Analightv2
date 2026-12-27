@@ -29,6 +29,8 @@ export interface Booking {
   readonly tests: readonly { readonly id: string; readonly code: string; readonly name: string }[];
   readonly notes: string | null;
   readonly cancelReason: string | null;
+  /** The visit it opened. */
+  readonly visitId: string | null;
   readonly version: number;
 }
 
@@ -57,6 +59,8 @@ const select = async (tx: TenantDb, which: SQL): Promise<Booking[]> => {
   const found = await rows(
     tx,
     sql`SELECT b.id, b.patient_id, b.status, b.notes, b.cancel_reason, b.version,
+               (SELECT v.id FROM app.visits v
+                 WHERE v.tenant_id = b.tenant_id AND v.booking_id = b.id) AS visit_id,
                to_char(b.scheduled_at AT TIME ZONE ${ZONE}, 'YYYY-MM-DD') AS day,
                to_char(b.scheduled_at AT TIME ZONE ${ZONE}, 'HH24:MI') AS time,
                p.patient_number, p.full_name, p.deactivated_at IS NULL AS active,
@@ -86,6 +90,7 @@ const select = async (tx: TenantDb, which: SQL): Promise<Booking[]> => {
     tests: r['tests'] as Booking['tests'],
     notes: r['notes'] as string | null,
     cancelReason: r['cancel_reason'] as string | null,
+    visitId: r['visit_id'] as string | null,
     version: r['version'] as number,
   }));
 };

@@ -248,6 +248,69 @@ export async function activeTests(tx: TenantDb, ids: readonly string[]): Promise
   return new Set(found.map((r) => r['id'] as string));
 }
 
+/** One bench test as an order keeps it, whatever the catalogue says later (REQ-CAT-05). */
+export interface OrderableTest extends Omit<Shared, 'price' | 'specimen'> {
+  readonly id: string;
+  readonly explanation: string | null;
+  readonly ranges: readonly Range[];
+}
+export interface Orderable {
+  readonly code: string;
+  readonly name: string;
+  readonly isPackage: boolean;
+  readonly price: string | null;
+  /** What goes to the bench: the test itself, or the tests in the package, in order. */
+  readonly tests: readonly OrderableTest[];
+}
+
+/**
+ * The active ones of these tests and packages, to order now. Held until the
+ * transaction ends: a save in the catalogue waits, so the price and the tests are
+ * still these when the order is saved.
+ */
+export async function orderable(
+  tx: TenantDb,
+  ids: readonly string[],
+): Promise<Map<string, Orderable>> {
+  const hold = (which: SQL) =>
+    tx.execute(sql`SELECT i.id FROM app.catalog_items i WHERE ${which} ORDER BY i.id FOR SHARE`);
+  const picked = sql`(SELECT x::uuid FROM jsonb_array_elements_text${uuids(ids)} x)`;
+  await hold(sql`i.id IN ${picked}`);
+  // Only now, because a package can't change any more.
+  const inside = sql`(SELECT c.component_id FROM app.panel_components c
+                       WHERE c.panel_id IN ${picked} AND c.ended_at IS NULL)`;
+  await hold(sql`i.id IN ${inside}`);
+  const found = await rows(
+    tx,
+    sql`SELECT i.*, pr.price, ${RANGES} AS ranges,
+               (SELECT jsonb_agg(c.component_id ORDER BY c.sort_order) FROM app.panel_components c
+                 WHERE c.tenant_id = i.tenant_id AND c.panel_id = i.id AND c.ended_at IS NULL)
+                 AS inside
+          FROM app.catalog_items i ${PRICE_NOW}
+         WHERE i.id IN ${picked} OR i.id IN ${inside}`,
+  );
+  const tests = new Map(
+    found.map((r): [string, OrderableTest] => {
+      const { code, name, kind, categoryId, subcategoryId, unit, turnaroundHours } = shared(r);
+      const id = r['id'] as string;
+      const test = { code, name, kind, categoryId, subcategoryId, unit, turnaroundHours };
+      const explanation = r['explanation'] as string | null;
+      return [id, { id, ...test, explanation, ranges: r['ranges'] as Range[] }];
+    }),
+  );
+  return new Map(
+    found
+      .filter((r) => ids.includes(r['id'] as string) && r['deactivated_at'] === null)
+      .map((r) => {
+        const { id, code, name, kind, price } = { id: r['id'] as string, ...shared(r) };
+        const isPackage = kind === 'package';
+        const bench = isPackage ? ((r['inside'] ?? []) as string[]) : [id];
+        const inOrder = bench.flatMap((t) => tests.get(t) ?? []);
+        return [id, { code, name, isPackage, price, tests: inOrder }];
+      }),
+  );
+}
+
 /** True when it is another price than before. */
 async function setPrice(tx: TenantDb, id: string, price: string | null): Promise<boolean> {
   // Nothing to write when it is the same, or when there never was one.

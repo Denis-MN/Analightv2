@@ -154,6 +154,34 @@ export const FIXTURES: Readonly<Record<string, FixtureEntry>> = {
     booked_by: '00000000-0000-4000-8000-000000000001',
   }),
   'app.booking_items': () => ({}),
+  // P1-08a. On credit, because the suite links it to the lab's own provider.
+  'app.visits': () => ({
+    visit_number: `VIS-${randomUUID()}`,
+    opened_by: '00000000-0000-4000-8000-000000000001',
+    collected_at: new Date(Date.now() - 3_600_000).toISOString(),
+    requested_by: 'Test Provider',
+    payment_mode: 'credit',
+  }),
+  'app.orders': () => ({ code: 'TST-1', name: 'Synthetic', is_package: false, sort_order: 1 }),
+  'app.order_tests': () => ({
+    snapshot: JSON.stringify({ code: 'TST-1', name: 'Synthetic', kind: 'number', ranges: [] }),
+    specimen: 'Serum',
+    sort_order: 1,
+  }),
+  'app.invoices': () => ({
+    invoice_number: `INV-${randomUUID()}`,
+    payment_mode: 'credit',
+    issue_date: '2026-01-01',
+    total: '100.00',
+    created_by: '00000000-0000-4000-8000-000000000001',
+  }),
+  'app.invoice_lines': () => ({
+    code: 'TST-1',
+    description: 'Synthetic',
+    list_price: '100.00',
+    price: '100.00',
+    sort_order: 1,
+  }),
   'app.tenant_counters': () => ({ kind: 'patient', period: 0, last_value: 1 }),
   // P0-10a. Work a lab's change asks for. sealed is opaque to the database.
   'app.outbox': () => ({

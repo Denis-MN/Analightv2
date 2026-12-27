@@ -51,6 +51,7 @@ const booking = (n: number, over: Partial<Booking> = {}): Booking => ({
   tests: [],
   notes: null,
   cancelReason: null,
+  visitId: null,
   version: 1,
   ...over,
 });
