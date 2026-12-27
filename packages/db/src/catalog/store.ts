@@ -248,9 +248,10 @@ export async function activeTests(tx: TenantDb, ids: readonly string[]): Promise
   return new Set(found.map((r) => r['id'] as string));
 }
 
-async function setPrice(tx: TenantDb, id: string, price: string | null): Promise<void> {
+/** True when it is another price than before. */
+async function setPrice(tx: TenantDb, id: string, price: string | null): Promise<boolean> {
   // Nothing to write when it is the same, or when there never was one.
-  await tx.execute(
+  const r = await tx.execute(
     sql`INSERT INTO app.catalog_prices (tenant_id, catalog_item_id, number, amount, set_by)
         SELECT app.current_tenant_id(), ${id}, coalesce(now.number, 0) + 1,
                ${price}::numeric, app.current_user_id()
@@ -259,6 +260,7 @@ async function setPrice(tx: TenantDb, id: string, price: string | null): Promise
                               WHERE catalog_item_id = ${id} ORDER BY number DESC LIMIT 1) now ON true
          WHERE now.amount IS DISTINCT FROM ${price}::numeric`,
   );
+  return r.rowCount === 1;
 }
 
 const decimalsOf = (r: Range): number =>
@@ -346,14 +348,15 @@ export async function importTargets(tx: TenantDb): Promise<ImportTarget[]> {
 export type ImportDetails = Shared & Pick<ItemDetails, 'explanation'>;
 
 /**
- * Adds and changes tests in a few statements, however many there are. false: one
+ * Adds and changes tests in a few statements, however many there are. null: one
  * of them changed since it was read, so the caller must undo everything.
+ * Otherwise, how many of the updated ones got another price.
  */
 export async function importItems(
   tx: TenantDb,
   adds: readonly (ImportDetails & { readonly id: string })[],
   updates: readonly (ImportDetails & { readonly id: string; readonly version: number })[],
-): Promise<boolean> {
+): Promise<number | null> {
   const list = (items: readonly object[]): SQL =>
     sql`jsonb_to_recordset(${JSON.stringify(items)}::jsonb) AS r (id uuid, code text, name text,
           kind text, "categoryId" uuid, "subcategoryId" uuid, unit text, specimen text,
@@ -375,9 +378,10 @@ export async function importItems(
           FROM ${list(updates)}
          WHERE i.id = r.id AND i.version = r.version`,
   );
-  if (changed.rowCount !== updates.length) return false;
+  if (changed.rowCount !== updates.length) return null;
   // As setPrice(): only where it is another price than now.
-  await tx.execute(
+  const priced = await rows(
+    tx,
     sql`INSERT INTO app.catalog_prices (tenant_id, catalog_item_id, number, amount, set_by)
         SELECT app.current_tenant_id(), r.id, coalesce(now.number, 0) + 1, r.price,
                app.current_user_id()
@@ -385,9 +389,11 @@ export async function importItems(
           LEFT JOIN LATERAL (SELECT p.number, p.amount FROM app.catalog_prices p
                               WHERE p.catalog_item_id = r.id
                               ORDER BY p.number DESC LIMIT 1) now ON true
-         WHERE now.amount IS DISTINCT FROM r.price`,
+         WHERE now.amount IS DISTINCT FROM r.price
+        RETURNING catalog_item_id AS id`,
   );
-  return true;
+  const existing = new Set(updates.map((u) => u.id));
+  return priced.filter((p) => existing.has(p['id'] as string)).length;
 }
 
 /** That it happened. Also its one entry in the audit log. */
@@ -451,10 +457,9 @@ export async function updatePrice(
   id: string,
   price: string | null,
   version: number,
-): Promise<boolean> {
-  if (!(await nextVersion(tx, id, version))) return false;
-  await setPrice(tx, id, price);
-  return true;
+): Promise<'conflict' | 'same' | 'changed'> {
+  if (!(await nextVersion(tx, id, version))) return 'conflict';
+  return (await setPrice(tx, id, price)) ? 'changed' : 'same';
 }
 
 /** False when it already is, or isn't there. */

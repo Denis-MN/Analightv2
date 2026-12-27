@@ -296,6 +296,38 @@ describe('a new billing email (security/17)', () => {
     await change(id, { version: 3, billingEmail: null });
     expect(identity.email.sent).toHaveLength(from + 6);
   });
+
+  it('needs a fresh code from someone with two-step sign in on (SEC-C-76)', async () => {
+    const { lab, finance, url, add } = await setUp();
+    const { id } = await add();
+    const from = identity.email.sent.length;
+    const later = (body: object) =>
+      send(app, {
+        method: 'PATCH',
+        url: `/api/v1${url}/${id}`,
+        user: finance.id,
+        payload: body,
+        headers: { [MFA_AGE_HEADER]: '3600' },
+      });
+    await asOwner(
+      lab,
+      sql`INSERT INTO identity.mfa_factors (user_id, secret_enc, key_id, enabled_at)
+          VALUES (${finance.id}, repeat('A', 60), 'test', now())`,
+    );
+    for (const billingEmail of ['billing2@example.test', null]) {
+      expect(code(await later({ version: 1, billingEmail }))).toBe('MFA_REQUIRED');
+    }
+    expect(identity.email.sent).toHaveLength(from);
+    // Anything else, with the address as it was, needs none.
+    const same = await later({ version: 1, billingEmail: 'billing1@example.test', termsDays: 45 });
+    expect(same.statusCode, same.body).toBe(200);
+    await asOwner(
+      lab,
+      sql`UPDATE identity.mfa_factors SET enabled_at = NULL WHERE user_id = ${finance.id}`,
+    );
+    const without = await later({ version: 2, billingEmail: 'billing2@example.test' });
+    expect(without.statusCode, without.body).toBe(200);
+  });
 });
 
 describe('who usually pays for a patient (REQ-PRV-02, REQ-PAT-01)', () => {

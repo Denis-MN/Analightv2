@@ -175,6 +175,19 @@ function words(email: Email): { subject: string; body: string[] } {
           "If it is wrong, correct it and talk to the person named above. If that person didn't make the change, they should set a new password at once.",
         ],
       };
+    case 'prices_changed': {
+      const n = email.prices.toLocaleString('en-GB');
+      const what = email.prices === 1 ? '1 price' : `${n} prices`;
+      return {
+        subject: "Prices in your lab's catalogue were changed",
+        body: [
+          `${quiet(email.changedBy)} changed ${what} in ${quiet(email.labName)}'s catalogue${email.byImport ? ' by importing a file' : ''}.`,
+          when(email.at),
+          'Every Lab Admin gets this email. If you did not expect the change, open Catalogue and check the prices now.',
+          "If something is wrong, correct it and talk to the person named above. If that person didn't make the change, they should set a new password at once.",
+        ],
+      };
+    }
     case 'lab_admin_lost': {
       const [who, by, lab] = [quiet(email.adminName), quiet(email.changedBy), quiet(email.labName)];
       const happened = {

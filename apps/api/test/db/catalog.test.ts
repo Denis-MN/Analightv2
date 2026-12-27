@@ -21,6 +21,7 @@ import {
 let db: Database;
 let ownerDb: Database;
 let app: FastifyInstance;
+let identity: ReturnType<typeof testIdentity>;
 
 function testUrl(key: 'DATABASE_TEST_OWNER_URL' | 'DATABASE_TEST_URL'): string {
   const value = process.env[key];
@@ -44,12 +45,13 @@ async function newLab(status = 'active'): Promise<string> {
   );
   return id;
 }
+const emailOf = (id: string): string => `person-${id.slice(0, 8)}@example.test`;
 async function join(lab: string, ...roles: RoleKey[]): Promise<string> {
   const id = randomUUID();
   await asOwner(
     lab,
     sql`INSERT INTO identity.users (id, email, full_name, email_verified_at)
-        VALUES (${id}, ${`person-${id.slice(0, 8)}@example.test`}, 'Test User 1', now())`,
+        VALUES (${id}, ${emailOf(id)}, 'Test User 1', now())`,
   );
   const [m] = await asOwner(
     lab,
@@ -150,9 +152,10 @@ async function setUp(status = 'active') {
 beforeAll(async () => {
   db = createDatabase({ connectionString: testUrl('DATABASE_TEST_URL'), max: 4 });
   ownerDb = createDatabase({ connectionString: testUrl('DATABASE_TEST_OWNER_URL'), max: 2 });
+  identity = testIdentity(db);
   app = buildApp({
     database: db,
-    identity: testIdentity(db),
+    identity,
     storage: new MemoryStorage(),
     pictures: testPictures,
     authenticator: headerSessions,
@@ -408,6 +411,40 @@ describe('importing a CSV file (REQ-CAT-06, D-110)', () => {
     ]);
   });
 
+  it('tells every Lab Admin how many prices it changed, and nothing else (SEC-C-75)', async () => {
+    const { lab, admin, add, save } = await importing();
+    const second = await join(lab, 'lab_admin');
+    await join(lab, 'finance_officer');
+    await add();
+    await add({ code: 'TST-2', price: null });
+    await add({ code: 'TST-3' });
+    const from = identity.email.sent.length;
+    // The same price, and a new test with one, are not a change.
+    const same = csv(line('TST-1', '1500.00', 'Synthetic new name'), line('TST-4'));
+    expect((await save(same, { update: true, added: 1, updated: 1 })).statusCode).toBe(200);
+    expect(identity.email.sent).toHaveLength(from);
+
+    const file = csv(line('TST-1', '250'), line('TST-2', '300'), line('TST-3', '1500'), line('TST-5')); // prettier-ignore
+    expect(code(await save(file, { update: true, added: 9, updated: 3 }))).toBe(
+      'CATALOG_IMPORT_CHANGED',
+    );
+    expect(identity.email.sent).toHaveLength(from);
+    const r = await save(file, { update: true, added: 1, updated: 3 });
+    expect(r.statusCode, r.body).toBe(200);
+    const sent = identity.email.sent.slice(from);
+    expect(sent.map((m) => m.to).sort()).toEqual([admin, second].map(emailOf).sort());
+    for (const m of sent) {
+      expect(m).toMatchObject({
+        kind: 'prices_changed',
+        labName: 'Test Lab A',
+        changedBy: 'Test User 1',
+        prices: 2,
+        byImport: true,
+      });
+      expect(JSON.stringify(m)).not.toMatch(/TST-|Synthetic|250|300/);
+    }
+  });
+
   it('saves nothing when one row is wrong, and names it', async () => {
     const { check, save, codes } = await importing();
     const file = csv(line('TST-1'), line('TST-2', 'lots'), line('TST-3', '5', '=1+1'));
@@ -459,7 +496,7 @@ describe('importing a CSV file (REQ-CAT-06, D-110)', () => {
         return target && catalog.importItems(tx, [], [{ ...target, version: 99 }]);
       },
     );
-    expect(lost).toBe(false);
+    expect(lost).toBeNull();
   });
 
   it('takes a full file in one go, and no more than the catalogue holds', async () => {
@@ -539,6 +576,30 @@ describe('who may change what (REQ-ACC-24, REQ-CMP-01)', () => {
            WHERE entity_type = 'catalog_prices' AND actor_user_id = ${desk}`,
     );
     expect(events).toEqual([{ n: 1 }]);
+  });
+
+  it("emails Lab Admins about someone else's price change, not their own (SEC-C-75)", async () => {
+    const { lab, admin, url, add } = await setUp();
+    const { id } = await add();
+    const desk = await join(lab, 'receptionist');
+    await asOwner(
+      lab,
+      sql`INSERT INTO app.membership_permission_grants
+            (tenant_id, membership_id, permission, reason, granted_by)
+          SELECT ${lab}, m.id, 'catalog.manage', 'Synthetic reason', ${admin}
+            FROM app.memberships m WHERE m.user_id = ${desk}`,
+    );
+    const set = (who: string, version: number, price: string) =>
+      call(who, 'PUT', `${url}/items/${id}/price`, { version, price });
+    const from = identity.email.sent.length;
+    expect((await set(admin, 1, '1600')).statusCode).toBe(200);
+    expect((await set(desk, 2, '1600.00')).statusCode).toBe(200);
+    expect(code(await set(desk, 1, '1700'))).toBe('VERSION_CONFLICT');
+    expect(identity.email.sent).toHaveLength(from);
+    expect((await set(desk, 3, '1700')).statusCode).toBe(200);
+    expect(identity.email.sent.slice(from)).toMatchObject([
+      { kind: 'prices_changed', to: emailOf(admin), prices: 1, byImport: false },
+    ]);
   });
 
   it('can be set up before the licence is checked, and only read when suspended', async () => {
