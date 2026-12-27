@@ -10,8 +10,9 @@ import {
   type ProviderKind,
   type ResponseOf,
 } from '@labflow/contracts';
-import { providers, type TenantDb } from '@labflow/db';
+import { providers, tenancy, type TenantDb } from '@labflow/db';
 import { AppError } from '../http/errors.js';
+import { isMfaFresh } from '../http/guards.js';
 import type { addRoute, RouteDeps } from '../http/routes.js';
 import type { EmailQueue } from '../identity/email.js';
 import { tellAdmins } from './tell-admins.js';
@@ -67,15 +68,23 @@ export function registerProviderRoutes(
 
   add(app, deps, getProvider, ({ db, params }) => view(db, params.providerId));
 
-  add(app, deps, updateProvider, async ({ db, params, body, lab }) => {
+  add(app, deps, updateProvider, async ({ db, params, body, lab, session }) => {
     const { version, ...changes } = body;
     const before = await found(db, params.providerId);
+    const newEmail =
+      changes.billingEmail !== undefined && changes.billingEmail !== before.billingEmail;
+    // Invoices with patient names go there, so a stolen open session must not
+    // move it: a fresh code when two-step is on (SEC-C-76).
+    if (newEmail && !isMfaFresh(session)) {
+      const own = await tenancy.getMember(db, lab.membershipId);
+      if (!own || own.mfaEnabled) throw new AppError('MFA_REQUIRED');
+    }
     if (!(await saving(() => providers.updateProvider(db, before.id, changes, version)))) {
       throw new AppError('VERSION_CONFLICT');
     }
     // Patient names and amounts go to this address, so a change is never quiet
     // (security/17 section 4). The email doesn't hold the addresses.
-    if (changes.billingEmail !== undefined && changes.billingEmail !== before.billingEmail) {
+    if (newEmail) {
       const providerName = changes.name ?? before.name;
       await tellAdmins(
         db,

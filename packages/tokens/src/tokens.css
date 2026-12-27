@@ -32,6 +32,8 @@
   --badge-blue-fg: #0b5fa0;
   --badge-violet-bg: #f5f3ff;
   --badge-violet-fg: #5b21b6;
+  --badge-teal-bg: #e6f6f4;
+  --badge-teal-fg: #115e59;
   --badge-neutral-bg: var(--surface-sunken);
   --badge-neutral-fg: #334155;
   --flag-low: var(--info);

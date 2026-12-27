@@ -40,6 +40,8 @@
   --color-badge-blue-fg: var(--badge-blue-fg);
   --color-badge-violet-bg: var(--badge-violet-bg);
   --color-badge-violet-fg: var(--badge-violet-fg);
+  --color-badge-teal-bg: var(--badge-teal-bg);
+  --color-badge-teal-fg: var(--badge-teal-fg);
   --color-badge-neutral-bg: var(--badge-neutral-bg);
   --color-badge-neutral-fg: var(--badge-neutral-fg);
   --radius-sm: var(--radius-sm);

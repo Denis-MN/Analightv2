@@ -27,7 +27,9 @@ import {
 import { catalog, type TenantDb } from '@labflow/db';
 import { ImportFileError, planImport, readImport, type ImportPlan } from '../catalog-import.js';
 import { AppError } from '../http/errors.js';
-import type { addRoute, RouteDeps } from '../http/routes.js';
+import type { addRoute, LabContext, RouteDeps } from '../http/routes.js';
+import type { EmailQueue } from '../identity/email.js';
+import { tellAdmins } from './tell-admins.js';
 
 type Details = BodyOf<typeof createCatalogItem>;
 
@@ -64,8 +66,18 @@ async function saving<T>(work: () => Promise<T>): Promise<T> {
 export function registerCatalogRoutes(
   app: FastifyInstance,
   deps: RouteDeps,
+  email: EmailQueue,
   add: typeof addRoute,
 ): void {
+  /** SEC-C-75. How many, never which or how much. */
+  const tellPrices = (db: TenantDb, me: LabContext, prices: number, byImport: boolean) =>
+    tellAdmins(db, email, me, ({ by, ...rest }) => ({
+      kind: 'prices_changed',
+      ...rest,
+      changedBy: by,
+      prices,
+      byImport,
+    }));
   const found = async (db: TenantDb, id: string): Promise<catalog.Item> => {
     const item = await catalog.getItem(db, id);
     if (!item) throw new AppError('NOT_FOUND');
@@ -163,11 +175,12 @@ export function registerCatalogRoutes(
     return view(db, params.itemId);
   });
 
-  add(app, deps, setCatalogPrice, async ({ db, params, body }) => {
+  add(app, deps, setCatalogPrice, async ({ db, params, body, lab }) => {
     await found(db, params.itemId);
-    if (!(await catalog.updatePrice(db, params.itemId, body.price, body.version))) {
-      throw new AppError('VERSION_CONFLICT');
-    }
+    const done = await catalog.updatePrice(db, params.itemId, body.price, body.version);
+    if (done === 'conflict') throw new AppError('VERSION_CONFLICT');
+    // A Lab Admin's own change is only audited.
+    if (done === 'changed' && !lab.roles.has('lab_admin')) await tellPrices(db, lab, 1, false);
     return view(db, params.itemId);
   });
 
@@ -221,7 +234,7 @@ export function registerCatalogRoutes(
     return made;
   };
   add(app, deps, checkCatalogImport, async ({ db, body }) => (await plan(db, body)).answer);
-  add(app, deps, importCatalog, async ({ db, body }) => {
+  add(app, deps, importCatalog, async ({ db, body, lab }) => {
     const { answer, adds, updates } = await plan(db, body);
     const { added, updated, wrong } = answer;
     // Only what the person was shown is saved, and never a part of it.
@@ -229,16 +242,17 @@ export function registerCatalogRoutes(
       throw new AppError('CATALOG_IMPORT_CHANGED');
     }
     const fresh = adds.map((item) => ({ ...item, id: randomUUID() }));
-    let saved: boolean;
+    let prices: number | null;
     try {
-      saved = await catalog.importItems(db, fresh, updates);
+      prices = await catalog.importItems(db, fresh, updates);
     } catch (error) {
       // Someone added a test with one of these codes at the same moment.
       if (catalog.catalogRefusal(error) === null) throw error;
-      saved = false;
+      prices = null;
     }
-    if (!saved) throw new AppError('CATALOG_IMPORT_CHANGED');
+    if (prices === null) throw new AppError('CATALOG_IMPORT_CHANGED');
     await catalog.recordImport(db, { fileName: body.fileName, added, updated });
+    if (prices > 0) await tellPrices(db, lab, prices, true);
     return { added, updated, ids: [...fresh, ...updates].map((i) => i.id) };
   });
 

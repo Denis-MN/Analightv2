@@ -5,8 +5,7 @@ import { Badge } from '../../shared/ui/surface.js';
 const TONES = {
   insurance: 'blue',
   hospital: 'violet',
-  // Teal in W-33. The design tokens have no teal yet.
-  clinic: 'neutral',
+  clinic: 'teal',
   doctor: 'neutral',
 } as const;
 
