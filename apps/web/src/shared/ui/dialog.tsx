@@ -15,6 +15,9 @@ const PLACES = {
     'top-1/2 left-1/2 max-h-[calc(100vh-32px)] w-[440px] -translate-x-1/2 -translate-y-1/2 rounded-lg',
   wide: 'top-1/2 left-1/2 max-h-[calc(100vh-32px)] w-[640px] -translate-x-1/2 -translate-y-1/2 rounded-lg',
   form: 'top-1/2 left-1/2 max-h-[calc(100vh-32px)] w-[680px] -translate-x-1/2 -translate-y-1/2 rounded-lg',
+  // Results: the list of tests and the one being typed (W-08).
+  entry:
+    'top-1/2 left-1/2 max-h-[calc(100vh-32px)] w-[860px] -translate-x-1/2 -translate-y-1/2 rounded-lg',
   side: 'inset-y-0 right-0 w-[480px]',
   // Wide enough for a table. A dialog where there is no room beside it.
   sheet:

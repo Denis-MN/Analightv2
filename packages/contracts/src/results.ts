@@ -73,7 +73,8 @@ const visitFields = {
   visitId: z.uuid(),
   visitNumber: z.string(),
   patient,
-  orderedAt: z.iso.datetime(),
+  /** The day and the time in the lab. */
+  ordered: moment,
   collected: moment,
   /** Who asked for the tests. null: the patient ("Self"). */
   requestedBy: z.string().nullable(),

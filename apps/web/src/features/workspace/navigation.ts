@@ -8,6 +8,7 @@ import {
   FlaskConical,
   Handshake,
   LayoutDashboard,
+  Microscope,
   Settings,
   Users,
   type LucideIcon,
@@ -48,6 +49,14 @@ export const NAV_ITEMS: readonly NavItem[] = [
     group: 'Front desk',
     icon: CalendarDays,
     permission: 'bookings.read',
+    shipped: true,
+  },
+  {
+    key: 'workbench',
+    label: 'Workbench',
+    group: 'Laboratory',
+    icon: Microscope,
+    permission: 'results.read',
     shipped: true,
   },
   {

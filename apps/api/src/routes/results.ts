@@ -44,7 +44,7 @@ const visitView = (v: results.BenchVisit) => {
       sex: patient.sex as Sex,
       age: ageFrom(ageMonths, ageEstimated),
     },
-    orderedAt: v.orderedAt.toISOString(),
+    ordered: v.ordered,
     collected: v.collected,
     requestedBy: v.requestedBy,
   };

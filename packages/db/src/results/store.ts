@@ -27,7 +27,7 @@ export interface BenchVisit {
     readonly ageMonths: number;
     readonly ageEstimated: boolean;
   };
-  readonly orderedAt: Date;
+  readonly ordered: { readonly date: string; readonly time: string };
   readonly collected: { readonly date: string; readonly time: string };
   readonly requestedBy: string | null;
 }
@@ -79,7 +79,9 @@ export interface BenchTest {
   } | null;
 }
 
-const VISIT = sql`v.id AS visit_id, v.visit_number, v.opened_at, v.requested_by,
+const VISIT = sql`v.id AS visit_id, v.visit_number, v.requested_by,
+  to_char(v.opened_at AT TIME ZONE ${ZONE}, 'YYYY-MM-DD') AS opened_day,
+  to_char(v.opened_at AT TIME ZONE ${ZONE}, 'HH24:MI') AS opened_time,
   to_char(v.collected_at AT TIME ZONE ${ZONE}, 'YYYY-MM-DD') AS collected_day,
   to_char(v.collected_at AT TIME ZONE ${ZONE}, 'HH24:MI') AS collected_time,
   p.id AS patient_id, p.patient_number, p.full_name, p.sex, p.birth_estimated,
@@ -98,7 +100,7 @@ const visitOf = (r: Row): BenchVisit => ({
     ageMonths: Math.max(0, r['age_months'] as number),
     ageEstimated: r['birth_estimated'] === true,
   },
-  orderedAt: time(r['opened_at']),
+  ordered: { date: r['opened_day'] as string, time: r['opened_time'] as string },
   collected: { date: r['collected_day'] as string, time: r['collected_time'] as string },
   requestedBy: r['requested_by'] as string | null,
 });
