@@ -10,13 +10,15 @@
 import { execFileSync } from 'node:child_process';
 import { createPrivateKey, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import {
-  appendFileSync,
+  closeSync,
   existsSync,
   mkdirSync,
+  openSync,
   readFileSync,
   renameSync,
   rmSync,
   writeFileSync,
+  writeSync,
 } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -119,14 +121,29 @@ const asLines = (settings) =>
     .map(([k, v]) => `${k}=${v}\n`)
     .join('');
 
-function setup() {
-  if (existsSync(settingsFile)) {
-    // A folder made before D-116 gets the new key, and keeps the rest.
-    if (!/^ERASE_ACCESS_KEY=/m.test(readFileSync(settingsFile, 'utf8'))) {
-      appendFileSync(settingsFile, asLines(eraseKey()));
-    }
-    return;
+/** False: there are no settings yet. */
+function keepsSettings() {
+  let file;
+  try {
+    file = openSync(settingsFile, 'r+');
+  } catch (error) {
+    if (error.code === 'ENOENT') return false;
+    throw error;
   }
+  try {
+    // A folder made before D-116 gets the new key, and keeps the rest. Read first, so
+    // the key goes at the end.
+    if (!/^ERASE_ACCESS_KEY=/m.test(readFileSync(file, 'utf8'))) {
+      writeSync(file, asLines(eraseKey()));
+    }
+  } finally {
+    closeSync(file);
+  }
+  return true;
+}
+
+function setup() {
+  if (keepsSettings()) return;
   // Made aside and renamed, so a half made folder is never used.
   const dir = path.join(root, '.prod.new');
   rmSync(dir, { recursive: true, force: true });
