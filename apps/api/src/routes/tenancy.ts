@@ -40,6 +40,7 @@ import {
   updateLabSettings,
   updateMember,
   type AddonPermission,
+  type ApprovalMode,
   type Permission,
   type RoleKey,
   type TenantStatus,
@@ -87,10 +88,14 @@ const status = (s: string): TenantStatus => {
 };
 
 /** Roles that can approve or check results. Losing the last holder needs confirmation (W-19). */
-const APPROVER_PERMISSIONS: readonly Permission[] = ['results.approve', 'results.check'];
-const canApprove = (held: readonly string[]): boolean => {
+const APPROVERS: Readonly<Record<ApprovalMode, readonly (readonly Permission[])[]>> = {
+  single: [['results.approve', 'results.check']],
+  // Each step needs somebody (REQ-SET-09).
+  two_step: [['results.check'], ['results.approve']],
+};
+const holdsOneOf = (held: readonly string[], keys: readonly Permission[]): boolean => {
   const p = permissionsOf(roles(held));
-  return APPROVER_PERMISSIONS.some((k) => p.has(k));
+  return keys.some((k) => p.has(k));
 };
 
 function labSummary(lab: Lab) {
@@ -175,10 +180,15 @@ async function checkLoss(
   if (losesAdmin && !others.some((m) => m.roles.includes('lab_admin'))) {
     throw new AppError('LAST_LAB_ADMIN');
   }
-  const losesApproval = canApprove(target.roles) && !canApprove(after ?? []);
-  if (losesApproval && !others.some((m) => canApprove(m.roles)) && confirmLastApprover !== true) {
-    throw new AppError('LAST_APPROVER');
-  }
+  if (confirmLastApprover === true) return;
+  const { mode } = await labSettings.getApproval(db);
+  const leavesNobody = APPROVERS[mode].some(
+    (keys) =>
+      holdsOneOf(target.roles, keys) &&
+      !holdsOneOf(after ?? [], keys) &&
+      !others.some((m) => holdsOneOf(m.roles, keys)),
+  );
+  if (leavesNobody) throw new AppError('LAST_APPROVER');
 }
 
 /**

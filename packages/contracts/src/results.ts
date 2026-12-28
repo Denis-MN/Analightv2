@@ -2,7 +2,7 @@
 // W-08, and the history drawer of W-10.
 //
 // Every route here needs results.read or results.enter, so Finance and the front
-// desk never reach one (REQ-ACC-23). Approving and sending back come with P1-10.
+// desk never reach one (REQ-ACC-23). Approving and sending back are in approvals.ts.
 import { z } from 'zod';
 import type { TestRange } from './catalog.js';
 import { age, SEXES } from './patients.js';
@@ -61,6 +61,10 @@ const usedRange = z.strictObject({
   veryLow: limit,
   veryHigh: limit,
 });
+/** pending: no result yet. check, approve: waits for that step. returned: sent back. */
+export const TEST_STAGES = ['pending', 'check', 'approve', 'returned', 'released'] as const;
+export type TestStage = (typeof TEST_STAGES)[number];
+
 const patient = z.strictObject({
   id: z.uuid(),
   patientNumber: z.string(),
@@ -69,7 +73,7 @@ const patient = z.strictObject({
   /** On the day the sample was taken. */
   age,
 });
-const visitFields = {
+export const visitFields = {
   visitId: z.uuid(),
   visitNumber: z.string(),
   patient,
@@ -79,7 +83,7 @@ const visitFields = {
   /** Who asked for the tests. null: the patient ("Self"). */
   requestedBy: z.string().nullable(),
 };
-const flag = z.enum(RESULT_FLAGS).nullable();
+export const flag = z.enum(RESULT_FLAGS).nullable();
 const version = z.strictObject({
   version: z.number().int(),
   value: z.string(),
@@ -88,6 +92,16 @@ const version = z.strictObject({
   note: z.string().nullable(),
   enteredBy: z.string().nullable(),
   enteredAt: z.iso.datetime(),
+  /** What happened to this version since, oldest first (REQ-LAB-07, REQ-LAB-15). */
+  steps: z.array(
+    z.strictObject({
+      step: z.enum(['check', 'approve', 'return']),
+      by: z.string().nullable(),
+      at: z.iso.datetime(),
+      /** return only: what the Technician should do. */
+      comment: z.string().nullable(),
+    }),
+  ),
 });
 
 const read = { kind: 'lab', permission: 'results.read' } as const;
@@ -97,12 +111,12 @@ export const listWorklist = defineRoute({
   method: 'GET',
   path: '/labs/:labId/worklist',
   summary:
-    'The bench, by visit, oldest first (REQ-LAB-01). pending: every visit with a test still to do, whatever day it is from, so none is forgotten. completed: finished in those days. all: ordered in those days. Up to seven days, in the lab, both included. No result values. Every list is recorded with how many it showed. One that ends before yesterday counts toward the 3,000 patients an hour of the search (SEC-C-74).',
+    'The bench, by visit, oldest first (REQ-LAB-01). pending: every visit with a test still to do, whatever day it is from, so none is forgotten. returned: every visit with a result sent back, whatever day. completed: finished in those days. all: ordered in those days. Up to seven days, in the lab, both included. No result values. Every list is recorded with how many it showed. One that ends before yesterday counts toward the 3,000 patients an hour of the search (SEC-C-74).',
   access: read,
   recordsItself: true,
   query: z.strictObject({
-    status: z.enum(['pending', 'completed', 'all']),
-    /** Not for pending. */
+    status: z.enum(['pending', 'returned', 'completed', 'all']),
+    /** Only for completed and all. */
     from: z.iso.date().optional(),
     to: z.iso.date().optional(),
   }),
@@ -113,6 +127,7 @@ export const listWorklist = defineRoute({
       pending: z.number().int(),
       /** When the oldest of them was ordered. */
       oldest: z.iso.datetime().nullable(),
+      returned: z.number().int(),
       completedToday: z.number().int(),
     }),
     /** There are more than fit in one answer. */
@@ -131,7 +146,8 @@ export const listWorklist = defineRoute({
                 name: z.string(),
                 categoryId: z.uuid(),
                 specimen: z.string(),
-                status: z.enum(['pending', 'entered']),
+                /** entered: with a result, wherever it is after that. */
+                status: z.enum(['pending', 'entered', 'returned']),
               }),
             ),
           }),
@@ -146,7 +162,7 @@ export const getVisitResults = defineRoute({
   method: 'GET',
   path: '/labs/:labId/visits/:visitId/results',
   summary:
-    'The tests of one visit in order, each with the range for this patient, the result now and the one before (W-08). Cancelled orders are left out. Every look is recorded (SEC-B-15).',
+    'The tests of one visit in order, each with the range for this patient, the result now and the one before (W-08, W-09). Cancelled orders are left out. Every look is recorded (SEC-B-15).',
   access: read,
   recordsView: true,
   response: z.strictObject({
@@ -163,9 +179,10 @@ export const getVisitResults = defineRoute({
         specimen: z.string(),
         /** For the patient's sex and age. null: a result shows without a flag. */
         range: usedRange.nullable(),
+        stage: z.enum(TEST_STAGES),
         /** null: pending. */
         result: version.nullable(),
-        /** The same test of the same patient, from the visit before. */
+        /** The same test of the same patient, from the visit before. Never one sent back. */
         previous: z
           .strictObject({
             value: z.string(),
@@ -186,7 +203,7 @@ export const setResult = defineRoute({
   method: 'PUT',
   path: `${TEST}/result`,
   summary:
-    'Enters a result, or changes it. Each save is a new version (REQ-LAB-06). version: the one on the screen, 0 for none. VERSION_CONFLICT when someone saved another in the meantime. Sending the same again after a lost answer is fine and saves nothing twice. The server works out the flag.',
+    'Enters a result, or changes it. Each save is a new version (REQ-LAB-06). version: the one on the screen, 0 for none. VERSION_CONFLICT when someone saved another in the meantime. Sending the same again after a lost answer is fine and saves nothing twice. A result that was sent back needs a new version, even with the same value (REQ-LAB-15). An approved one is refused. The server works out the flag.',
   access: { kind: 'lab', permission: 'results.enter' },
   body: z.strictObject({
     version: z.number().int().min(0),
@@ -196,7 +213,8 @@ export const setResult = defineRoute({
     /** The person checked a value beyond the critical limits. Refused without it. */
     confirmed: z.boolean(),
   }),
-  response: z.strictObject({ version: z.number().int(), flag }),
+  /** stage: what it waits for now, under the steps of the lab. */
+  response: z.strictObject({ version: z.number().int(), flag, stage: z.enum(TEST_STAGES) }),
 });
 
 export const listResultVersions = defineRoute({

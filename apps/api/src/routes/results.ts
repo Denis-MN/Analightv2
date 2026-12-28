@@ -34,7 +34,7 @@ const wrong = (pointer: string, code: string, message: string): AppError => {
   return new AppError('VALIDATION_FAILED', [error]);
 };
 
-const visitView = (v: results.BenchVisit) => {
+export const visitView = (v: results.BenchVisit) => {
   const { ageMonths, ageEstimated, ...patient } = v.patient;
   return {
     visitId: v.visitId,
@@ -53,6 +53,7 @@ const versionView = (r: results.ResultVersion): VersionView => ({
   ...r,
   flag: r.flag as VersionView['flag'],
   enteredAt: r.enteredAt.toISOString(),
+  steps: r.steps.map((s) => ({ ...s, at: s.at.toISOString() })),
 });
 const rangeOf = ({ kind, ranges, patient }: results.BenchTest & results.BenchVisit) =>
   kind === 'number' ? rangeFor(ranges, patient.sex as Sex, patient.ageMonths) : null;
@@ -88,6 +89,7 @@ export function registerResultRoutes(
         counts: {
           pending: found.pending,
           oldest: found.oldest?.toISOString() ?? null,
+          returned: found.returned,
           completedToday: found.completedToday,
         },
         more: found.visits.length > WORKLIST_MOST,
@@ -95,9 +97,9 @@ export function registerResultRoutes(
       };
       return { shown: data.length, answer };
     };
-    if (status === 'pending') {
+    if (status === 'pending' || status === 'returned') {
       if (from !== undefined || to !== undefined) {
-        throw wrong('/query/from', 'not_for_pending', 'Pending shows every day.');
+        throw wrong('/query/from', 'shows_every_day', 'This list shows every day.');
       }
       return (await look({ status })).answer;
     }
@@ -129,6 +131,7 @@ export function registerResultRoutes(
         unit: t.unit,
         specimen: t.specimen,
         range: rangeOf(t),
+        stage: t.stage,
         result: t.result && versionView(t.result),
         previous: t.previous && {
           ...t.previous,
@@ -157,7 +160,8 @@ export function registerResultRoutes(
     });
     if (saved === 'conflict') throw new AppError('VERSION_CONFLICT');
     if (saved === 'cancelled') throw new AppError('ORDER_STATE_CONFLICT');
-    return { version: saved, flag };
+    if (saved === 'released') throw new AppError('RESULT_RELEASED');
+    return { version: saved, flag, stage: await results.stageOf(db, orderTestId) };
   });
 
   add(app, deps, listResultVersions, async ({ db, params: { orderTestId } }) => {

@@ -210,11 +210,57 @@ export async function saveRoles(
   tx: TenantDb,
   values: RoleValues,
   version: number,
-): Promise<'saved' | 'conflict' | 'in_use'> {
+): Promise<'saved' | 'conflict' | 'in_use' | 'checks'> {
   try {
     return (await write(tx, ROLES, values, version)) ? 'saved' : 'conflict';
   } catch (error) {
-    if (brokenConstraint(error) === 'lab_role_settings_in_use') return 'in_use';
+    const rule = brokenConstraint(error);
+    if (rule === 'lab_role_settings_in_use') return 'in_use';
+    if (rule === 'lab_role_settings_checks') return 'checks';
+    throw error;
+  }
+}
+
+export interface ApprovalValues {
+  readonly mode: 'single' | 'two_step';
+  readonly twoPeople: boolean;
+  readonly amendmentDays: number;
+  /** What this save changed the mode from. null: it left the mode alone. */
+  readonly modeBefore: 'single' | 'two_step' | null;
+}
+
+const APPROVAL: Page<ApprovalValues> = {
+  table: 'lab_approval_settings',
+  columns: {
+    mode: 'approval_mode',
+    twoPeople: 'two_people',
+    amendmentDays: 'amendment_days',
+    modeBefore: 'mode_before',
+  },
+};
+
+export async function getApproval(tx: TenantDb): Promise<ApprovalValues & PageState> {
+  return (
+    (await read(tx, APPROVAL)) ?? {
+      mode: 'single',
+      twoPeople: false,
+      amendmentDays: 30,
+      modeBefore: null,
+      ...NOT_SAVED,
+    }
+  );
+}
+
+/** Anything but 'saved' ends the transaction: throw, so it rolls back. */
+export async function saveApproval(
+  tx: TenantDb,
+  values: ApprovalValues,
+  version: number,
+): Promise<'saved' | 'conflict' | 'no_lab_manager'> {
+  try {
+    return (await write(tx, APPROVAL, values, version)) ? 'saved' : 'conflict';
+  } catch (error) {
+    if (brokenConstraint(error) === 'lab_approval_settings_lab_manager') return 'no_lab_manager';
     throw error;
   }
 }

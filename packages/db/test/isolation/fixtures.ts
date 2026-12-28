@@ -84,6 +84,11 @@ export const FIXTURES: Readonly<Record<string, FixtureEntry>> = {
   }),
   // P1-02a. One row per lab for each settings page.
   'app.lab_security_settings': () => ({ updated_by: '00000000-0000-4000-8000-000000000001' }),
+  // P1-10a. Two-step, so one result below can be checked and then sent back.
+  'app.lab_approval_settings': () => ({
+    approval_mode: 'two_step',
+    updated_by: '00000000-0000-4000-8000-000000000001',
+  }),
   'app.lab_payment_settings': () => ({ updated_by: '00000000-0000-4000-8000-000000000001' }),
   // P1-02c. The logo comes from the lab's own app.files row above.
   'app.lab_branding_settings': () => ({ updated_by: '00000000-0000-4000-8000-000000000001' }),
@@ -175,6 +180,17 @@ export const FIXTURES: Readonly<Record<string, FixtureEntry>> = {
     result_value: '1',
     numeric_value: 1,
     entered_by: '00000000-0000-4000-8000-000000000001',
+  }),
+  // P1-10a. The version above, checked, and then sent back. The suite makes them in
+  // this order.
+  'app.result_approvals': () => ({
+    step: 'check',
+    approved_by: '00000000-0000-4000-8000-000000000002',
+    approver_name: 'Isolation User 2',
+  }),
+  'app.result_returns': () => ({
+    comment: 'Synthetic comment',
+    returned_by: '00000000-0000-4000-8000-000000000002',
   }),
   'app.invoices': () => ({
     invoice_number: `INV-${randomUUID()}`,

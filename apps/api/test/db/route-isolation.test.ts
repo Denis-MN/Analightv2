@@ -79,7 +79,7 @@ async function newLab(): Promise<string> {
     sql`INSERT INTO app.tenants (id, slug, name, status)
         VALUES (${id}, ${`lab-${id.slice(0, 8)}`}, 'Synthetic Lab', 'active'::app.tenant_status)`,
   );
-  await addMember(id, caller, ['lab_admin', 'lab_technician']);
+  await addMember(id, caller, ['lab_admin', 'lab_technician', 'lab_manager']);
   return id;
 }
 
@@ -246,6 +246,25 @@ const RECORDS: Readonly<Record<string, (lab: string, route: string) => Promise<s
       const r = await ask('PUT', `/labs/${lab}/visits/${visit}/request-form`, body);
       expect(r.statusCode, r.body).toBe(204);
     }
+    if (route === 'approveResults' || route === 'returnResults') {
+      // Entered by someone else, in Two-step, so this caller can check it.
+      await asOwner(
+        lab,
+        sql`INSERT INTO app.lab_approval_settings (tenant_id, approval_mode, updated_by)
+            VALUES (${lab}, 'two_step', ${caller}) ON CONFLICT DO NOTHING`,
+      );
+      const [test] = await asOwner(
+        lab,
+        sql`INSERT INTO app.result_versions
+              (tenant_id, order_test_id, version_no, kind, result_value, numeric_value)
+            SELECT ${lab}, t.id, 1, 'number', '5', 5
+              FROM app.order_tests t JOIN app.orders o ON o.id = t.order_id
+             WHERE o.visit_id = ${visit} RETURNING order_test_id AS id`,
+      );
+      const tests = [{ id: String(test?.['id']), version: 1 }];
+      BODIES['approveResults'] = { step: 'check', tests };
+      BODIES['returnResults'] = { comment: 'Synthetic comment', tests };
+    }
     return visit;
   },
   categoryId: (lab) => addCategory(lab),
@@ -288,6 +307,9 @@ const BODIES: Record<string, object> = {
   renameSubcategory: { name: 'Synthetic new name' },
   // Filled in with the test's own category when the test is made.
   updateCatalogItem: {},
+  // Filled in with the visit's own test when it gets a result.
+  approveResults: {},
+  returnResults: {},
   // Filled in with a drawn page when the visit is made.
   setRequestForm: {},
 };
@@ -312,6 +334,7 @@ async function everythingIn(lab: string): Promise<unknown> {
     'app.lab_branding_settings',
     'app.lab_numbering_settings',
     'app.lab_role_settings',
+    'app.lab_approval_settings',
     'app.tenant_counters',
     'app.privacy_notices',
     'app.providers',
@@ -332,6 +355,8 @@ async function everythingIn(lab: string): Promise<unknown> {
     'app.invoice_lines',
     'app.visit_request_forms',
     'app.result_versions',
+    'app.result_approvals',
+    'app.result_returns',
     'audit.audit_events',
   ]) {
     const [name, relation] = table.split('.') as [string, string];
