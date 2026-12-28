@@ -6,6 +6,7 @@ import { recordRead } from '../audit/store.js';
 import { brokenConstraint } from '../client/errors.js';
 import type { TenantDb } from '../tenant/with-tenant.js';
 import {
+  AMENDING,
   LIVE,
   NEWEST,
   RELEASE,
@@ -32,6 +33,8 @@ export interface Waiting extends BenchVisit {
     readonly name: string;
     readonly version: number;
     readonly flag: string | null;
+    /** It would replace a released result. */
+    readonly amends: boolean;
     readonly needsOther: boolean;
   }[];
 }
@@ -89,14 +92,16 @@ export async function queue(tx: TenantDb, list: QueueList, may: May, most: numbe
     sql`SELECT ${VISIT}, q.first_at, q.last_at, q.tests,
                (SELECT count(*)::int FROM ${LIVE}
                  WHERE t.tenant_id = v.tenant_id AND o.visit_id = v.id
-                   AND t.stage IN ('pending', 'returned')) AS unfinished
+                   AND t.stage IN ('pending', 'returned')
+                   AND NOT ${AMENDING}) AS unfinished
           FROM (SELECT x.visit_id, min(x.at) AS first_at, max(x.at) AS last_at,
                        jsonb_agg(jsonb_build_object('id', x.id, 'name', x.name,
-                         'version', x.version_no, 'flag', x.flag, 'needsOther', x.needs_other)
+                         'version', x.version_no, 'flag', x.flag, 'amends', x.amends, 'needsOther', x.needs_other)
                          ORDER BY x.order_sort, x.test_sort) AS tests
                   FROM (SELECT o.visit_id, t.id, t.snapshot->>'name' AS name, r.version_no, r.flag,
                                o.sort_order AS order_sort, t.sort_order AS test_sort,
                                ${step ? NEEDS_OTHER : sql`false`} AS needs_other,
+                               r.amendment_reason IS NOT NULL AS amends,
                                coalesce(
                                  (SELECT b.returned_at FROM app.result_returns b
                                    WHERE b.tenant_id = r.tenant_id AND b.result_version_id = r.id),

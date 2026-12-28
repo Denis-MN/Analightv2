@@ -108,12 +108,15 @@ const version = z.strictObject({
   flag,
   range: usedRange.nullable(),
   note: z.string().nullable(),
+  /** Why a released result was amended (REQ-LAB-10). null: this is no amendment. */
+  reason: z.string().nullable(),
   enteredBy: z.string().nullable(),
   enteredAt: z.iso.datetime(),
   /** What happened to this version since, oldest first (REQ-LAB-07, REQ-LAB-15). */
   steps: z.array(
     z.strictObject({
-      step: z.enum(['check', 'approve', 'release', 'return']),
+      /** withdraw: an amendment that was taken back. The released version stays. */
+      step: z.enum(['check', 'approve', 'release', 'return', 'withdraw']),
       by: z.string().nullable(),
       /** release only: the designated Doctor whose name the report carries (REQ-LAB-09). */
       doctor: z.string().nullable(),
@@ -167,6 +170,8 @@ export const listWorklist = defineRoute({
                 categoryId: z.uuid(),
                 specimen: z.string(),
                 status: z.enum(BENCH_STATUSES),
+                /** An amendment is on its way. The released result still counts until then. */
+                amending: z.boolean(),
                 /** returned only: who sent it back, when, and what they ask for. */
                 sentBack: z
                   .strictObject({
@@ -214,6 +219,19 @@ export const getVisitResults = defineRoute({
         stage: z.enum(TEST_STAGES),
         /** null: pending. */
         result: version.nullable(),
+        /** The released version that `result` would replace. null: no amendment is on its way. */
+        amends: version.nullable(),
+        /** null: never released, so there is nothing to amend. */
+        amending: z
+          .strictObject({
+            /** When the lab's usual time for it ends (REQ-LAB-11). */
+            until: z.iso.datetime(),
+            /** That is still to come. */
+            open: z.boolean(),
+            /** This person may, now. */
+            allowed: z.boolean(),
+          })
+          .nullable(),
         /** The same test of the same patient, from the visit before. Never one sent back. */
         previous: z
           .strictObject({
@@ -235,7 +253,7 @@ export const setResult = defineRoute({
   method: 'PUT',
   path: `${TEST}/result`,
   summary:
-    'Enters a result, or changes it. Each save is a new version (REQ-LAB-06). version: the one on the screen, 0 for none. VERSION_CONFLICT when someone saved another in the meantime. Sending the same again after a lost answer is fine and saves nothing twice. A result that was sent back needs a new version, even with the same value (REQ-LAB-15). An approved one is refused. The server works out the flag.',
+    'Enters a result, or changes it. Each save is a new version (REQ-LAB-06). version: the one on the screen, 0 for none. VERSION_CONFLICT when someone saved another in the meantime. Sending the same again after a lost answer is fine and saves nothing twice. A result that was sent back needs a new version, even with the same value (REQ-LAB-15). A released one is refused: that is amendResult. The server works out the flag.',
   access: { kind: 'lab', permission: 'results.enter' },
   body: z.strictObject({
     version: z.number().int().min(0),
@@ -247,6 +265,40 @@ export const setResult = defineRoute({
   }),
   /** stage: what it waits for now, under the steps of the lab. */
   response: z.strictObject({ version: z.number().int(), flag, stage: z.enum(TEST_STAGES) }),
+});
+
+export const REASON_MOST = 1000;
+
+export const amendResult = defineRoute({
+  id: 'amendResult',
+  method: 'POST',
+  path: `${TEST}/amendments`,
+  summary:
+    'Amends a released result: a new version with a reason, which waits for the steps of the lab again (REQ-LAB-10). Until it is released the old one counts. The same call changes an amendment that waits or was sent back. version: the one on the screen. After the time the lab allows only a Lab Admin who is also a Doctor may (REQ-LAB-11): AMENDMENTS_CLOSED for anyone else. RESULT_NOT_RELEASED when there is nothing to amend yet. Fresh MFA (REQ-ACC-16).',
+  access: { kind: 'lab', permission: 'results.amend' },
+  stepUp: true,
+  body: z.strictObject({
+    version: z.number().int().min(1),
+    value: lines(60, 4000),
+    note: lines(20, 1000).nullable(),
+    reason: lines(20, REASON_MOST),
+    confirmed: z.boolean(),
+  }),
+  response: z.strictObject({ version: z.number().int(), flag, stage: z.enum(TEST_STAGES) }),
+  status: 200,
+});
+
+export const withdrawAmendment = defineRoute({
+  id: 'withdrawAmendment',
+  method: 'POST',
+  path: `${TEST}/amendments/withdraw`,
+  summary:
+    'Takes an amendment back before it is released (W-10). The released result stays as it was, and the history keeps both. version: the one on the screen. VERSION_CONFLICT when it changed since, RESULT_STEP_CONFLICT when no amendment waits any more. Fresh MFA (REQ-ACC-16).',
+  access: { kind: 'lab', permission: 'results.amend' },
+  stepUp: true,
+  body: z.strictObject({ version: z.number().int().min(1) }),
+  response: z.null(),
+  status: 204,
 });
 
 export const listResultVersions = defineRoute({
@@ -264,5 +316,7 @@ export const RESULT_ROUTES = [
   listWorklist,
   getVisitResults,
   setResult,
+  amendResult,
+  withdrawAmendment,
   listResultVersions,
 ] as const;

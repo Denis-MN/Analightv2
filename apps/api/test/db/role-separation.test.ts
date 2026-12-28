@@ -6,8 +6,7 @@
 //
 // The routes come from the route table and the result tables from the database.
 // A new one of either fails here until it has an entry below, so the test grows
-// with the product. There are no result tables yet: the report file is the one
-// thing so far that holds results.
+// with the product.
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { sql, type SQL } from 'drizzle-orm';
@@ -87,6 +86,33 @@ const RESULT_TABLES: Readonly<Record<string, (lab: string) => Promise<void>>> = 
       sql`INSERT INTO app.result_returns (tenant_id, result_version_id, comment)
           SELECT ${id}, r.id, ${RESULT} FROM app.result_versions r`,
     );
+  },
+  // Released by a Doctor, amended, and the amendment taken back.
+  result_withdrawals: async (id) => {
+    const userId = await join(['pathologist'], []);
+    const as = (query: SQL) =>
+      ownerDb.withTenant({ tenantId: id, userId, requestId: 'test-setup' }, (tx) =>
+        tx.execute(query),
+      );
+    const enter = (version: number, reason: string | null) =>
+      as(sql`INSERT INTO app.result_versions
+               (tenant_id, order_test_id, version_no, kind, result_value, note, amendment_reason)
+             SELECT ${id}, t.id, ${version}, 'text', ${`${RESULT} ${String(version)}`}, ${RESULT},
+                    ${reason}
+               FROM app.order_tests t WHERE t.snapshot->>'kind' = 'text'`);
+    await as(sql`UPDATE app.lab_approval_settings SET approval_mode = 'single'`);
+    await as(sql`INSERT INTO app.files (tenant_id, kind, storage_key, mime_type, size_bytes, sha256, uploaded_by)
+                 VALUES (${id}, 'signature', ${`tenants/${id}/signature/2026/12/${randomUUID()}.png`},
+                         'image/png', 1, ${'0'.repeat(64)}, ${userId})`);
+    await as(sql`UPDATE app.memberships SET title = ${RESULT}, registration_number = 'TST-0001',
+                        signature_file_id = (SELECT f.id FROM app.files f WHERE f.uploaded_by = ${userId})
+                  WHERE user_id = ${userId}`);
+    await enter(2, null);
+    await as(sql`INSERT INTO app.result_approvals (tenant_id, result_version_id, step)
+                 SELECT ${id}, r.id, 'approve' FROM app.result_versions r WHERE r.version_no = 2`);
+    await enter(3, RESULT);
+    await as(sql`INSERT INTO app.result_withdrawals (tenant_id, result_version_id)
+                 SELECT ${id}, r.id FROM app.result_versions r WHERE r.version_no = 3`);
   },
 };
 

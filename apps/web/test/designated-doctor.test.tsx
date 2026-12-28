@@ -293,10 +293,10 @@ describe('releasing at the bench (W-07, W-08)', () => {
     collected: { date: '2030-01-09', time: '07:25' },
     requestedBy: null,
   } as const;
-  const result = (n: number, value: string, over: Partial<BenchTest> = {}): BenchTest => ({ id: id(900 + n), package: null, code: `TST-${String(n)}`, name: `Synthetic ${String(n)}`, kind: 'number', unit: 'g/L', specimen: 'Serum', range: null, stage: 'release', previous: null, result: { version: n, value, flag: null, range: null, note: null, enteredBy: 'Test User 2', enteredAt: AT, steps: [] }, ...over }); // prettier-ignore
+  const result = (n: number, value: string, over: Partial<BenchTest> = {}): BenchTest => ({ id: id(900 + n), package: null, code: `TST-${String(n)}`, name: `Synthetic ${String(n)}`, kind: 'number', unit: 'g/L', specimen: 'Serum', range: null, stage: 'release', previous: null, amends: null, amending: null, result: { version: n, value, flag: null, range: null, note: null, reason: null, enteredBy: 'Test User 2', enteredAt: AT, steps: [] }, ...over }); // prettier-ignore
   /** The same visit in the list and behind it. */
   const bench = (tests: BenchTest[]): void => {
-    const card: BenchVisit = { ...base, orders: tests.map((t) => ({ id: t.id, name: t.name, isPackage: false, tests: [{ id: t.id, name: t.name, categoryId: id(601), specimen: 'Serum', sentBack: null, status: t.stage === 'release' ? 'to_release' : t.stage === 'pending' ? 'pending' : 'entered' }] })) }; // prettier-ignore
+    const card: BenchVisit = { ...base, orders: tests.map((t) => ({ id: t.id, name: t.name, isPackage: false, tests: [{ id: t.id, name: t.name, categoryId: id(601), specimen: 'Serum', amending: false, sentBack: null, status: t.stage === 'release' ? 'to_release' : t.stage === 'pending' ? 'pending' : 'entered' }] })) }; // prettier-ignore
     api.on(`GET ${LAB}/worklist?status=pending`, { body: { today: '2030-01-09', counts: { pending: 1, oldest: AT, returned: 0, completedToday: 0 }, more: false, data: [card] } }); // prettier-ignore
     api.answer(getVisitResults, { ...base, doctor: 'Test User 1', tests }, `${LAB}/visits/${VISIT}/results`); // prettier-ignore
   };

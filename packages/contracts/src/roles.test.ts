@@ -111,6 +111,14 @@ describe('permission matrix', () => {
     expect(permissionsOf(['lab_admin', 'pathologist']).has('results.amend_late')).toBe(true);
   });
 
+  it('gives amending a released result to no Technician (doc 04 §4.2)', () => {
+    expect(ROLE_KEYS.filter((r) => has(r, 'results.amend'))).toEqual([
+      'lab_admin',
+      'lab_manager',
+      'pathologist',
+    ]);
+  });
+
   it('lets only the Doctor approve, and the Lab Manager check', () => {
     expect(ROLE_KEYS.filter((r) => has(r, 'results.approve'))).toEqual(['pathologist']);
     expect(ROLE_KEYS.filter((r) => has(r, 'results.check'))).toEqual(['lab_manager']);

@@ -1,4 +1,5 @@
-// Results and the bench (P1-09a, migrations 0031 and 0033). REQ-LAB-01 to 06, REQ-LAB-15. Every function
+// Results and the bench (P1-09a, P1-10, migrations 0031, 0033 and 0035). REQ-LAB-01 to 06, REQ-LAB-10,
+// REQ-LAB-11, REQ-LAB-15. Every function
 // takes the TenantDb of a withTenant() transaction: RLS picks the lab, and the
 // context says who is asking.
 import { sql, type SQL } from 'drizzle-orm';
@@ -7,6 +8,7 @@ import type { Range } from '../catalog/store.js';
 import { brokenConstraint } from '../client/errors.js';
 import type { TenantDb } from '../tenant/with-tenant.js';
 import {
+  AMENDING,
   LIVE,
   NEWEST,
   rows,
@@ -15,6 +17,7 @@ import {
   TODAY,
   VISIT,
   visitOf,
+  wentOut,
   ZONE,
   type BenchVisit,
   type Row,
@@ -40,6 +43,7 @@ export interface Worklist {
         readonly categoryId: string;
         readonly specimen: string;
         readonly status: 'pending' | 'entered' | 'checked' | 'to_release' | 'returned' | 'released';
+        readonly amending: boolean;
         readonly sentBack: {
           readonly by: string | null;
           readonly at: string;
@@ -55,11 +59,13 @@ export interface ResultVersion {
   readonly flag: string | null;
   readonly range: Range | null;
   readonly note: string | null;
+  /** Why a released result was amended. */
+  readonly reason: string | null;
   readonly enteredBy: string | null;
   readonly enteredAt: Date;
   /** Oldest first. */
   readonly steps: readonly {
-    readonly step: 'check' | 'approve' | 'release' | 'return';
+    readonly step: 'check' | 'approve' | 'release' | 'return' | 'withdraw';
     readonly by: string | null;
     /** release only: whose name the report carries. */
     readonly doctor: string | null;
@@ -79,6 +85,10 @@ export interface BenchTest {
   readonly ranges: readonly Range[];
   readonly stage: 'pending' | 'check' | 'approve' | 'release' | 'returned' | 'released';
   readonly result: ResultVersion | null;
+  /** The released version that `result` would replace. */
+  readonly amends: ResultVersion | null;
+  /** null: never released. */
+  readonly amendable: { readonly until: Date; readonly open: boolean } | null;
   readonly previous: {
     readonly value: string;
     readonly unit: string | null;
@@ -149,6 +159,7 @@ export async function worklist(
                                        WHEN t.stage = 'approve' AND r.approval_mode = 'two_step'
                                          THEN 'checked'
                                        ELSE 'entered' END,
+                                     'amending', ${AMENDING},
                                      'sentBack', CASE WHEN b.id IS NOT NULL THEN jsonb_build_object(
                                        'by', w.full_name, 'at', b.returned_at,
                                        'comment', b.comment) END) ORDER BY t.sort_order)
@@ -181,7 +192,8 @@ export async function worklist(
   };
 }
 
-const VERSION = sql`r.version_no, r.result_value, r.flag, r.range_used, r.note, r.entered_at,
+const VERSION = sql`r.version_no, r.result_value, r.flag, r.range_used, r.note, r.amendment_reason,
+  r.entered_at,
   by.full_name AS entered_by_name,
   (SELECT coalesce(jsonb_agg(jsonb_build_object('step', s.step, 'by', s.who, 'at', s.at,
                                                 'doctor', s.doctor,
@@ -194,13 +206,19 @@ const VERSION = sql`r.version_no, r.result_value, r.flag, r.range_used, r.note, 
            SELECT 'return', p2.full_name, b.returned_at, b.comment, NULL
              FROM app.result_returns b
              LEFT JOIN identity.lab_member_profiles() p2 ON p2.user_id = b.returned_by
-            WHERE b.tenant_id = r.tenant_id AND b.result_version_id = r.id) s) AS steps`;
+            WHERE b.tenant_id = r.tenant_id AND b.result_version_id = r.id
+           UNION ALL
+           SELECT 'withdraw', p3.full_name, w.withdrawn_at, NULL, NULL
+             FROM app.result_withdrawals w
+             LEFT JOIN identity.lab_member_profiles() p3 ON p3.user_id = w.withdrawn_by
+            WHERE w.tenant_id = r.tenant_id AND w.result_version_id = r.id) s) AS steps`;
 const versionOf = (r: Row): ResultVersion => ({
   version: r['version_no'] as number,
   value: r['result_value'] as string,
   flag: r['flag'] as string | null,
   range: r['range_used'] as Range | null,
   note: r['note'] as string | null,
+  reason: r['amendment_reason'] as string | null,
   enteredBy: r['entered_by_name'] as string | null,
   enteredAt: time(r['entered_at']),
   steps: (r['steps'] as (Omit<ResultVersion['steps'][number], 'at'> & { at: string })[]).map(
@@ -212,7 +230,9 @@ async function tests(tx: TenantDb, which: SQL): Promise<(BenchTest & BenchVisit)
   const found = await rows(
     tx,
     sql`SELECT ${VISIT}, t.id, t.snapshot, t.specimen, t.stage, o.name AS order_name, o.is_package,
-               ${VERSION}, before.*
+               ${VERSION}, before.*, ${AMENDING} AS amending,
+               app.amendable_until(t.id) AS amend_until,
+               app.amendable_until(t.id) >= now() AS amend_open
           FROM app.order_tests t
           JOIN app.orders o ON o.tenant_id = t.tenant_id AND o.id = t.order_id
           JOIN app.visits v ON v.tenant_id = o.tenant_id AND v.id = o.visit_id
@@ -230,10 +250,28 @@ async function tests(tx: TenantDb, which: SQL): Promise<(BenchTest & BenchVisit)
                 ON r2.tenant_id = t2.tenant_id AND r2.order_test_id = t2.id
              WHERE v2.tenant_id = v.tenant_id AND v2.patient_id = v.patient_id
                AND v2.id <> v.id AND v2.collected_at < v.collected_at
-               AND t2.catalog_item_id = t.catalog_item_id AND t2.stage <> 'returned'
-             ORDER BY v2.collected_at DESC, r2.version_no DESC LIMIT 1) before ON true
+               AND t2.catalog_item_id = t.catalog_item_id
+               AND (t2.stage <> 'returned' OR ${wentOut(sql`r2`)})
+             -- The one that went out counts, not an amendment after it.
+             ORDER BY v2.collected_at DESC, ${wentOut(sql`r2`)} DESC, r2.version_no DESC LIMIT 1) before ON true
          WHERE o.cancelled_at IS NULL AND ${which}
          ORDER BY o.sort_order, t.sort_order`,
+  );
+  // What went out, where an amendment would replace it.
+  const amending = found.filter((r) => r['amending'] === true).map((r) => sql`${r['id']}::uuid`);
+  const out = new Map(
+    amending.length === 0
+      ? []
+      : (
+          await rows(
+            tx,
+            sql`SELECT DISTINCT ON (r.order_test_id) r.order_test_id, ${VERSION}
+                  FROM app.result_versions r
+                  LEFT JOIN identity.lab_member_profiles() by ON by.user_id = r.entered_by
+                 WHERE r.order_test_id IN (${sql.join(amending, sql`, `)}) AND ${wentOut(sql`r`)}
+                 ORDER BY r.order_test_id, r.version_no DESC`,
+          )
+        ).map((r) => [r['order_test_id'], versionOf(r)] as const),
   );
   return found.map((r) => {
     const test = r['snapshot'] as {
@@ -255,6 +293,11 @@ async function tests(tx: TenantDb, which: SQL): Promise<(BenchTest & BenchVisit)
       ranges: test.ranges,
       stage: r['stage'] as BenchTest['stage'],
       result: r['version_no'] === null ? null : versionOf(r),
+      amends: out.get(r['id']) ?? null,
+      amendable:
+        r['amend_until'] === null
+          ? null
+          : { until: time(r['amend_until']), open: r['amend_open'] === true },
       previous:
         r['old_value'] === null
           ? null
@@ -296,52 +339,111 @@ export interface NewResult {
 }
 
 /**
+ * conflict: someone else saved in the meantime. cancelled: the order. released: only an
+ * amendment can correct it (REQ-LAB-10). The other three are for amendments. closed: the
+ * time for it is over (REQ-LAB-11). unchanged: it says what the released one says.
+ */
+export type NotSaved =
+  'conflict' | 'cancelled' | 'released' | 'not_released' | 'closed' | 'unchanged';
+const RULES: Readonly<Record<string, NotSaved>> = {
+  result_versions_order_live: 'cancelled',
+  result_versions_released: 'released',
+  result_versions_not_released: 'not_released',
+  result_versions_window: 'closed',
+};
+
+/** One change at a time for each test, so what is read next and the row after it agree. */
+const holdResult = (tx: TenantDb, orderTestId: string) =>
+  tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('result ' || ${orderTestId}, 0))`);
+
+/**
  * Saves the next version after `seen` and gives its number. The same again saves
  * nothing: a save that is repeated after its answer was lost, or Enter on a result
  * nobody changed. After it was sent back the same value is a new version: they looked
- * again (REQ-LAB-15). conflict: someone else saved in the meantime. cancelled: the
- * order. released: approved, so only an amendment can correct it (REQ-LAB-10).
+ * again (REQ-LAB-15). reason: null for the bench, and never null for an amendment.
  */
 export async function saveResult(
   tx: TenantDb,
   orderTestId: string,
   seen: number,
   next: NewResult,
-): Promise<number | 'conflict' | 'cancelled' | 'released'> {
-  // One save at a time for each test, so the check below and the row agree.
-  await tx.execute(
-    sql`SELECT pg_advisory_xact_lock(hashtextextended('result ' || ${orderTestId}, 0))`,
-  );
+  reason: string | null = null,
+): Promise<number | NotSaved> {
+  await holdResult(tx, orderTestId);
+  const says = (r: SQL) =>
+    sql`(${r}.result_value = ${next.value} AND ${r}.note IS NOT DISTINCT FROM ${next.note}::text)`;
   const [now] = await rows(
     tx,
-    sql`SELECT version_no, entered_by = app.current_user_id() AS mine,
-               result_value = ${next.value} AND note IS NOT DISTINCT FROM ${next.note}::text AS same,
-               EXISTS (SELECT 1 FROM app.result_returns b
-                        WHERE b.tenant_id = r.tenant_id AND b.result_version_id = r.id) AS returned
-          FROM app.result_versions r WHERE order_test_id = ${orderTestId}
-         ORDER BY version_no DESC LIMIT 1`,
+    // r: the result now. A withdrawn amendment after it has a number, and nothing more.
+    sql`SELECT r.version_no, r.entered_by = app.current_user_id() AS mine,
+               ${says(sql`r`)} AND r.amendment_reason IS NOT DISTINCT FROM ${reason}::text AS same,
+               t.stage, (SELECT max(n.version_no) FROM app.result_versions n
+                          WHERE n.order_test_id = t.id) AS last_no,
+               (SELECT ${says(sql`g`)} FROM app.result_versions g
+                 WHERE g.order_test_id = t.id AND ${wentOut(sql`g`)}
+                 ORDER BY g.version_no DESC LIMIT 1) AS says_released
+          FROM app.order_tests t JOIN ${NEWEST} r ON true WHERE t.id = ${orderTestId}`,
   );
   const latest = (now?.['version_no'] ?? 0) as number;
+  const last = (now?.['last_no'] ?? 0) as number;
   const same = now?.['same'] === true;
-  const kept = latest === seen && now?.['returned'] !== true;
-  if (same && (kept || (latest === seen + 1 && now['mine'] === true))) return latest;
+  // Withdrawn ones make a gap between what an amender saw and the number they got.
+  const follows = reason === null ? latest === seen + 1 : latest > seen;
+  if (
+    same &&
+    ((latest === seen && now['stage'] !== 'returned') || (follows && now['mine'] === true))
+  ) {
+    return latest;
+  }
   if (latest !== seen) return 'conflict';
+  if (reason !== null && now?.['says_released'] === true) return 'unchanged';
   try {
     await tx.execute(
       sql`INSERT INTO app.result_versions (tenant_id, order_test_id, version_no, kind,
-            result_value, numeric_value, flag, range_used, note, entered_by)
-          VALUES (app.current_tenant_id(), ${orderTestId}, ${latest + 1}, ${next.kind},
+            result_value, numeric_value, flag, range_used, note, amendment_reason, entered_by)
+          VALUES (app.current_tenant_id(), ${orderTestId}, ${last + 1}, ${next.kind},
             ${next.value}, ${next.kind === 'number' ? next.value : null}::numeric, ${next.flag},
-            ${next.range ? JSON.stringify(next.range) : null}::jsonb, ${next.note},
+            ${next.range ? JSON.stringify(next.range) : null}::jsonb, ${next.note}, ${reason},
             app.current_user_id())`,
     );
   } catch (error) {
     const rule = brokenConstraint(error);
-    if (rule === 'result_versions_order_live') return 'cancelled';
-    if (rule === 'result_versions_released') return 'released';
+    const why = rule === null ? undefined : RULES[rule];
+    if (why) return why;
     throw error;
   }
-  return latest + 1;
+  return last + 1;
+}
+
+/**
+ * Takes back an amendment that waits or was sent back. Every version since the released
+ * one goes with it. conflict: someone saved another. step: none waits any more.
+ */
+export async function withdrawAmendment(
+  tx: TenantDb,
+  orderTestId: string,
+  seen: number,
+): Promise<'unknown' | 'conflict' | 'step' | null> {
+  await holdResult(tx, orderTestId);
+  const [now] = await rows(
+    tx,
+    sql`SELECT r.id, r.version_no, ${AMENDING} AS amending
+          FROM ${LIVE} LEFT JOIN ${NEWEST} r ON true WHERE t.id = ${orderTestId}`,
+  );
+  if (!now) return 'unknown';
+  if (now['amending'] !== true) return 'step';
+  if (now['version_no'] !== seen) return 'conflict';
+  try {
+    await tx.execute(
+      sql`INSERT INTO app.result_withdrawals (tenant_id, result_version_id, withdrawn_by)
+          VALUES (app.current_tenant_id(), ${now['id']}, app.current_user_id())`,
+    );
+    return null;
+  } catch (error) {
+    // Approved a moment ago.
+    if (brokenConstraint(error) === 'result_withdrawals_step') return 'step';
+    throw error;
+  }
 }
 
 /** Of a test that exists. */

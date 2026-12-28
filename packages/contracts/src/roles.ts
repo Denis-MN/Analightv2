@@ -170,7 +170,6 @@ export const ROLE_PERMISSIONS: Readonly<Record<RoleKey, readonly Permission[]>> 
     'orders.cancel',
     'results.read',
     'results.enter',
-    'results.amend',
     'reports.read',
     'reports.issue',
     'reports.download',

@@ -25,6 +25,7 @@ const DONE = {
   approve: 'Approved',
   release: 'Released',
   return: 'Sent back',
+  withdraw: 'Withdrawn',
 } as const;
 /** Where a version got to. An older one was replaced, or sent back. */
 function Status({

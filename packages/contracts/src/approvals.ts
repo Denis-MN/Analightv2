@@ -168,7 +168,7 @@ export const listApprovals = defineRoute({
         ...visitFields,
         /** Since when the first of these waits, or when the last was approved. */
         since: z.iso.datetime(),
-        /** Tests of the visit without a result, or with one that was sent back. */
+        /** Tests of the visit without a result, or with a first one that was sent back. */
         unfinished: z.number().int(),
         /** The ones in this list only. */
         tests: z.array(
@@ -177,6 +177,8 @@ export const listApprovals = defineRoute({
             name: z.string(),
             version: z.number().int(),
             flag,
+            /** It would replace a released result (REQ-LAB-10). */
+            amends: z.boolean(),
             /** This person entered or checked it, so someone else does this step (REQ-LAB-08). */
             needsOther: z.boolean(),
           }),

@@ -133,6 +133,7 @@ export function ResultEntry({
       ...answer,
       value,
       note,
+      reason: null,
       range: answer.flag === null ? null : test.range,
       enteredBy: null,
       enteredAt: new Date().toISOString(),

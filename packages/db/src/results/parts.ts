@@ -60,11 +60,25 @@ export const LIVE = sql`app.order_tests t JOIN app.orders o
 export const start = (day: SQL): SQL => sql`((${day})::timestamp AT TIME ZONE ${ZONE})`;
 export const TODAY = sql`(now() AT TIME ZONE ${ZONE})::date`;
 
-/** Joined to a test t: its result now, as r. */
+/** A version went out: approved, or released without a separate approval. */
+export const wentOut = (version: SQL): SQL => sql`EXISTS (
+  SELECT 1 FROM app.result_approvals gone
+   WHERE gone.tenant_id = ${version}.tenant_id AND gone.result_version_id = ${version}.id
+     AND gone.step <> 'check')`;
+
+/**
+ * Joined to a test t: its result now, as r. In a released test that is the version that
+ * went out, not an amendment that was withdrawn after it.
+ */
 export const NEWEST = sql`LATERAL (
   SELECT * FROM app.result_versions x
    WHERE x.tenant_id = t.tenant_id AND x.order_test_id = t.id
+     AND (t.stage <> 'released' OR ${wentOut(sql`x`)})
    ORDER BY x.version_no DESC LIMIT 1)`;
+
+/** Work is under way on a test t that was released before: an amendment (REQ-LAB-10). */
+export const AMENDING = sql`(t.stage NOT IN ('pending', 'released')
+  AND app.last_release(t.id) IS NOT NULL)`;
 
 /** The stage and the step. A value, so no query here looks like transaction control. */
 export const RELEASE = 'release';

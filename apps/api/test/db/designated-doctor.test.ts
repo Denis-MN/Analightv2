@@ -433,3 +433,45 @@ describe('when it ends (REQ-LAB-09)', () => {
     expect((await t.policy()).mode).toBe('single');
   });
 });
+
+describe('amending in this mode (REQ-LAB-10, P1-10e)', () => {
+  const amend = (t: Awaited<ReturnType<typeof start>>, test: string, as: string) =>
+    t.ask(`order-tests/${test}/amendments`, as, 'POST', {
+      version: 1,
+      value: '6',
+      note: null,
+      reason: 'Synthetic reason',
+      confirmed: false,
+    });
+
+  it('waits to be released again, under the same Doctor', async () => {
+    const t = await start();
+    await t.turnOn();
+    const { visit, test } = await t.one();
+    expect(answer(await t.release(visit, [test]))).toEqual(DONE);
+    expect(answer(await amend(t, test, t.technician))).toEqual([403, 'FORBIDDEN']);
+    expect((await amend(t, test, t.doctor)).json()).toMatchObject({ version: 2, stage: 'release' });
+    // On the bench as work to do, though its day is long finished.
+    expect((await t.worklist()).data[0]?.orders[0]?.tests[0]).toMatchObject({
+      status: 'to_release',
+      amending: true,
+    });
+    expect(answer(await t.release(visit, [test], t.technician, 2))).toEqual(DONE);
+    expect((await t.versions(test))[0]).toMatchObject({
+      reason: 'Synthetic reason',
+      steps: [{ step: 'release', doctor: 'Test User 1' }],
+    });
+    expect((await t.worklist()).data).toEqual([]);
+  });
+
+  it('waits for an approval once the Doctor withdrew', async () => {
+    const t = await start();
+    await t.turnOn();
+    const { visit, test } = await t.one();
+    await t.release(visit, [test]);
+    await amend(t, test, t.doctor);
+    await t.withdraw();
+    expect(await t.stages(visit)).toEqual(['approve']);
+    expect((await t.bench(visit)).tests[0]?.amends).toMatchObject({ version: 1, value: '5' });
+  });
+});
