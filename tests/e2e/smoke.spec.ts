@@ -712,7 +712,7 @@ test('a Doctor sends a result back, and approves it once it is entered again', a
   await fitsPhones();
   await dialog.getByRole('button', { name: 'Send back', exact: true }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(visit.getByText('1 test not entered yet', { exact: false })).toBeVisible();
+  await expect(visit.getByText('1 test not entered yet', { exact: true })).toBeVisible();
 
   await adminPage.getByRole('link', { name: 'Workbench' }).click();
   await adminPage.getByRole('button', { name: 'Returned · 1' }).click();
