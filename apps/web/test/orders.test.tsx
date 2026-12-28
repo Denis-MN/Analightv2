@@ -735,6 +735,18 @@ describe('the visit after it', () => {
       expect(screen.getByText(/so the invoice is cancelled too/)).toBeTruthy();
     });
 
+    it('warns who can read the reason, and says why not once a test has a result', async () => {
+      inLabAs('lab_technician');
+      shows(two);
+      open(`/visits/${VISIT}`);
+      await user.click(await screen.findByRole('button', { name: 'Cancel Synthetic TST-3' }));
+      expect(screen.getByText("Finance can see this. Don't write clinical details.")).toBeTruthy();
+      await user.type(screen.getByLabelText('Reason'), 'Synthetic reason');
+      api.on(CANCEL(single.id), problem('ORDER_HAS_RESULTS'));
+      await click('Cancel order');
+      expect(await screen.findByText(/^This order already has results/)).toBeTruthy();
+    });
+
     it('says why not when something is paid, and offers it to nobody then', async () => {
       inLabAs('lab_technician');
       shows(two);

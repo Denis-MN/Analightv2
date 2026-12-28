@@ -475,7 +475,8 @@ describe('the worklist (REQ-LAB-01)', () => {
       ],
     }); // prettier-ignore
     expect(list).toMatchObject({ today: daysAgo(0), more: false, counts: { pending: 2, completedToday: 0 } }); // prettier-ignore
-    expect(list.counts.oldest).toBe(list.data[0]?.orderedAt);
+    expect(list.data[0]?.ordered.date).toBe(daysAgo(40));
+    expect(Date.now() - Date.parse(list.counts.oldest ?? '')).toBeGreaterThan(39 * 86_400_000);
     // It says how far the bench is, never what it found.
     expect(JSON.stringify(list)).not.toContain('5.4321');
   });

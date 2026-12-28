@@ -31,6 +31,7 @@ const ASKED = [
   '/patient-form/providers',
   '/catalog',
   '/bookings?from=2030-01-01&to=2030-01-07',
+  '/worklist?status=pending',
   '/settings/security',
   '/invitations',
 ];
@@ -612,6 +613,64 @@ test('the admin orders the booked test, billed to who usually pays', async () =>
   await adminPage.getByRole('link', { name: 'Back to patient' }).click();
   await expect(adminPage.getByText(/^VIS-\d{4}-0001$/)).toBeVisible();
   await expect(adminPage.getByText('5 Jan 2099, 10:15')).toBeVisible();
+  await fitsPhones();
+});
+
+test('the bench enters results with the keyboard, and keeps every version', async () => {
+  // Another visit, with a number and a text.
+  await adminPage.getByRole('link', { name: 'Order tests' }).first().click();
+  await adminPage.getByRole('button', { name: 'Add Synthetic test' }).click();
+  await adminPage.getByRole('button', { name: 'Add Synthetic import' }).click();
+  await adminPage.getByLabel('Self').check();
+  const cart = adminPage.getByRole('region', { name: 'Cart' });
+  await cart.getByLabel('Specimen for Synthetic test').selectOption({ index: 1 });
+  await cart.getByRole('button', { name: 'Confirm order' }).click();
+  await expect(adminPage.getByRole('heading', { name: 'Order confirmed' })).toBeVisible();
+
+  await adminPage.getByRole('link', { name: 'Workbench' }).click();
+  await expect(adminPage.getByRole('button', { name: 'Pending · 1' })).toBeVisible();
+  const card = adminPage.getByRole('listitem', { name: /^Test Patient, VIS-/ });
+  await expect(card.getByText('0 of 2 entered')).toBeVisible();
+  await fitsPhones();
+  await adminPage.setViewportSize({ width: 375, height: 760 });
+  await expect(card.getByRole('button', { name: /^Enter results/ })).toHaveCount(0);
+  await adminPage.setViewportSize({ width: 1280, height: 720 });
+
+  await card.getByRole('button', { name: /^Enter results/ }).click();
+  const entry = adminPage.getByRole('dialog');
+  const heading = entry.getByRole('heading', { level: 3 });
+  await expect(heading).toHaveText('Synthetic test');
+  await expect(entry.getByText('4.0 to 11.0')).toBeVisible();
+  await expect(entry.getByLabel('Result', { exact: true })).toBeFocused();
+  await adminPage.keyboard.type('12.5');
+  await expect(entry.getByText('H · High')).toBeVisible();
+  await fitsPhones();
+  await adminPage.keyboard.press('Enter');
+  await expect(heading).toHaveText('Synthetic import');
+  await expect(entry.getByLabel('Result', { exact: true })).toBeFocused();
+  await adminPage.keyboard.type('<b>Synthetic words</b>');
+  await adminPage.keyboard.press('Control+Enter');
+  await expect(entry.getByText('All results entered.')).toBeVisible();
+  // Changed before approval: a new version (REQ-LAB-06).
+  await entry.getByRole('button', { name: /^Synthetic test/ }).click();
+  await entry.getByLabel('Result', { exact: true }).fill('5.0');
+  await adminPage.keyboard.press('Enter');
+  await expect(entry.getByText('Edited')).toBeVisible();
+  await adminPage.keyboard.press('Enter');
+  await expect(entry).toHaveCount(0);
+
+  await expect(adminPage.getByText(/^Nothing waiting/)).toBeVisible();
+  await adminPage.getByRole('button', { name: 'Completed', exact: true }).click();
+  await expect(card.getByText('2 of 2 entered')).toBeVisible();
+  await card.getByRole('button', { name: /^More for/ }).click();
+  await adminPage.getByRole('menuitem', { name: 'View history' }).click();
+  await expect(entry.getByText('12.5')).toBeVisible();
+  await expect(entry.getByText('5.0', { exact: true })).toBeVisible();
+  await fitsPhones();
+  await entry.getByLabel('Test').selectOption('Synthetic import');
+  // As typed, never as HTML (REQ-LAB-12).
+  await expect(entry.getByText('<b>Synthetic words</b>')).toBeVisible();
+  await entry.getByRole('button', { name: 'Close' }).click();
   await fitsPhones();
 });
 

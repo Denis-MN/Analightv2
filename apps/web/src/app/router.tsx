@@ -32,6 +32,7 @@ import { VerifyEmailPage } from '../features/auth/verify-email-page.js';
 import { PatientPage } from '../features/patients/patient-page.js';
 import { PatientsPage } from '../features/patients/patients-page.js';
 import { SettingsPage, type SettingsPageName } from '../features/settings/settings-page.js';
+import type { Filters } from '../features/worklist/workbench-page.js';
 import { StaffPage } from '../features/staff/staff-page.js';
 import { labContextQuery, LabProvider, useCan, useLab } from '../features/workspace/lab.js';
 import { Shell } from '../features/workspace/shell.js';
@@ -422,6 +423,14 @@ const PatientVisits = lazyRouteComponent(
   'PatientVisits',
 );
 const OrderPage = lazyRouteComponent(() => import('../features/orders/order-page.js'), 'OrderPage');
+const CancelOrderDialog = lazyRouteComponent(
+  () => import('../features/orders/cancel-order.js'),
+  'CancelOrderDialog',
+);
+const WorkbenchPage = lazyRouteComponent(
+  () => import('../features/worklist/workbench-page.js'),
+  'WorkbenchPage',
+);
 const VisitPage = lazyRouteComponent(() => import('../features/orders/visit-page.js'), 'VisitPage');
 const CataloguePage = lazyRouteComponent(
   () => import('../features/catalogue/catalogue-page.js'),
@@ -550,6 +559,40 @@ const visitRoute = createRoute({
     return useCan()('orders.read') ? (
       <Later>
         <VisitPage key={visitId} active={active} visitId={visitId} />
+      </Later>
+    ) : (
+      <NoAccess />
+    );
+  },
+});
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const workbenchRoute = createRoute({
+  getParentRoute: () => labRoute,
+  path: '/workbench',
+  // What is shown. Never what was typed to find someone (SEC-B-06).
+  validateSearch: ({ show, day, category }): Filters => ({
+    ...(show === 'pending' || show === 'completed' || show === 'all' ? { show } : {}),
+    ...(typeof day === 'string' && DAY.test(day) && !Number.isNaN(Date.parse(day)) ? { day } : {}),
+    ...(typeof category === 'string' && UUID.test(category) ? { category } : {}),
+  }),
+  component: function Workbench() {
+    const active = useLab();
+    const filters = workbenchRoute.useSearch();
+    const navigate = workbenchRoute.useNavigate();
+    return useCan()('results.read') ? (
+      <Later>
+        <WorkbenchPage
+          active={active}
+          filters={filters}
+          onFilters={(search) => {
+            void navigate({ search, replace: true });
+          }}
+          cancelDialog={(cancelling) => (
+            <Suspense fallback={null}>
+              <CancelOrderDialog labId={active.lab.id} {...cancelling} />
+            </Suspense>
+          )}
+        />
       </Later>
     ) : (
       <NoAccess />
@@ -716,6 +759,7 @@ const routeTree = rootRoute.addChildren([
       orderRoute,
       visitRoute,
       bookingsRoute,
+      workbenchRoute,
       catalogueRoute,
       categoriesRoute,
       providersRoute,

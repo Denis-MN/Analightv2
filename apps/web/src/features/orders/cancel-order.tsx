@@ -1,5 +1,5 @@
-// Cancels one order of a visit (REQ-ORD-06, D-114). Results (P1-09) will add when it
-// is too late, and the same dialog opens from the workbench (W-07).
+// Cancels one order of a visit (REQ-ORD-06, D-114). Also opened from the workbench
+// (W-07). Once a test has a result it is too late, and the API says so.
 import { cancelOrder } from '@labflow/contracts';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -17,7 +17,7 @@ export function CancelOrderDialog({
   onClose,
 }: {
   readonly labId: string;
-  readonly order: Visit['orders'][number];
+  readonly order: Pick<Visit['orders'][number], 'id' | 'name' | 'isPackage'>;
   /** The only one left on the visit. */
   readonly last: boolean;
   readonly onClose: () => void;
@@ -42,7 +42,8 @@ export function CancelOrderDialog({
     } catch (error) {
       if (isApiError(error, 'VALIDATION_FAILED')) setErrors({ reason: 'Check the reason.' });
       else setProblem(actionError(error));
-      if (isApiError(error, 'ORDER_STATE_CONFLICT', 'ORDER_PAID')) void refresh();
+      if (isApiError(error, 'ORDER_STATE_CONFLICT', 'ORDER_PAID', 'ORDER_HAS_RESULTS'))
+        void refresh();
       setBusy(false);
     }
   };
@@ -67,6 +68,7 @@ export function CancelOrderDialog({
       <Field
         label="Reason"
         maxLength={200}
+        hint="Finance can see this. Don't write clinical details."
         value={reason}
         error={errors.reason}
         onChange={(e) => {
