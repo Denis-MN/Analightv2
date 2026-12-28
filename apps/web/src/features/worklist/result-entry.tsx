@@ -3,7 +3,14 @@
 //
 // What is typed lives here, in memory, and nowhere else. On a locked shared computer
 // it is all that stays: the patient and the saved results go and are loaded again.
-import { flagOf, isCritical, numberResult, setResult, type ResultFlag } from '@labflow/contracts';
+import {
+  flagOf,
+  isCritical,
+  numberResult,
+  setResult,
+  type AnswerOf,
+  type ResultFlag,
+} from '@labflow/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useBlocker } from '@tanstack/react-router';
 import { CircleCheck } from 'lucide-react';
@@ -28,6 +35,8 @@ import { RadioCards, TextArea } from '../../shared/ui/field.js';
 import { LeaveDialog } from '../../shared/ui/form-dialog.js';
 import { ErrorNote } from '../../shared/ui/surface.js';
 import { Flag } from './flag.js';
+
+type SavedAnswer = AnswerOf<typeof setResult>;
 
 interface Draft {
   readonly value: string;
@@ -103,7 +112,7 @@ export function ResultEntry({
     test: BenchTest,
     value: string,
     note: string | null,
-    answer: { version: number; flag: ResultFlag | null },
+    { stage, ...answer }: SavedAnswer,
   ): void => {
     // prettier-ignore
     const result = {
@@ -113,10 +122,11 @@ export function ResultEntry({
       range: answer.flag === null ? null : test.range,
       enteredBy: null,
       enteredAt: new Date().toISOString(),
+      steps: [],
     };
     const put = (v: VisitResults): VisitResults => ({
       ...v,
-      tests: v.tests.map((t) => (t.id === test.id ? { ...t, result } : t)),
+      tests: v.tests.map((t) => (t.id === test.id ? { ...t, stage, result } : t)),
     });
     client.setQueryData(key, (now) => now && put(now));
     forget(test.id);
@@ -277,11 +287,7 @@ function Entry({
   readonly draft: Draft;
   readonly last: boolean;
   readonly onDraft: (draft: Draft) => void;
-  readonly onSaved: (
-    value: string,
-    note: string | null,
-    answer: { version: number; flag: ResultFlag | null },
-  ) => void;
+  readonly onSaved: (value: string, note: string | null, answer: SavedAnswer) => void;
   /** Enter on a result nobody changed. */
   readonly onSame: () => void;
   readonly onConflict: () => void;

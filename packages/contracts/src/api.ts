@@ -9,6 +9,7 @@ import { FILE_ROUTES } from './files.js';
 import { LAB_SETTINGS_ROUTES } from './lab-settings.js';
 import { PATIENT_ROUTES } from './patients.js';
 import { PROVIDER_ROUTES } from './providers.js';
+import { APPROVAL_ROUTES } from './approvals.js';
 import { RESULT_ROUTES } from './results.js';
 import { TENANCY_ROUTES } from './tenancy.js';
 import { VISIT_ROUTES } from './visits.js';
@@ -57,5 +58,6 @@ export const API_ROUTES: readonly RouteContract[] = [
   ...BOOKING_ROUTES,
   ...VISIT_ROUTES,
   ...RESULT_ROUTES,
+  ...APPROVAL_ROUTES,
   ...FILE_ROUTES,
 ];

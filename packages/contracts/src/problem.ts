@@ -179,6 +179,28 @@ export const ERRORS = {
     title: 'Conflict',
     detail: "This order already has results, so it can't be cancelled.",
   },
+  RESULT_RELEASED: {
+    status: 409,
+    title: 'Conflict',
+    detail: "This result is approved, so it can't be changed here.",
+  },
+  /** REQ-SET-09. */
+  RESULT_STEP_CONFLICT: {
+    status: 409,
+    title: 'Conflict',
+    detail: 'Someone else already dealt with one of these results. Reload and try again.',
+  },
+  /** REQ-LAB-08. */
+  TWO_PEOPLE_RULE: {
+    status: 409,
+    title: 'Conflict',
+    detail: 'You entered or checked one of these results. Another person must do this step.',
+  },
+  SIGNATURE_NEEDED: {
+    status: 409,
+    title: 'Conflict',
+    detail: 'Add your signature, title and registration number first.',
+  },
   ORDER_PAID: {
     status: 409,
     title: 'Conflict',
@@ -253,6 +275,18 @@ export const ERRORS = {
     status: 409,
     title: 'Conflict',
     detail: 'People still hold Lab Manager. Change their roles first.',
+  },
+  /** REQ-ACC-22, REQ-SET-09. */
+  LAB_MANAGER_CHECKS: {
+    status: 409,
+    title: 'Conflict',
+    detail:
+      'Results need the Lab Manager to check them. Leave Two-step approval and finish the waiting checks first.',
+  },
+  LAB_MANAGER_OFF: {
+    status: 409,
+    title: 'Conflict',
+    detail: 'Two-step approval needs the Lab Manager role. Turn it on in Lab settings, Roles.',
   },
   INVITATION_WRONG_EMAIL: {
     status: 403,

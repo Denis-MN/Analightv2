@@ -74,7 +74,7 @@ const two: BenchVisit = {
   ],
 };
 const range: Range = { sex: null, fromMonths: 144, toMonths: null, veryLow: '2.0', low: '4.0', high: '11.5', veryHigh: '30.0' }; // prettier-ignore
-const test = (testId: string, name: string, kind: BenchTest['kind'], over: Partial<BenchTest> = {}): BenchTest => ({ id: testId, package: null, code: 'TST-1', name, kind, unit: null, specimen: 'Serum', range: null, result: null, previous: null, ...over }); // prettier-ignore
+const test = (testId: string, name: string, kind: BenchTest['kind'], over: Partial<BenchTest> = {}): BenchTest => ({ id: testId, package: null, code: 'TST-1', name, kind, unit: null, specimen: 'Serum', range: null, stage: over.result ? 'approve' : 'pending', result: null, previous: null, ...over }); // prettier-ignore
 const bench: VisitResults = {
   ...base,
   tests: [
@@ -88,14 +88,14 @@ const bench: VisitResults = {
     test(TXT, 'Synthetic text', 'text'),
   ],
 };
-const entered = (value: string, over: object = {}) => ({ version: 1, value, flag: null, range: null, note: null, enteredBy: 'Test User 2', enteredAt: '2030-01-09T05:00:00.000Z', ...over }); // prettier-ignore
+const entered = (value: string, over: object = {}) => ({ version: 1, value, flag: null, range: null, note: null, enteredBy: 'Test User 2', enteredAt: '2030-01-09T05:00:00.000Z', steps: [], ...over }); // prettier-ignore
 
 /** Also the bench as it is for one status and one day. */
 const lists = (data: BenchVisit[], query = 'status=pending', over: Partial<Worklist> = {}) =>
   api.on(`GET ${LAB}/worklist?${query}`, {
     body: {
       today: TODAY,
-      counts: { pending: 2, oldest: '2030-01-07T13:10:00.000Z', completedToday: 3 },
+      counts: { pending: 2, oldest: '2030-01-07T13:10:00.000Z', returned: 0, completedToday: 3 },
       more: false,
       data,
       ...over,
@@ -106,7 +106,7 @@ const shows = (v: VisitResults = bench) =>
 /** Saves as the API does: the next version, and the flag this test says. */
 const takes = (testId: string, flag: string | null = null) =>
   api.on(RESULT(testId), ({ body }) => ({
-    body: { version: (body as { version: number }).version + 1, flag },
+    body: { version: (body as { version: number }).version + 1, flag, stage: 'approve' },
   }));
 const sent = (testId: string) => api.calls(RESULT(testId)).map((c) => c.body);
 
@@ -259,7 +259,7 @@ describe('the workbench (W-07)', () => {
 
   it('says so when nothing waits, when more do than fit, and when it fails', async () => {
     inLabAs('lab_technician');
-    lists([], undefined, { counts: { pending: 0, oldest: null, completedToday: 0 } });
+    lists([], undefined, { counts: { pending: 0, oldest: null, returned: 0, completedToday: 0 } });
     open();
     expect(await screen.findByText('Nothing waiting. New orders appear here as reception confirms them.')).toBeTruthy(); // prettier-ignore
     cleanup();

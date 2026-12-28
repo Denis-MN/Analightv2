@@ -42,6 +42,11 @@ const RESULT = 'synthetic-result-value';
 const RESULT_TABLES: Readonly<Record<string, (lab: string) => Promise<void>>> = {
   // On another test of the visit these roles open, as words, so it can be found.
   result_versions: async (id) => {
+    // In Two-step, so the next two tables can have a row about it.
+    await asOwner(
+      sql`INSERT INTO app.lab_approval_settings (tenant_id, approval_mode, updated_by)
+          VALUES (${id}, 'two_step', ${id})`,
+    );
     await asOwner(
       sql`WITH item AS (
             INSERT INTO app.catalog_items (tenant_id, code, name, kind, category_id, created_by)
@@ -63,6 +68,24 @@ const RESULT_TABLES: Readonly<Record<string, (lab: string) => Promise<void>>> = 
             (tenant_id, order_test_id, version_no, kind, result_value, note, entered_by)
           SELECT ${id}, t.id, 1, 'text', ${RESULT}, ${RESULT}, ${id}
             FROM app.order_tests t WHERE t.snapshot->>'kind' = 'text'`,
+    );
+  },
+  result_approvals: async (id) => {
+    const userId = await join(['lab_manager'], []);
+    await asOwner(
+      sql`UPDATE app.memberships SET display_name = ${RESULT} WHERE user_id = ${userId}`,
+    );
+    await ownerDb.withTenant({ tenantId: id, userId, requestId: 'test-setup' }, (tx) =>
+      tx.execute(
+        sql`INSERT INTO app.result_approvals (tenant_id, result_version_id, step)
+            SELECT ${id}, r.id, 'check' FROM app.result_versions r`,
+      ),
+    );
+  },
+  result_returns: async (id) => {
+    await asOwner(
+      sql`INSERT INTO app.result_returns (tenant_id, result_version_id, comment)
+          SELECT ${id}, r.id, ${RESULT} FROM app.result_versions r`,
     );
   },
 };

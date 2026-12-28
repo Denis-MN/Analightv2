@@ -72,6 +72,7 @@ export { recordRead, type ReadEvent } from './audit/store.js';
 export * as bookings from './bookings/store.js';
 export * as visits from './visits/store.js';
 export * as results from './results/store.js';
+export * as approvals from './results/approvals.js';
 export * as catalog from './catalog/store.js';
 export * as patients from './patients/store.js';
 export * as providers from './providers/store.js';
