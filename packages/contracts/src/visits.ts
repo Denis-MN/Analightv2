@@ -217,6 +217,44 @@ export const removeRequestForm = defineRoute({
   response: z.null(),
 });
 
+const erases = { kind: 'lab', permission: 'orders.erase_form' } as const;
+
+export const listRequestForms = defineRoute({
+  id: 'listRequestForms',
+  method: 'GET',
+  path: '/labs/:labId/visits/:visitId/request-forms',
+  summary:
+    'Every request form photo this visit ever had, latest first: who added it, and who erased it and why (D-116). Never a picture. For a Lab Admin.',
+  access: erases,
+  response: z.strictObject({
+    data: z.array(
+      z.strictObject({
+        id: z.uuid(),
+        addedAt: z.iso.datetime(),
+        addedBy: z.string().nullable(),
+        /** null: on the visit now. */
+        removedAt: z.iso.datetime().nullable(),
+        erased: z
+          .strictObject({ at: z.iso.datetime(), by: z.string().nullable(), reason: z.string() })
+          .nullable(),
+      }),
+    ),
+  }),
+});
+
+export const eraseRequestForm = defineRoute({
+  id: 'eraseRequestForm',
+  method: 'POST',
+  path: '/labs/:labId/request-forms/:formId/erase',
+  summary:
+    "Erases a photo of another patient's request form for good (D-116, SEC-C-78), on the visit now or taken off before. It is gone from the visit at once, and every stored version within the hour. Who, when and why stay. Needs a fresh code. Erasing it again changes nothing.",
+  access: erases,
+  stepUp: true,
+  body: z.strictObject({ reason: line(200).pipe(z.string().min(3)) }),
+  status: 204,
+  response: z.null(),
+});
+
 export const VISIT_ROUTES = [
   createVisit,
   getVisit,
@@ -225,4 +263,6 @@ export const VISIT_ROUTES = [
   getRequestForm,
   setRequestForm,
   removeRequestForm,
+  listRequestForms,
+  eraseRequestForm,
 ] as const;

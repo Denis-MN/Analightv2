@@ -10,6 +10,7 @@ export {
   type SqlRunner,
 } from './client/queue.js';
 export { createUpkeep, type ChainState, type Upkeep, type UpkeepHealth } from './client/upkeep.js';
+export { pictureErased, picturesToErase } from './visits/erased-pictures.js';
 export { recordedKeys, sweepAllowed } from './files/sweep.js';
 export {
   createEmailOpener,

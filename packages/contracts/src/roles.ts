@@ -80,6 +80,7 @@ const LAB_ADMIN: readonly Permission[] = [
   'orders.read',
   'orders.create',
   'orders.cancel',
+  'orders.erase_form',
   'results.read',
   'results.enter',
   'results.amend',

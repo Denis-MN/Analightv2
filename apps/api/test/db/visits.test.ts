@@ -791,8 +791,121 @@ describe('the photo of a request form (D-105, SEC-B-33)', () => {
       sql`UPDATE app.visit_request_forms SET added_by = gen_random_uuid(), ended_at = now()`,
       sql`UPDATE app.visit_request_forms SET created_at = now()`,
     ]) {
-      await expect(as(query)).rejects.toMatchObject({ cause: { constraint: 'catalogue_history_fixed' } }); // prettier-ignore
+      await expect(as(query)).rejects.toMatchObject({ cause: { code: '42501' } }); // prettier-ignore
     }
+  });
+
+  describe('erasing one of another patient (D-116, SEC-C-78)', () => {
+    const REASON = { reason: 'Belongs to another patient' };
+    const withForm = async () => {
+      const at = await withVisit();
+      const admin = await join(at.lab, 'lab_admin');
+      expect((await at.put(await photo())).statusCode).toBe(204);
+      const list = async () =>
+        (await call(admin, 'GET', `${at.url}s`)).json<{ data: { id: string; removedAt: string | null; erased: { by: string; reason: string } | null }[] }>().data; // prettier-ignore
+      const erase = (id: string, as = admin, lab = at.lab, body: object = REASON) =>
+        call(as, 'POST', `/labs/${lab}/request-forms/${id}/erase`, body);
+      const [form] = await list();
+      return { ...at, admin, list, erase, form: String(form?.id) };
+    };
+    it('takes it off at once, keeps who and why, and lists the picture for the job', async () => {
+      const { lab, desk, admin, visit, url, get, list, erase, form } = await withForm();
+      expect((await erase(form)).statusCode).toBe(204);
+      expect((await get(visit.id)).requestForm).toBeNull();
+      expect((await call(desk, 'GET', url)).statusCode).toBe(404);
+      const [gone] = await list();
+      expect(gone).toMatchObject({ id: form, erased: REASON });
+      expect(gone?.erased?.by).toEqual(expect.any(String));
+      // Again, after a lost answer: the first reason stays.
+      expect((await erase(form, admin, lab, { reason: 'Another reason' })).statusCode).toBe(204);
+      expect((await list())[0]?.erased?.reason).toBe(REASON.reason);
+      // The picture itself waits for the worker's job (apps/worker/test/db/erase.test.ts).
+      const [row] = await asOwner(lab, sql`SELECT erased_by, picture_deleted_at FROM app.visit_request_forms`); // prettier-ignore
+      expect(row).toEqual({ erased_by: admin, picture_deleted_at: null });
+      const events = await asOwner(
+        lab,
+        sql`SELECT actor_user_id, changes::text AS changes FROM audit.audit_events
+             WHERE entity_type = 'visit_request_forms' AND action LIKE '%update%' ORDER BY seq`,
+      );
+      expect(events.map((e) => e['actor_user_id'])).toEqual([admin]);
+      expect(String(events[0]?.['changes'])).toContain('erase_reason');
+      expect(JSON.stringify(events)).not.toMatch(/base64|storage_key|sha256/);
+    });
+
+    it('also erases one that was only taken off, and leaves the next one alone', async () => {
+      const { visit, desk, url, put, get, list, erase, form } = await withForm();
+      await call(desk, 'DELETE', url);
+      await put(await photo('#a01010'));
+      const before = (await list()).find((f) => f.id === form)?.removedAt;
+      expect((await erase(form)).statusCode).toBe(204);
+      const forms = await list();
+      expect(forms.map((f) => f.erased !== null)).toEqual([false, true]);
+      expect(forms[1]?.removedAt).toBe(before);
+      expect((await get(visit.id)).requestForm).not.toBeNull();
+      expect((await call(desk, 'GET', url)).statusCode).toBe(200);
+    });
+
+    it('is for a Lab Admin of this lab, with a fresh code and a reason', async () => {
+      const { lab, admin, url, list, erase, form } = await withForm();
+      for (const role of [
+        'lab_manager',
+        'pathologist',
+        'lab_technician',
+        'receptionist',
+        'finance_officer',
+        'auditor',
+      ] as const) {
+        const as = await join(lab, role);
+        expect((await erase(form, as)).statusCode, role).toBe(403);
+        expect((await call(as, 'GET', `${url}s`)).statusCode, role).toBe(403);
+      }
+      const stale = await send(app, {
+        method: 'POST',
+        url: `/api/v1/labs/${lab}/request-forms/${form}/erase`,
+        user: admin,
+        payload: REASON,
+        headers: { [MFA_AGE_HEADER]: '3600' },
+      });
+      expect(code(stale)).toBe('MFA_REQUIRED');
+      expect(pointers(await erase(form, admin, lab, { reason: 'x' }))[0]?.[0]).toBe('/body/reason');
+      const other = await setUp();
+      const boss = await join(other.lab, 'lab_admin');
+      expect((await erase(form, boss, other.lab)).statusCode).toBe(404);
+      expect((await list())[0]?.erased).toBeNull();
+    });
+
+    it('holds in the database: once, and the API can not say the picture is gone', async () => {
+      const { lab, admin, visit, erase, form } = await withForm();
+      const as = (query: SQL) =>
+        db.withTenant({ tenantId: lab, userId: admin, requestId: 'test-app' }, (tx) =>
+          tx.execute(query),
+        );
+      const refused = { cause: { constraint: 'visit_request_forms_step' } };
+      const set = (what: SQL) => sql`UPDATE app.visit_request_forms SET ${what} WHERE id = ${form}`;
+      const whole = sql`ended_at = now(), erased_at = now(), erased_by = gen_random_uuid(), erase_reason = 'Synthetic'`;
+      expect((await erase(form)).statusCode).toBe(204);
+      for (const what of [
+        whole,
+        sql`erase_reason = 'Another'`,
+        sql`erased_at = NULL, erased_by = NULL, erase_reason = NULL`,
+        sql`picture_deleted_at = now()`,
+        sql`ended_at = NULL`,
+      ]) {
+        await expect(as(set(what))).rejects.toMatchObject(refused);
+      }
+      // Only a request form can be one (security/44), and each on one visit.
+      const [logo] = await asOwner(
+        lab,
+        sql`INSERT INTO app.files (tenant_id, kind, storage_key, mime_type, size_bytes, sha256)
+            VALUES (${lab}, 'logo', 'tenants/' || ${lab}::text || '/logo/2030/01/' || gen_random_uuid() || '.png',
+              'image/png', 1, repeat('0', 64)) RETURNING id`,
+      );
+      const add = (file: SQL) =>
+        as(sql`INSERT INTO app.visit_request_forms (tenant_id, visit_id, file_id, added_by, ended_at)
+               VALUES (${lab}, ${visit.id}, ${file}, ${admin}, now())`);
+      await expect(add(sql`${logo?.['id']}`)).rejects.toMatchObject({ cause: { constraint: 'visit_request_forms_kind' } }); // prettier-ignore
+      await expect(add(sql`(SELECT file_id FROM app.visit_request_forms WHERE id = ${form})`)).rejects.toMatchObject({ cause: { constraint: 'visit_request_forms_file_once' } }); // prettier-ignore
+    });
   });
 });
 

@@ -30,7 +30,7 @@ import {
   TENANT_SCHEMA,
 } from '../../src/guard/schema-guard.js';
 import type { Database, TenantContext } from '../../src/tenant/with-tenant.js';
-import type { FixtureEntry } from './fixtures.js';
+import type { Fixture, FixtureEntry } from './fixtures.js';
 import { createTenant } from '../db/helpers.js';
 
 export interface IsolationFailure {
@@ -123,6 +123,12 @@ function refusedOn(r: Attempt, t: TableInfo): boolean {
   const rel = t.rel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return new RegExp(`table "?${rel}"?(\\s|$)`).test(r.message);
 }
+
+/** What fills a row of the table, if the suite may make one. */
+const rowFixture = (entry: FixtureEntry | undefined): Fixture | undefined => {
+  if (typeof entry !== 'object') return entry;
+  return 'row' in entry ? entry.row : entry.insert;
+};
 
 const explain = (r: Attempt): string =>
   r.ok ? `${String(r.rowCount)} rows` : `${r.code} ${r.message}`;
@@ -253,9 +259,9 @@ export async function runIsolationSuite(input: SuiteInput): Promise<SuiteResult>
     t: TableInfo,
     lab: string,
     override?: { fk: ForeignKey; lab: string },
+    use?: Fixture,
   ): Record<string, unknown> | string => {
-    const entry = fixtures[t.name];
-    const fixture = typeof entry === 'function' ? entry : entry?.insert;
+    const fixture = use ?? rowFixture(fixtures[t.name]);
     if (!fixture) return 'no insert fixture';
     const values: Record<string, unknown> = { ...fixture(lab), tenant_id: lab };
     for (const fk of t.fks) {
@@ -267,7 +273,8 @@ export async function runIsolationSuite(input: SuiteInput): Promise<SuiteResult>
           continue;
         }
         if (targetCol !== 'id') return `FK ${fk.source.join(',')} targets ${targetCol ?? '?'}`;
-        const parent = rowId.get(`${fk.target}:${fkLab}`);
+        const parent =
+          rowId.get(`${fk.target} for ${t.name}:${fkLab}`) ?? rowId.get(`${fk.target}:${fkLab}`);
         if (!parent) return `no ${fk.target} row for the lab`;
         values[col] = parent;
       }
@@ -302,9 +309,27 @@ export async function runIsolationSuite(input: SuiteInput): Promise<SuiteResult>
     }
   };
 
+  /** One row of a lab, as the owner. Gives its id. */
+  const insertRow = async (t: TableInfo, lab: string, use?: Fixture): Promise<string> => {
+    const values = valuesFor(t, lab, undefined, use);
+    if (typeof values === 'string') throw new Error(values);
+    const cols = Object.keys(values);
+    const r = await asOwner(lab, () =>
+      owner.query<{ id: string }>(
+        `INSERT INTO ${qualified(t)} (${cols.map(quote).join(', ')})
+         VALUES (${cols.map((_, i) => `$${String(i + 1)}`).join(', ')})
+         RETURNING ${quote(t.idColumn)}::text AS id`,
+        cols.map((c) => values[c]),
+      ),
+    );
+    return r.rows[0]?.id ?? '';
+  };
+
   for (const t of ordered) {
     if (t.name === ROOT) continue;
-    const existing = typeof fixtures[t.name] !== 'function';
+    const entry = fixtures[t.name];
+    const existing = typeof entry === 'object' && 'existing' in entry;
+    const parents = typeof entry === 'object' && 'parents' in entry ? entry.parents : {};
     for (const lab of labs) {
       try {
         if (existing) {
@@ -320,21 +345,14 @@ export async function runIsolationSuite(input: SuiteInput): Promise<SuiteResult>
           else fail(t.name, 'fixture-build', 'the lab has no existing row');
           continue;
         }
-        const values = valuesFor(t, lab);
-        if (typeof values === 'string') {
-          fail(t.name, 'fixture-build', values);
-          continue;
+        for (const [name, fixture] of Object.entries(parents)) {
+          const parent = ordered.find((p) => p.name === name);
+          if (!parent || !t.fks.some((fk) => fk.target === name)) {
+            throw new Error(`${name} is not a parent`);
+          }
+          rowId.set(`${name} for ${t.name}:${lab}`, await insertRow(parent, lab, fixture));
         }
-        const cols = Object.keys(values);
-        const r = await asOwner(lab, () =>
-          owner.query<{ id: string }>(
-            `INSERT INTO ${qualified(t)} (${cols.map(quote).join(', ')})
-             VALUES (${cols.map((_, i) => `$${String(i + 1)}`).join(', ')})
-             RETURNING ${quote(t.idColumn)}::text AS id`,
-            cols.map((c) => values[c]),
-          ),
-        );
-        rowId.set(`${t.name}:${lab}`, r.rows[0]?.id ?? '');
+        rowId.set(`${t.name}:${lab}`, await insertRow(t, lab));
       } catch (error) {
         const e = pgError(error);
         fail(t.name, 'fixture-build', `failed: ${e.code} ${e.message}`);

@@ -231,6 +231,8 @@ services:
       S3_SECRET_KEY: ${S3_SECRET_KEY:?run pnpm prod:up}
       SWEEP_ACCESS_KEY: ${SWEEP_ACCESS_KEY:?run pnpm prod:up}
       SWEEP_SECRET_KEY: ${SWEEP_SECRET_KEY:?run pnpm prod:up}
+      ERASE_ACCESS_KEY: ${ERASE_ACCESS_KEY:?run pnpm prod:up}
+      ERASE_SECRET_KEY: ${ERASE_SECRET_KEY:?run pnpm prod:up}
       ANCHOR_ACCESS_KEY: ${ANCHOR_ACCESS_KEY:?run pnpm prod:up}
       ANCHOR_SECRET_KEY: ${ANCHOR_SECRET_KEY:?run pnpm prod:up}
 
@@ -323,6 +325,8 @@ services:
       S3_BUCKET: labflow-files
       SWEEP_ACCESS_KEY: ${SWEEP_ACCESS_KEY}
       SWEEP_SECRET_KEY: ${SWEEP_SECRET_KEY}
+      ERASE_ACCESS_KEY: ${ERASE_ACCESS_KEY}
+      ERASE_SECRET_KEY: ${ERASE_SECRET_KEY}
       ANCHOR_ENDPOINT: https://objectstore:9000
       ANCHOR_REGION: ke-local-1
       ANCHOR_BUCKET: labflow-anchors
