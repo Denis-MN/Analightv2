@@ -369,7 +369,7 @@ describe('results that were sent back (REQ-LAB-15)', () => {
     await click('Next');
     expect(step()).toBe('Synthetic number');
     await user.keyboard('{Enter}');
-    expect(await screen.findByText(/^They are waiting for approval\./)).toBeTruthy();
+    expect(await screen.findByText(/^They're waiting for approval\./)).toBeTruthy();
     expect(sent(NUM)).toMatchObject([{ version: 1, value: '5.0' }]);
   });
 

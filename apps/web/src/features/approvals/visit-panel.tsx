@@ -7,6 +7,7 @@ import { Ellipsis } from 'lucide-react';
 import { DropdownMenu } from 'radix-ui';
 import { useState, type ReactNode } from 'react';
 import {
+  clockOf,
   countOf,
   limitsLabel,
   momentOf,
@@ -78,6 +79,8 @@ export function VisitPanel({
     refetchOnMount: 'always',
   });
   const [all, setAll] = useState(false);
+  /** The versions this person saw first. A newer one says so on its row. */
+  const [first, setFirst] = useState<ReadonlyMap<string, number> | null>(null);
   const [busy, setBusy] = useState(false);
   // What was loaded before isn't shown while a newer one is on its way.
   if (!query.data || cleared || (query.isFetching && !busy)) {
@@ -95,6 +98,9 @@ export function VisitPanel({
     );
   }
   const visit = query.data;
+  if (first === null) {
+    setFirst(new Map(visit.tests.flatMap((t) => (t.result ? [[t.id, t.result.version]] : []))));
+  }
   const listed = new Set(row.tests.map((t) => t.id));
   const tests = inList(visit.tests, list)
     .filter((t) => listed.has(t.id))
@@ -125,8 +131,15 @@ export function VisitPanel({
             body: { step, tests: picked.map((t) => ({ id: t.id, version: t.result.version })) },
           }),
       );
-      const n = countOf(picked.length, 'result');
-      await onDone(step === 'check' ? `Checked. ${n} sent to the ${doctor}.` : `Approved. ${n} released.`); // prettier-ignore
+      const ids = new Set(picked.map((t) => t.id));
+      const left = visit.tests.filter((t) => t.stage !== 'released' && !ids.has(t.id)).length;
+      await onDone(
+        step === 'check'
+          ? `Checked. ${countOf(picked.length, 'result')} sent to the ${doctor}.`
+          : left > 0
+            ? `Approved. ${countOf(left, 'test')} still to come.`
+            : 'Approved. Results released.',
+      );
     } catch (e) {
       const changed = isApiError(e, 'VERSION_CONFLICT', 'RESULT_STEP_CONFLICT', 'NOT_FOUND');
       onProblem(
@@ -200,6 +213,7 @@ export function VisitPanel({
               <ResultRow
                 key={t.id}
                 test={t}
+                changed={t.result.version > (first?.get(t.id) ?? t.result.version)}
                 menu={
                   step && acts ? (
                     <RowMenu
@@ -245,7 +259,7 @@ export function VisitPanel({
       )}
       {step && row.unfinished > 0 && (
         <QuietNote>
-          {countOf(row.unfinished, 'test')} of this visit still to be entered. You can{' '}
+          {countOf(row.unfinished, 'test')} not entered yet. You can{' '}
           {step === 'check' ? 'check' : 'approve'} the others now.
         </QuietNote>
       )}
@@ -304,9 +318,12 @@ export function VisitPanel({
 
 function ResultRow({
   test: { result, previous, ...t },
+  changed,
   menu,
 }: {
   readonly test: Entered;
+  /** Since this person opened the visit. */
+  readonly changed: boolean;
   readonly menu: ReactNode;
 }) {
   const sent = result.steps.findLast((s) => s.step === 'return');
@@ -320,6 +337,15 @@ function ResultRow({
         className={`max-w-[320px] break-words whitespace-pre-line ${t.kind === 'number' ? 'font-mono' : ''} ${CELL}`}
       >
         {valueLabel(result.value, t.kind, t.unit)}
+        {changed && (
+          <span
+            role="status"
+            className="mt-2 block rounded-sm bg-badge-amber-bg px-3 py-2 font-sans text-badge-amber-fg"
+          >
+            Changed{result.enteredBy !== null && ` by ${result.enteredBy}`} at{' '}
+            {clockOf(result.enteredAt)}. Check the new value.
+          </span>
+        )}
         {sent && (
           <span className="mt-2 block rounded-sm bg-badge-amber-bg px-3 py-2 font-sans text-badge-amber-fg">
             “{sent.comment}”{'\n'}Sent back{sent.by !== null && ` by ${sent.by}`},{' '}

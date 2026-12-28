@@ -63,6 +63,8 @@ export function waited(since: string, now: number): string {
 }
 const moment = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
 export const momentOf = (at: string): string => moment.format(Date.parse(at));
+const clock = new Intl.DateTimeFormat('en-GB', { timeStyle: 'short' });
+export const clockOf = (at: string): string => clock.format(Date.parse(at));
 /** "1 result", "3 results". */
 export const countOf = (n: number, one: string, more = `${one}s`): string =>
   `${String(n)} ${n === 1 ? one : more}`;

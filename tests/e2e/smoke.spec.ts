@@ -712,7 +712,7 @@ test('a Doctor sends a result back, and approves it once it is entered again', a
   await fitsPhones();
   await dialog.getByRole('button', { name: 'Send back', exact: true }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(visit.getByText('1 test still to be entered', { exact: false })).toBeVisible();
+  await expect(visit.getByText('1 test not entered yet', { exact: false })).toBeVisible();
 
   await adminPage.getByRole('link', { name: 'Workbench' }).click();
   await adminPage.getByRole('button', { name: 'Returned · 1' }).click();
@@ -723,14 +723,14 @@ test('a Doctor sends a result back, and approves it once it is entered again', a
   await expect(entry.getByText('Synthetic comment')).toBeVisible();
   // It was right after all: the same value is a new version.
   await entry.getByLabel('Result', { exact: true }).press('Enter');
-  await expect(entry.getByText(/^They are waiting for approval/)).toBeVisible();
+  await expect(entry.getByText(/^They're waiting for approval/)).toBeVisible();
   await adminPage.keyboard.press('Enter');
   await expect(adminPage.getByText('Nothing was sent back.')).toBeVisible();
 
   await adminPage.getByRole('link', { name: 'Approvals' }).click();
   await visit.getByRole('button', { name: /^Test Patient/ }).click();
   await approve.click();
-  await expect(adminPage.getByText('Approved. 2 results released.')).toBeVisible();
+  await expect(adminPage.getByText('Approved. Results released.')).toBeVisible();
   await expect(adminPage.getByText('Nothing waiting. Well done.')).toBeVisible();
   await adminPage.getByRole('button', { name: 'Approved today · 1' }).click();
   await visit.getByRole('button', { name: /^Test Patient/ }).click();

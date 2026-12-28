@@ -324,12 +324,12 @@ function Row({
         </span>
         <span className="min-w-0 flex-1 basis-56">
           <span className="line-clamp-2 break-words">{v.tests.map((t) => t.name).join(', ')}</span>
-          <span className="block text-muted">
-            {countOf(v.tests.length, 'result')}
-            {isStep(list) &&
-              v.unfinished > 0 &&
-              ` · ${countOf(v.unfinished, 'test')} still to be entered`}
-          </span>
+          <span className="block text-muted">{countOf(v.tests.length, 'result')}</span>
+          {isStep(list) && v.unfinished > 0 && (
+            <span className="text-small block text-muted">
+              {countOf(v.unfinished, 'test')} not entered yet
+            </span>
+          )}
         </span>
         <span className="flex flex-wrap gap-1">
           {flags.map((f) => (

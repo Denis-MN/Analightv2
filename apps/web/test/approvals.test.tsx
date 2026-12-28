@@ -180,7 +180,7 @@ describe('the approvals page (W-09)', () => {
     await user.type(within(dialog).getByLabelText('Code'), '123456');
     await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
     expect(await screen.findByText('Nothing waiting. Well done.')).toBeTruthy();
-    expect(await screen.findByText('Approved. 6 results released.')).toBeTruthy();
+    expect(await screen.findByText('Approved. Results released.')).toBeTruthy();
     const body = sent(APPROVE).at(-1) as { step: string; tests: { id: string; version: number }[] };
     expect(body.step).toBe('approve');
     expect(body.tests).toHaveLength(6);
@@ -201,6 +201,7 @@ describe('the approvals page (W-09)', () => {
     await waitFor(() => {
       expect(sent(APPROVE)).toEqual([{ step: 'approve', tests: [{ id: id(905), version: 1 }] }]);
     });
+    expect(await screen.findByText('Approved. 5 tests still to come.')).toBeTruthy();
   });
 
   it('approves nothing when a value changed, and shows the new one', async () => {
@@ -208,20 +209,41 @@ describe('the approvals page (W-09)', () => {
     open();
     await look();
     api.on(APPROVE, () => {
-      waits([result(3, '6.6', 'normal', {}, { version: 4 })]);
+      waits([result(3, '6.6', 'normal', {}, { version: 4, enteredAt: '2030-01-09T06:18:00.000Z' }), result(5, '3.5', 'low')]); // prettier-ignore
       return problem('VERSION_CONFLICT');
     });
     await click('Approve visit (6 results)');
     expect(await screen.findByText('6.6 g/L')).toBeTruthy();
     expect(screen.getByRole('alert').textContent).toMatch(/^A result changed after you opened this visit\. Nothing was approved\./); // prettier-ignore
+    // On the row itself, and only there.
+    expect(screen.getAllByText(/^Changed by/)).toHaveLength(1);
+    expect(screen.getByRole('row', { name: /^Synthetic 3/ }).textContent).toMatch(/Changed by Test User 2 at \d\d:18\. Check the new value\./); // prettier-ignore
     // Somebody else approved it all.
     api.on(APPROVE, () => {
       list('approve', []);
       return problem('RESULT_STEP_CONFLICT');
     });
-    await click('Approve visit (1 result)');
+    await click('Approve visit (2 results)');
     await screen.findByText('Nothing waiting. Well done.');
     expect(screen.getByRole('alert').textContent).toMatch(/^Someone else already dealt with/);
+  });
+
+  it('says when another result changed while one was approved', async () => {
+    inLabAs(['pathologist']);
+    api.on(APPROVE, () => {
+      waits([result(3, '6.6', 'normal', {}, { version: 4 }), result(1, '5.1', 'normal')]);
+      return { status: 204 };
+    });
+    open();
+    await look();
+    await click('More for Synthetic 5');
+    await click('Approve this result', 'menuitem');
+    expect(await screen.findByText('6.6 g/L')).toBeTruthy();
+    expect(screen.getAllByText(/^Changed by Test User 2 at/)).toHaveLength(1);
+    await click('Approve visit (2 results)');
+    await waitFor(() => {
+      expect(sent(APPROVE).at(-1)).toMatchObject({ tests: [{ version: 4 }, { version: 1 }] });
+    });
   });
 
   it('leaves out what this person entered (REQ-LAB-08)', async () => {
@@ -261,7 +283,7 @@ describe('the approvals page (W-09)', () => {
     inLabAs(['pathologist']);
     list('approve', [queued(six, [], 2)]);
     open();
-    expect((await screen.findByRole('button', { name: /^Test Patient 1/ })).textContent).toMatch(/2 tests still to be entered/); // prettier-ignore
+    expect((await screen.findByRole('button', { name: /^Test Patient 1/ })).textContent).toMatch(/2 tests not entered yet/); // prettier-ignore
     await look();
     expect(button('Approve 6 results')).toBeTruthy();
   });
