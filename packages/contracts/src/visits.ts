@@ -5,6 +5,7 @@
 // Everyone with orders.read sees these answers, Finance and the front desk too.
 // So they hold names, specimens and prices, and never a result (REQ-ACC-23).
 import { z } from 'zod';
+import { PICTURE_BODY_BYTES, pictureUpload } from './files.js';
 import { PROVIDER_KINDS } from './providers.js';
 import { defineRoute } from './routes.js';
 import { line } from './text.js';
@@ -97,6 +98,10 @@ const visit = z.strictObject({
       keepFromRequester: z.boolean(),
     })
     .nullable(),
+  /** A photo of the paper request is kept with the visit. Never what it says. */
+  requestForm: z
+    .strictObject({ addedAt: z.iso.datetime(), addedBy: z.string().nullable() })
+    .nullable(),
   orders: z.array(
     z.strictObject({
       id: z.uuid(),
@@ -158,4 +163,48 @@ export const listPatientVisits = defineRoute({
   response: z.strictObject({ data: z.array(visit) }),
 });
 
-export const VISIT_ROUTES = [createVisit, getVisit, listPatientVisits] as const;
+const requestFormPath = '/labs/:labId/visits/:visitId/request-form';
+
+export const getRequestForm = defineRoute({
+  id: 'getRequestForm',
+  method: 'GET',
+  path: requestFormPath,
+  summary:
+    'The photo of the paper request on a visit (D-105), as the picture service made it. Also needs orders.create or results.read: it can hold clinical notes, and billing needs none of them. Every look is recorded (SEC-B-15).',
+  access: read,
+  recordsView: true,
+  /** A data: URL of a JPEG, for an <img>. */
+  response: z.strictObject({ image: z.string() }),
+});
+
+export const setRequestForm = defineRoute({
+  id: 'setRequestForm',
+  method: 'PUT',
+  path: requestFormPath,
+  summary:
+    'Adds or replaces the photo of the paper request: a PNG or JPEG up to 1 MB, in base64. It is made into a new picture and what was sent is not kept (SEC-B-33).',
+  access: { kind: 'lab', permission: 'orders.create' },
+  body: z.strictObject({ image: pictureUpload }),
+  maxBodyBytes: PICTURE_BODY_BYTES,
+  status: 204,
+  response: z.null(),
+});
+
+export const removeRequestForm = defineRoute({
+  id: 'removeRequestForm',
+  method: 'DELETE',
+  path: requestFormPath,
+  summary: 'Takes the photo off the visit, for example when it is of another patient.',
+  access: { kind: 'lab', permission: 'orders.create' },
+  status: 204,
+  response: z.null(),
+});
+
+export const VISIT_ROUTES = [
+  createVisit,
+  getVisit,
+  listPatientVisits,
+  getRequestForm,
+  setRequestForm,
+  removeRequestForm,
+] as const;

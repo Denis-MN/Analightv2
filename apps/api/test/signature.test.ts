@@ -2,7 +2,7 @@
 // plain shapes, never a real signature (D-45).
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
-import { cleanLogo, cleanSignature } from '../src/pictures/clean.js';
+import { cleanLogo, cleanRequestForm, cleanSignature } from '../src/pictures/clean.js';
 import { LOGO_BOX, LOGO_OUT_BYTES, PictureRefusedError } from '../src/pictures/client.js';
 
 const block = (width: number, height: number, background: string) =>
@@ -172,5 +172,33 @@ describe('cleanLogo()', () => {
     expect(await problem(await block(700, 200, '#fffef8'), cleanLogo)).toBe('blank');
     expect(await problem(Buffer.from('<svg/>'), cleanLogo)).toBe('not_an_image');
     expect(await problem(new Uint8Array(1_048_577), cleanLogo)).toBe('too_big');
+  });
+});
+
+describe('cleanRequestForm()', () => {
+  const page = async (width: number, height: number) =>
+    sharp({ create: { width, height, channels: 3, background: '#ffffff' } })
+      .composite([{ input: await block(100, 20, '#101018'), left: 10, top: 10 }])
+      .withExif({ IFD0: { Copyright: 'synthetic-secret' } })
+      .jpeg()
+      .toBuffer();
+
+  it('keeps the whole page, the right way up, and nothing that was hidden in it', async () => {
+    const sent = await page(1000, 700);
+    expect(sent.includes('synthetic-secret')).toBe(true);
+    const out = Buffer.from(await cleanRequestForm(sent));
+    const m = await sharp(out).metadata();
+    expect([m.format, m.width, m.height, m.exif]).toEqual(['jpeg', 1000, 700, undefined]);
+    expect(out.includes('synthetic-secret')).toBe(false);
+    const sideways = await sharp(await page(1000, 700)).withMetadata({ orientation: 6 }).toBuffer(); // prettier-ignore
+    const turned = await sharp(await cleanRequestForm(sideways)).metadata();
+    expect([turned.width, turned.height]).toEqual([700, 1000]);
+  });
+
+  it('says why it refuses one', async () => {
+    expect(await problem(await page(399, 700), cleanRequestForm)).toBe('too_small');
+    expect(await problem(await block(700, 700, '#ffffff'), cleanRequestForm)).toBe('blank');
+    expect(await problem(Buffer.from('%PDF-1.7 synthetic'), cleanRequestForm)).toBe('not_an_image');
+    expect(await problem(new Uint8Array(1_048_577), cleanRequestForm)).toBe('too_big');
   });
 });

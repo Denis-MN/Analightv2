@@ -127,6 +127,10 @@ const SAMPLES: Readonly<Record<string, () => readonly Sample[]>> = {
   ],
   getVisit: () => [{ params: { visitId } }],
   listPatientVisits: () => [{ params: { patientId } }],
+  // Tested with a form on the visit in visits.test.ts. It holds no result.
+  getRequestForm: () => [{ params: { visitId }, status: 404 }],
+  setRequestForm: () => [{ params: { visitId }, body: { image: 'AAAA' }, status: 400 }],
+  removeRequestForm: () => [{ params: { visitId } }],
   updateBooking: () => [
     {
       params: { bookingId },

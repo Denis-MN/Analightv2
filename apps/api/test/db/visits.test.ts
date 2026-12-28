@@ -4,10 +4,12 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 import { sql, type SQL } from 'drizzle-orm';
+import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { HEADERS, type getVisit, type ResponseOf, type RoleKey } from '@labflow/contracts';
 import { createDatabase, type Database } from '@labflow/db';
 import { buildApp } from '../../src/app.js';
+import { REQUEST_FORMS_PER_DAY } from '../../src/routes/request-forms.js';
 import {
   headerSessions,
   MemoryStorage,
@@ -21,6 +23,7 @@ import {
 let db: Database;
 let ownerDb: Database;
 let app: FastifyInstance;
+const storage = new MemoryStorage();
 
 function testUrl(key: 'DATABASE_TEST_OWNER_URL' | 'DATABASE_TEST_URL'): string {
   const value = process.env[key];
@@ -67,7 +70,7 @@ async function join(lab: string, ...roles: RoleKey[]): Promise<string> {
 
 const call = (
   user: string,
-  method: 'GET' | 'POST' | 'PUT' | 'PATCH',
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   url: string,
   payload?: object,
   key?: string,
@@ -88,7 +91,7 @@ beforeAll(async () => {
   app = buildApp({
     database: db,
     identity: testIdentity(db),
-    storage: new MemoryStorage(),
+    storage,
     pictures: testPictures,
     authenticator: headerSessions,
     webOrigins: [WEB_ORIGIN],
@@ -511,6 +514,139 @@ describe('looking at visits', () => {
            ORDER BY seq LIMIT 1`,
     );
     expect(one).toEqual({ entity_type: 'visit', entity_id: first.id });
+  });
+});
+
+describe('the photo of a request form (D-105, SEC-B-33)', () => {
+  /** A drawn page. Never a real form (D-45). */
+  const photo = async (ink = '#101018'): Promise<string> => {
+    const mark = sharp({ create: { width: 300, height: 60, channels: 3, background: ink } });
+    const page = sharp({ create: { width: 800, height: 600, channels: 3, background: '#ffffff' } });
+    const bytes = await page
+      .composite([{ input: await mark.png().toBuffer(), left: 40, top: 40 }])
+      .withExif({ IFD0: { Copyright: 'synthetic-secret' } })
+      .jpeg()
+      .toBuffer();
+    return bytes.toString('base64');
+  };
+  const withVisit = async () => {
+    const lab = await setUp();
+    const visit = await lab.add();
+    const url = `/labs/${lab.lab}/visits/${visit.id}/request-form`;
+    const put = (image: string, as = lab.desk, to = url) => call(as, 'PUT', to, { image });
+    return { ...lab, visit, url, put };
+  };
+
+  it('is made new, kept with the visit, and every look is recorded (SEC-B-15)', async () => {
+    const { lab, desk, visit, url, put, get } = await withVisit();
+    expect(visit.requestForm).toBeNull();
+    expect((await call(desk, 'GET', url)).statusCode).toBe(404);
+    const sent = await photo();
+    expect((await put(sent)).statusCode).toBe(204);
+    expect((await get(visit.id)).requestForm).toEqual({
+      addedAt: expect.any(String) as string,
+      addedBy: 'Test User 1',
+    });
+    const seen = await call(desk, 'GET', url);
+    expect(seen.headers['cache-control']).toContain('no-store');
+    const [head = '', body = ''] = seen.json<{ image: string }>().image.split(',');
+    expect(head).toBe('data:image/jpeg;base64');
+    const kept = Buffer.from(body, 'base64');
+    expect(body).not.toBe(sent);
+    expect(kept.includes('synthetic-secret')).toBe(false);
+    expect((await sharp(kept).metadata()).width).toBe(800);
+    const looks = await asOwner(
+      lab,
+      sql`SELECT entity_type, entity_id, actor_user_id FROM audit.audit_events
+           WHERE action = 'read.get_request_form'`,
+    );
+    expect(looks).toEqual([{ entity_type: 'visit', entity_id: visit.id, actor_user_id: desk }]);
+  });
+
+  it('is replaced or taken off, and nothing is deleted', async () => {
+    const { lab, desk, visit, url, put, get } = await withVisit();
+    await put(await photo());
+    const first = (await call(desk, 'GET', url)).body;
+    await put(await photo('#a01010'));
+    const second = (await call(desk, 'GET', url)).body;
+    expect(second).not.toBe(first);
+    // Two at once leave one form and no error.
+    const both = await Promise.all([put(await photo('#10a010')), put(await photo('#1010a0'))]);
+    expect(both.map((r) => r.statusCode)).toEqual([204, 204]);
+    expect((await call(desk, 'DELETE', url)).statusCode).toBe(204);
+    expect((await call(desk, 'DELETE', url)).statusCode).toBe(204);
+    expect((await get(visit.id)).requestForm).toBeNull();
+    expect((await call(desk, 'GET', url)).statusCode).toBe(404);
+    const [rows] = await asOwner(
+      lab,
+      sql`SELECT count(*)::int AS n, count(ended_at)::int AS ended,
+                 (SELECT count(*)::int FROM app.files WHERE kind = 'request_form') AS files
+            FROM app.visit_request_forms`,
+    );
+    expect(rows).toEqual({ n: 4, ended: 4, files: 4 });
+  });
+
+  it('is for who orders or reads results: not Finance, and nobody at another lab', async () => {
+    const { lab, desk, visit, url, put } = await withVisit();
+    const image = await photo();
+    await put(image);
+    const finance = await join(lab, 'finance_officer');
+    const seen = await call(finance, 'GET', `/labs/${lab}/visits/${visit.id}`);
+    expect(seen.json<Visit>().requestForm).not.toBeNull();
+    expect((await call(finance, 'GET', url)).statusCode).toBe(404);
+    const auditor = await join(lab, 'auditor');
+    expect((await call(auditor, 'GET', url)).statusCode).toBe(200);
+    for (const as of [finance, auditor]) {
+      expect((await put(image, as)).statusCode).toBe(403);
+      expect((await call(as, 'DELETE', url)).statusCode).toBe(403);
+    }
+    // The visit of one lab, asked for through another.
+    const other = await setUp();
+    const across = `/labs/${other.lab}/visits/${visit.id}/request-form`;
+    expect((await call(other.desk, 'GET', across)).statusCode).toBe(404);
+    expect((await put(image, other.desk, across)).statusCode).toBe(404);
+    expect((await call(other.desk, 'DELETE', across)).statusCode).toBe(404);
+    expect((await call(other.desk, 'GET', url)).statusCode).toBe(404);
+    // And never as a file with a link.
+    const [file] = await asOwner(lab, sql`SELECT id FROM app.files WHERE kind = 'request_form'`);
+    const link = await call(desk, 'GET', `/labs/${lab}/files/${String(file?.['id'])}/download`);
+    expect(link.statusCode).toBe(404);
+  });
+
+  it('takes a photo only, and so many a day', async () => {
+    const { lab, desk, url, put } = await withVisit();
+    const pdf = Buffer.from('%PDF-1.7 synthetic').toString('base64');
+    expect(pointers(await put(pdf))).toEqual([['/body/image', 'not_an_image']]);
+    const empty = sharp({ create: { width: 800, height: 600, channels: 3, background: '#fff' } });
+    const blank = (await empty.jpeg().toBuffer()).toString('base64');
+    expect(pointers(await put(blank))).toEqual([['/body/image', 'blank']]);
+    expect((await call(desk, 'GET', url)).statusCode).toBe(404);
+    await asOwner(
+      lab,
+      sql`INSERT INTO app.files (tenant_id, kind, storage_key, mime_type, size_bytes, sha256, uploaded_by)
+          SELECT ${lab}, 'request_form',
+                 'tenants/' || ${lab}::text || '/request_form/2026/12/' || gen_random_uuid() || '.jpg',
+                 'image/jpeg', 1, repeat('0', 64), ${desk}
+            FROM generate_series(1, ${REQUEST_FORMS_PER_DAY}::int)`,
+    );
+    const r = await put(await photo());
+    expect([r.statusCode, code(r)]).toEqual([429, 'RATE_LIMITED']);
+  });
+
+  it('ends once, and the API can neither move nor delete a row', async () => {
+    const { lab, put } = await withVisit();
+    await put(await photo());
+    const as = (query: SQL) =>
+      db.withTenant({ tenantId: lab, userId: randomUUID(), requestId: 'test-app' }, (tx) =>
+        tx.execute(query),
+      );
+    await expect(as(sql`DELETE FROM app.visit_request_forms`)).rejects.toMatchObject({ cause: { code: '42501' } }); // prettier-ignore
+    for (const query of [
+      sql`UPDATE app.visit_request_forms SET added_by = gen_random_uuid(), ended_at = now()`,
+      sql`UPDATE app.visit_request_forms SET created_at = now()`,
+    ]) {
+      await expect(as(query)).rejects.toMatchObject({ cause: { constraint: 'catalogue_history_fixed' } }); // prettier-ignore
+    }
   });
 });
 

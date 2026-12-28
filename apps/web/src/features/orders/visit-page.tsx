@@ -13,14 +13,17 @@ import { downloadLabels } from '../../shared/lib/label.js';
 import { dayOf } from '../../shared/lib/labels.js';
 import { actionError } from '../../shared/lib/step-up.js';
 import { Button, buttonClass } from '../../shared/ui/button.js';
-import { Badge, Card, ErrorNote, textLink } from '../../shared/ui/surface.js';
+import { Badge, Card, ErrorNote, textLink, WarnNote } from '../../shared/ui/surface.js';
 import { toast } from '../../shared/ui/toast.js';
 import { countOf } from './cart.js';
+import { VisitRequestForm } from './request-form.js';
 
 declare module '@tanstack/react-router' {
   interface HistoryState {
     /** Set by the order page only, so opening a visit later never looks like a new order. */
     confirmed?: boolean;
+    /** The order was saved, but the photo of the request form was not. */
+    formFailed?: boolean;
   }
 }
 
@@ -44,6 +47,8 @@ export function VisitPage({
         labId={lab.id}
         labSlug={lab.slug}
         visit={visit}
+        mayAttach={lab.status === 'active' && permissions.includes('orders.create')}
+        seesForm={permissions.includes('orders.create') || permissions.includes('results.read')}
         seesBookings={permissions.includes('bookings.read')}
       />
     );
@@ -79,15 +84,21 @@ function Confirmed({
   labId,
   labSlug,
   visit: v,
+  mayAttach,
+  seesForm,
   seesBookings,
 }: {
   readonly labId: string;
   readonly labSlug: string;
   readonly visit: Visit;
+  readonly mayAttach: boolean;
+  /** A form can hold clinical notes, so not Finance. */
+  readonly seesForm: boolean;
   readonly seesBookings: boolean;
 }) {
   const wide = useWide();
   const confirmed = useRouterState({ select: (s) => s.location.state.confirmed === true });
+  const formFailed = useRouterState({ select: (s) => s.location.state.formFailed === true });
   const tests = v.orders.flatMap((o) => o.tests);
   const status = INVOICE_STATUS[v.invoice.status];
   const bookings = useQuery({
@@ -143,6 +154,11 @@ function Confirmed({
           )}
         </div>
       </div>
+      {formFailed && v.requestForm === null && (
+        <WarnNote>
+          The order is saved, but the photo of the request form isn't. Attach it again below.
+        </WarnNote>
+      )}
       <dl className="grid gap-3 md:grid-cols-3">
         <Tile title="Invoice">
           <span className="text-h3">
@@ -225,6 +241,15 @@ function Confirmed({
             {v.billTo?.memberNumber && (
               <span className="block font-mono">{v.billTo.memberNumber}</span>
             )}
+          </dd>
+          <dt className="text-muted">Request form</dt>
+          <dd className="min-w-0">
+            <VisitRequestForm
+              labId={labId}
+              visit={v}
+              maySee={seesForm}
+              mayChange={mayAttach && wide}
+            />
           </dd>
         </dl>
         {v.billTo?.keepFromRequester && v.requester && (

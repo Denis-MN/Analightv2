@@ -1,6 +1,6 @@
 // W-06: ordering tests for one patient. REQ-ORD-01 to 05, 07, REQ-PRV-02, 03,
 // REQ-PAT-08, D-36, SEC-C-51. What is typed lives here, so it survives the lock of
-// a shared computer. What was loaded does not. The request form is P1-08c.
+// a shared computer. What was loaded does not, and nor does a photo of a request.
 import { CART_MOST, createVisit } from '@labflow/contracts';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useBlocker, useNavigate } from '@tanstack/react-router';
@@ -54,6 +54,7 @@ import {
   type OrderForm,
 } from './cart.js';
 import { CataloguePanel } from './catalogue-panel.js';
+import { picked, saveForm, type PhotoState } from './request-form.js';
 import { VisitDetails, type Payer } from './visit-details.js';
 
 const timeHere = (now = new Date()): string =>
@@ -79,6 +80,9 @@ export function OrderPage({
   const [problem, setProblem] = useState<string | null>(null);
   const last = useRef({ body: '', key: '' });
   const cleared = useCleared();
+  // Another person's form, so it isn't like typed text: it goes with a lock.
+  const [photo, setPhoto] = useState<PhotoState>(null);
+  if (cleared && picked(photo)) setPhoto('dropped');
   const patientFound = useQuery({ ...patientQuery(lab.id, patientId), enabled: !cleared });
   const patient = cleared ? undefined : patientFound.data;
   const bookingsFound = useQuery({ ...patientBookingsQuery(lab.id, patientId), enabled: !cleared });
@@ -187,6 +191,8 @@ export function OrderPage({
         problem={problem}
         setProblem={setProblem}
         last={last}
+        photo={photo}
+        setPhoto={setPhoto}
         patient={patient}
         bookingId={bookingId}
         booking={booking}
@@ -241,6 +247,8 @@ function Order({
   problem,
   setProblem,
   last,
+  photo,
+  setPhoto,
   patient,
   bookingId,
   booking,
@@ -255,6 +263,8 @@ function Order({
   readonly setProblem: (problem: string | null) => void;
   /** What was sent last, and the key it went with. */
   readonly last: RefObject<{ body: string; key: string }>;
+  readonly photo: PhotoState;
+  readonly setPhoto: (photo: PhotoState) => void;
   readonly patient: Patient | undefined;
   readonly bookingId: string | null;
   readonly booking: Booking | null;
@@ -330,7 +340,7 @@ function Order({
 
   // Typed or picked here. What came with the booking is not lost by leaving.
   const done = useRef(false);
-  const dirty = JSON.stringify(form) !== JSON.stringify(EMPTY);
+  const dirty = photo !== null || JSON.stringify(form) !== JSON.stringify(EMPTY);
   const leaving = useBlocker({
     shouldBlockFn: ({ next }) => dirty && !done.current && !next.pathname.startsWith('/login'),
     enableBeforeUnload: () => dirty && !done.current,
@@ -361,13 +371,21 @@ function Order({
         body,
         idempotencyKey: last.current.key,
       });
+      // The order is safe now. If the photo fails, the visit page says so.
+      const form = picked(photo);
+      const formFailed =
+        form !== null &&
+        (await saveForm(lab.id, id, form).then(
+          () => false,
+          () => true,
+        ));
       done.current = true;
       await navigate({
         to: '/l/$labSlug/visits/$visitId',
         params: { labSlug: lab.slug, visitId: id },
         // Back goes to the patient, not to a cart that was ordered.
         replace: true,
-        state: { confirmed: true },
+        state: { confirmed: true, formFailed },
       });
       void client.invalidateQueries({ queryKey: visitsKey(lab.id) });
       void client.invalidateQueries({ queryKey: bookingsKey(lab.id) });
@@ -430,6 +448,8 @@ function Order({
         when={when}
         today={now?.date ?? dayHere()}
         providers={providers}
+        photo={photo}
+        onPhoto={setPhoto}
         onChange={change}
       />
       {form.lines === null && catalogue && booked.left.length > 0 && (
@@ -463,6 +483,7 @@ function Order({
             patient !== undefined &&
             // With it comes the booking.
             now !== null &&
+            photo !== 'reading' &&
             catalogue !== undefined &&
             providersFound.data !== undefined &&
             cart.every((l) => l.gone || l.tests !== null)

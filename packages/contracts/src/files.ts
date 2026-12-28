@@ -10,6 +10,7 @@ export const FILE_KINDS = [
   'logo',
   'licence_certificate',
   'export',
+  'request_form',
 ] as const;
 export type FileKind = (typeof FILE_KINDS)[number];
 
@@ -19,7 +20,7 @@ export const FILE_LINK_SECONDS = 60;
 /**
  * What a member needs to get a download link for each kind. Null: nobody gets
  * a link this way. Signatures are only drawn into reports, licence
- * certificates are only shown as images (SEC-B-33), and exports need their own
+ * certificates and request forms are only shown as images (SEC-B-33), and exports need their own
  * route with fresh MFA. A new kind has to be added here, or it doesn't compile.
  */
 export const FILE_DOWNLOAD_PERMISSION: Readonly<Record<FileKind, Permission | null>> = {
@@ -29,6 +30,7 @@ export const FILE_DOWNLOAD_PERMISSION: Readonly<Record<FileKind, Permission | nu
   logo: 'profile.self',
   licence_certificate: null,
   export: null,
+  request_form: null,
 };
 
 export const downloadFile = defineRoute({
@@ -43,6 +45,8 @@ export const downloadFile = defineRoute({
 
 /** The most a signature picture may weigh before we clean it (A-01). */
 export const SIGNATURE_MAX_BYTES = 1024 * 1024;
+/** The same for a photo of a paper request. The browser makes it smaller first (D-105). */
+export const REQUEST_FORM_MAX_BYTES = 1024 * 1024;
 /** The same for a lab's logo, which must also be this wide to print well (REQ-SET-02). */
 export const LOGO_MAX_BYTES = 1024 * 1024;
 export const LOGO_MIN_WIDTH = 600;

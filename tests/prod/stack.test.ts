@@ -113,9 +113,10 @@ describe('pictures (P1-01b)', () => {
       `const { pictureService } = await import('/app/apps/api/dist/pictures/client.js');
        const out = await pictureService(process.env.PICTURES_URL).cleanSignature(Buffer.from('${page}', 'base64'));
        const logo = await pictureService(process.env.PICTURES_URL).cleanLogo(Buffer.from('${page}', 'base64'));
-       console.log(JSON.stringify([out.toString('latin1', 1, 4), out.length > 60, logo.toString('latin1', 1, 4)]));`,
+       const form = await pictureService(process.env.PICTURES_URL).cleanRequestForm(Buffer.from('${page}', 'base64'));
+       console.log(JSON.stringify([out.toString('latin1', 1, 4), out.length > 60, logo.toString('latin1', 1, 4), form.toString('hex', 0, 3)]));`,
     );
-    expect(cleaned).toEqual(['PNG', true, 'PNG']);
+    expect(cleaned).toEqual(['PNG', true, 'PNG', 'ffd8ff']);
   });
 
   it('keeps the image library, the secrets and the network apart (SEC-C-62)', () => {

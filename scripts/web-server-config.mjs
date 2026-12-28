@@ -67,8 +67,9 @@ ${secure}
 ${toApi}
   }
 
-  # A 1 MB picture is bigger than that in base64: a signature or a logo. Only there.
-  location ~ ^/api/v1/labs/[0-9a-f-]+/(me/signature|settings/branding)$ {
+  # A 1 MB picture is bigger than that in base64: a signature, a logo or a
+  # photo of a request form. Only there.
+  location ~ ^/api/v1/labs/[0-9a-f-]+/(me/signature|settings/branding|visits/[0-9a-f-]+/request-form)$ {
     client_max_body_size 2m;
 ${toApi}
   }

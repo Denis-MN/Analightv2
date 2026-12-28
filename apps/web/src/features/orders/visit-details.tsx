@@ -7,6 +7,7 @@ import { Checkbox, Field, RadioCards, SelectField } from '../../shared/ui/field.
 import { PickField } from '../../shared/ui/pick-field.js';
 import { Card } from '../../shared/ui/surface.js';
 import { paymentOf, type OrderErrors, type OrderForm } from './cart.js';
+import { PickRequestForm, type PhotoState } from './request-form.js';
 
 /** The days are only known to people who may see providers. */
 export type Payer = Pick<ProviderRow, 'id' | 'name' | 'kind'> & { readonly termsDays?: number };
@@ -18,6 +19,8 @@ export function VisitDetails({
   when,
   today,
   providers,
+  photo,
+  onPhoto,
   onChange,
 }: {
   readonly form: OrderForm;
@@ -26,6 +29,8 @@ export function VisitDetails({
   readonly patient: Patient | undefined;
   readonly when: { readonly date: string; readonly time: string };
   readonly today: string;
+  readonly photo: PhotoState;
+  readonly onPhoto: (photo: PhotoState) => void;
   readonly providers: readonly Payer[];
   readonly onChange: (change: Partial<OrderForm>) => void;
 }) {
@@ -84,6 +89,9 @@ export function VisitDetails({
             onChange({ time: e.target.value });
           }}
         />
+        <div className="md:col-span-2">
+          <PickRequestForm photo={photo} onChange={onPhoto} />
+        </div>
       </div>
       <div className="grid items-start gap-5 border-t border-line pt-5 md:grid-cols-2 xl:grid-cols-4">
         <RadioCards

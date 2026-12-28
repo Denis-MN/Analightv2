@@ -78,12 +78,38 @@ describe('the picture service', () => {
     }
   });
 
-  it('has three addresses, and stops reading at 1 MB', async () => {
+  it('makes a request form a JPEG, and accepts only one that fits its box', async () => {
+    const url = await listen(pictureServer());
+    const jpeg = (width: number, height: number, progressive = false) =>
+      blank(width, height).then((b) => sharp(b).jpeg({ progressive }).toBuffer());
+    const page = await sharp(await blank(3000, 2400))
+      .composite([{ input: await blank(800, 100, '#101018'), left: 40, top: 40 }])
+      .jpeg()
+      .toBuffer();
+    const m = await sharp(await pictureService(url).cleanRequestForm(page)).metadata();
+    expect([m.format, m.width, m.height]).toEqual(['jpeg', 2000, 1600]);
+    for (const [answer, expected] of [
+      [await jpeg(2000, 2000), 'accepted'],
+      [await jpeg(600, 400, true), 'accepted'],
+      [await jpeg(2001, 20), 'service'],
+      [await blank(600, 400), 'service'],
+      [Buffer.from([0xff, 0xd8, 0xff]), 'service'],
+      [(await jpeg(600, 400)).subarray(0, 60), 'service'],
+      // A part that claims no length must not hang the walk.
+      [Buffer.concat([Buffer.from([0xff, 0xd8]), Buffer.alloc(200, Buffer.from([0xff, 0xe0, 0, 0]))]), 'service'], // prettier-ignore
+    ] as const) {
+      const pretended = await pretend((_request, response) => response.end(answer));
+      expect(await outcome(pictureService(pretended).cleanRequestForm(page))).toBe(expected);
+    }
+  });
+
+  it('has four addresses, and stops reading at 1 MB', async () => {
     const url = await listen(pictureServer());
     expect((await fetch(`${url}/health`)).status).toBe(204);
     for (const [method, page] of [
       ['GET', '/signature'],
       ['GET', '/logo'],
+      ['GET', '/request-form'],
       ['GET', '/'],
       ['POST', '/health'],
     ]) {

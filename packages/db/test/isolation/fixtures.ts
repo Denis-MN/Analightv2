@@ -182,6 +182,8 @@ export const FIXTURES: Readonly<Record<string, FixtureEntry>> = {
     price: '100.00',
     sort_order: 1,
   }),
+  // P1-08c. The visit and the file come from the lab's own rows above.
+  'app.visit_request_forms': () => ({ added_by: '00000000-0000-4000-8000-000000000001' }),
   'app.tenant_counters': () => ({ kind: 'patient', period: 0, last_value: 1 }),
   // P0-10a. Work a lab's change asks for. sealed is opaque to the database.
   'app.outbox': () => ({

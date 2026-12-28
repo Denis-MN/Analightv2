@@ -29,6 +29,11 @@ import { locked } from '../src/shared/lib/session.js';
 import { clearToast } from '../src/shared/ui/toast.js';
 import { FakeApi, LAB_A, labA, meAs, problem, withLabs } from './fake-api.js';
 
+// Drawing a picture needs a real browser: the browser test does that.
+vi.mock('../src/shared/lib/photo.js', () => ({
+  smallPhoto: (file: File) => Promise.resolve(file.name.endsWith('.jpg') ? 'SYNTH' : null),
+}));
+
 const LAB = `/labs/${LAB_A}`;
 const id = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const TODAY = '2030-01-09';
@@ -143,6 +148,7 @@ const visit: AnswerOf<typeof getVisit> = {
   collected: { date: TODAY, time: '08:00' },
   requester: null,
   billTo: null,
+  requestForm: null,
   orders: [
     {
       id: id(901),
@@ -511,6 +517,110 @@ describe('ordering tests (W-06)', () => {
     await waitFor(() => {
       expect(screen.queryByRole('heading', { name: 'Order tests' })).toBeNull();
     });
+  });
+});
+
+describe('the request form (D-105)', () => {
+  const FORM = `${LAB}/visits/${VISIT}/request-form`;
+  const pick = (name: string) =>
+    user.upload(
+      screen.getByLabelText('Photo of the request form'),
+      new File(['synthetic'], name, { type: 'image/jpeg' }),
+    );
+  const ready = async () => {
+    const router = await start();
+    await click('Self', 'checkbox');
+    await click('Add Synthetic TST-1');
+    return router;
+  };
+
+  it('goes out after the order is saved, and only then', async () => {
+    inLabAs('receptionist');
+    saves();
+    await ready();
+    await pick('broken.png.jpeg');
+    expect(await screen.findByText('Choose a JPG or PNG photo.')).toBeTruthy();
+    await pick('form.jpg');
+    expect(await screen.findByText('form.jpg')).toBeTruthy();
+    expect(screen.queryByText('Choose a JPG or PNG photo.')).toBeNull();
+    await click('View the request form');
+    expect(screen.getByAltText<HTMLImageElement>('The paper request').src).toBe('data:image/jpeg;base64,SYNTH'); // prettier-ignore
+    await click('Zoom in');
+    await click('Zoom out');
+    await click('Close');
+    expect(api.calls(`PUT ${FORM}`)).toHaveLength(0);
+    api.on(`PUT ${FORM}`, () => {
+      expect(sent()).toHaveLength(1);
+      return { status: 204 };
+    });
+    await confirmOrder();
+    await screen.findByRole('heading', { name: 'Order confirmed' });
+    expect(api.calls(`PUT ${FORM}`).map((c) => c.body)).toEqual([{ image: 'SYNTH' }]);
+    expect(screen.queryByText(/^The order is saved, but/)).toBeNull();
+  });
+
+  it('never costs the order, and says when it was not saved', async () => {
+    inLabAs('receptionist');
+    saves();
+    await ready();
+    await pick('form.jpg');
+    api.on(`PUT ${FORM}`, problem('SERVICE_UNAVAILABLE'));
+    await confirmOrder();
+    expect(await screen.findByText(/^The order is saved, but the photo/)).toBeTruthy();
+    api.on(`PUT ${FORM}`, () => {
+      api.answer(getVisit, { ...visit, requestForm: { addedAt: '2030-01-09T05:05:00.000Z', addedBy: 'Test User' } }, `${LAB}/visits/${VISIT}`); // prettier-ignore
+      return { status: 204 };
+    });
+    await pick('form.jpg');
+    expect(await screen.findByText(/^Added 9 Jan 2030, .* by Test User$/)).toBeTruthy();
+    expect(screen.queryByText(/^The order is saved, but/)).toBeNull();
+  });
+
+  it('is taken off when a shared computer locks (SEC-C-51)', async () => {
+    api.on('GET /me', { body: meAs('active', true) });
+    inLabAs('receptionist');
+    await start();
+    await pick('form.jpg');
+    await screen.findByText('form.jpg');
+    act(() => {
+      locked.set(true);
+    });
+    expect(screen.queryByText('form.jpg')).toBeNull();
+    act(() => {
+      locked.set(false);
+    });
+    expect(screen.getByText(/^The photo was taken off when the screen locked/)).toBeTruthy();
+  });
+
+  it('can be seen, and taken off, on the visit. Each look asks again', async () => {
+    inLabAs('receptionist');
+    const on = { ...visit, requestForm: { addedAt: '2030-01-09T05:05:00.000Z', addedBy: null } };
+    api.answer(getVisit, on, `${LAB}/visits/${VISIT}`);
+    api.on(`GET ${FORM}`, { body: { image: 'data:image/jpeg;base64,SYNTH' } });
+    open(`/visits/${VISIT}`);
+    for (const looks of [1, 2]) {
+      await user.click(await screen.findByRole('button', { name: 'View request form' }));
+      expect(await screen.findByAltText('The paper request')).toBeTruthy();
+      await click('Close');
+      expect(api.calls(`GET ${FORM}`)).toHaveLength(looks);
+    }
+    api.on(`DELETE ${FORM}`, () => {
+      api.answer(getVisit, visit, `${LAB}/visits/${VISIT}`);
+      return { status: 204 };
+    });
+    await click('Remove the request form');
+    await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Remove' })); // prettier-ignore
+    expect(await screen.findByText('Request form removed')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Attach photo' })).toBeTruthy();
+  });
+
+  it('is not opened by Finance, who only see that there is one', async () => {
+    inLabAs('finance_officer');
+    const on = { ...visit, requestForm: { addedAt: '2030-01-09T05:05:00.000Z', addedBy: null } };
+    api.answer(getVisit, on, `${LAB}/visits/${VISIT}`);
+    open(`/visits/${VISIT}`);
+    expect(await screen.findByText(/^Added 9 Jan 2030/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /request form|photo/i })).toBeNull();
   });
 });
 

@@ -28,6 +28,8 @@ export const FILE_RULES: Readonly<
   logo: { types: [PNG, JPEG], maxBytes: MB },
   licence_certificate: { types: [PDF, PNG, JPEG], maxBytes: 5 * MB },
   export: null,
+  // As the picture service makes it: always a JPEG.
+  request_form: { types: [JPEG], maxBytes: 3 * MB },
 };
 
 export class FileRefusedError extends Error {
