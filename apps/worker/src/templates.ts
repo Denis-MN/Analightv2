@@ -176,13 +176,21 @@ function words(email: Email): { subject: string; body: string[] } {
         ],
       };
     case 'prices_changed': {
+      const [by, lab, { item }] = [quiet(email.changedBy), quiet(email.labName), email];
       const n = email.prices.toLocaleString('en-GB');
       const what = email.prices === 1 ? '1 price' : `${n} prices`;
       return {
         subject: "Prices in your lab's catalogue were changed",
         body: [
-          `${quiet(email.changedBy)} changed ${what} in ${quiet(email.labName)}'s catalogue${email.byImport ? ' by importing a file' : ''}.`,
+          item
+            ? `${by} changed the price of ${quiet(item.name)} (${quiet(item.code)}) in ${lab}'s catalogue.`
+            : `${by} changed ${what} in ${lab}'s catalogue by importing a file.`,
           when(email.at),
+          ...(item
+            ? [
+                "If this person changes more prices one by one in the next hour, you won't get another email. Those changes are in the activity log.",
+              ]
+            : []),
           'Every Lab Admin gets this email. If you did not expect the change, open Catalogue and check the prices now.',
           "If something is wrong, correct it and talk to the person named above. If that person didn't make the change, they should set a new password at once.",
         ],

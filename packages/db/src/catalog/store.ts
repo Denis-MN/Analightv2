@@ -2,6 +2,7 @@
 // takes the TenantDb of a withTenant() transaction: RLS picks the lab, and the
 // context says who is asking.
 import { sql, type SQL } from 'drizzle-orm';
+import { recordOnce } from '../audit/store.js';
 import { brokenConstraint } from '../client/errors.js';
 import type { TenantDb } from '../tenant/with-tenant.js';
 
@@ -524,6 +525,13 @@ export async function updatePrice(
   if (!(await nextVersion(tx, id, version))) return 'conflict';
   return (await setPrice(tx, id, price)) ? 'changed' : 'same';
 }
+
+/**
+ * True when Lab Admins should be emailed about this person's change of one price:
+ * the first, then none for an hour (security/42). Every change is audited anyway.
+ */
+export const tellAboutPrice = (tx: TenantDb, labId: string): Promise<boolean> =>
+  recordOnce(tx, { action: 'read.price_email_sent', labId, hours: 1 });
 
 /** False when it already is, or isn't there. */
 export async function setActive(tx: TenantDb, id: string, active: boolean): Promise<boolean> {

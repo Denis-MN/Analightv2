@@ -439,7 +439,7 @@ describe('importing a CSV file (REQ-CAT-06, D-110)', () => {
         labName: 'Test Lab A',
         changedBy: 'Test User 1',
         prices: 2,
-        byImport: true,
+        item: null,
       });
       expect(JSON.stringify(m)).not.toMatch(/TST-|Synthetic|250|300/);
     }
@@ -582,13 +582,15 @@ describe('who may change what (REQ-ACC-24, REQ-CMP-01)', () => {
     const { lab, admin, url, add } = await setUp();
     const { id } = await add();
     const desk = await join(lab, 'receptionist');
-    await asOwner(
-      lab,
-      sql`INSERT INTO app.membership_permission_grants
-            (tenant_id, membership_id, permission, reason, granted_by)
-          SELECT ${lab}, m.id, 'catalog.manage', 'Synthetic reason', ${admin}
-            FROM app.memberships m WHERE m.user_id = ${desk}`,
-    );
+    const grant = (who: string) =>
+      asOwner(
+        lab,
+        sql`INSERT INTO app.membership_permission_grants
+              (tenant_id, membership_id, permission, reason, granted_by)
+            SELECT ${lab}, m.id, 'catalog.manage', 'Synthetic reason', ${admin}
+              FROM app.memberships m WHERE m.user_id = ${who}`,
+      );
+    await grant(desk);
     const set = (who: string, version: number, price: string) =>
       call(who, 'PUT', `${url}/items/${id}/price`, { version, price });
     const from = identity.email.sent.length;
@@ -598,8 +600,31 @@ describe('who may change what (REQ-ACC-24, REQ-CMP-01)', () => {
     expect(identity.email.sent).toHaveLength(from);
     expect((await set(desk, 3, '1700')).statusCode).toBe(200);
     expect(identity.email.sent.slice(from)).toMatchObject([
-      { kind: 'prices_changed', to: emailOf(admin), prices: 1, byImport: false },
+      { kind: 'prices_changed', to: emailOf(admin), prices: 1, item: { code: 'TST-1' } },
     ]);
+    expect(JSON.stringify(identity.email.sent.slice(from))).not.toMatch(/1[67]00/);
+
+    // One email for this person's changes in an hour (security/42). Each is audited.
+    const sent = () => identity.email.sent.length - from;
+    expect((await set(desk, 4, '1800')).statusCode).toBe(200);
+    expect(sent()).toBe(1);
+    // Someone else's first one still sends.
+    const other = await join(lab, 'receptionist');
+    await grant(other);
+    // Two at once are still one email.
+    const second = await add({ code: 'TST-2', name: 'Synthetic two' });
+    const both = await Promise.all([
+      set(other, 5, '1900'),
+      call(other, 'PUT', `${url}/items/${second.id}/price`, { version: 1, price: '1900' }),
+    ]);
+    expect(both.map((r) => r.statusCode)).toEqual([200, 200]);
+    expect(sent()).toBe(2);
+    const prices = await asOwner(
+      lab,
+      sql`SELECT count(*)::int AS n FROM audit.audit_events
+           WHERE entity_type = 'catalog_prices' AND actor_user_id IN (${desk}, ${other})`,
+    );
+    expect(prices).toEqual([{ n: 4 }]);
   });
 
   it('can be set up before the licence is checked, and only read when suspended', async () => {

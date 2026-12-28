@@ -1,7 +1,7 @@
-// W-06, Order confirmed: the visit as it was saved. REQ-ORD-03, REQ-ORD-04, D-105.
+// W-06: the visit as it was saved, right after confirming and any time later. REQ-ORD-03, REQ-ORD-04, D-105.
 // Recording a payment and opening the invoice come with billing (P1-12).
 import { useQuery } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
+import { Link, useRouterState } from '@tanstack/react-router';
 import { CircleCheck } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { dayTitle, nextBooking, patientBookingsQuery } from '../../shared/data/bookings.js';
@@ -16,6 +16,15 @@ import { Button, buttonClass } from '../../shared/ui/button.js';
 import { Badge, Card, ErrorNote, textLink } from '../../shared/ui/surface.js';
 import { toast } from '../../shared/ui/toast.js';
 import { countOf } from './cart.js';
+
+declare module '@tanstack/react-router' {
+  interface HistoryState {
+    /** Set by the order page only, so opening a visit later never looks like a new order. */
+    confirmed?: boolean;
+  }
+}
+
+const moment = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
 
 export function VisitPage({
   active: { lab, permissions },
@@ -78,6 +87,7 @@ function Confirmed({
   readonly seesBookings: boolean;
 }) {
   const wide = useWide();
+  const confirmed = useRouterState({ select: (s) => s.location.state.confirmed === true });
   const tests = v.orders.flatMap((o) => o.tests);
   const status = INVOICE_STATUS[v.invoice.status];
   const bookings = useQuery({
@@ -109,14 +119,28 @@ function Confirmed({
         <span className="text-muted"> / Visit</span>
       </nav>
       <div className="flex items-center gap-4">
-        <span className="grid size-12 shrink-0 place-items-center rounded-full bg-badge-green-bg text-badge-green-fg">
-          <CircleCheck aria-hidden className="size-7" />
-        </span>
+        {confirmed && (
+          <span className="grid size-12 shrink-0 place-items-center rounded-full bg-badge-green-bg text-badge-green-fg">
+            <CircleCheck aria-hidden className="size-7" />
+          </span>
+        )}
         <div className="min-w-0">
-          <h1 className="text-h1">Order confirmed</h1>
+          <h1 className="text-h1">{confirmed ? 'Order confirmed' : `Visit ${v.visitNumber}`}</h1>
           <p className="break-words text-muted">
-            {v.patient.fullName} · <span className="font-mono">{v.visitNumber}</span>
+            {v.patient.fullName}
+            {confirmed && (
+              <>
+                {' '}
+                · <span className="font-mono">{v.visitNumber}</span>
+              </>
+            )}
           </p>
+          {!confirmed && (
+            <p className="break-words text-muted">
+              Ordered {moment.format(Date.parse(v.openedAt))}
+              {v.openedBy !== null && ` by ${v.openedBy}`}
+            </p>
+          )}
         </div>
       </div>
       <dl className="grid gap-3 md:grid-cols-3">

@@ -31,7 +31,7 @@ export const INVOICE_STATUS: Readonly<
     { readonly label: string; readonly tone: 'amber' | 'blue' | 'green' | 'red' | 'neutral' }
   >
 > = {
-  pending: { label: 'Pending', tone: 'amber' },
+  pending: { label: 'Pending', tone: 'neutral' },
   sent: { label: 'Sent', tone: 'blue' },
   partially_paid: { label: 'Partially paid', tone: 'amber' },
   paid: { label: 'Paid', tone: 'green' },

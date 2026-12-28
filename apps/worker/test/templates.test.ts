@@ -77,8 +77,8 @@ const ALL: Email[] = [
     changedBy: 'Test User 2',
   },
   ...[
-    { prices: 1, byImport: false },
-    { prices: 1240, byImport: true },
+    { prices: 1, item: { name: 'Synthetic test', code: 'TST-1' } },
+    { prices: 1240, item: null },
   ].map((o) => ({
     kind: 'prices_changed' as const,
     to,

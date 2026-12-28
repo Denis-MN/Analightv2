@@ -69,14 +69,19 @@ export function registerCatalogRoutes(
   email: EmailQueue,
   add: typeof addRoute,
 ): void {
-  /** SEC-C-75. How many, never which or how much. */
-  const tellPrices = (db: TenantDb, me: LabContext, prices: number, byImport: boolean) =>
+  /** SEC-C-75. Which test when it is one, how many when a file was imported. Never how much. */
+  const tellPrices = (
+    db: TenantDb,
+    me: LabContext,
+    prices: number,
+    item: Pick<catalog.Item, 'name' | 'code'> | null,
+  ) =>
     tellAdmins(db, email, me, ({ by, ...rest }) => ({
       kind: 'prices_changed',
       ...rest,
       changedBy: by,
       prices,
-      byImport,
+      item: item && { name: item.name, code: item.code },
     }));
   const found = async (db: TenantDb, id: string): Promise<catalog.Item> => {
     const item = await catalog.getItem(db, id);
@@ -176,11 +181,17 @@ export function registerCatalogRoutes(
   });
 
   add(app, deps, setCatalogPrice, async ({ db, params, body, lab }) => {
-    await found(db, params.itemId);
+    const item = await found(db, params.itemId);
     const done = await catalog.updatePrice(db, params.itemId, body.price, body.version);
     if (done === 'conflict') throw new AppError('VERSION_CONFLICT');
-    // A Lab Admin's own change is only audited.
-    if (done === 'changed' && !lab.roles.has('lab_admin')) await tellPrices(db, lab, 1, false);
+    // A Lab Admin's own change is only audited, and so is anyone's next one within the hour.
+    if (
+      done === 'changed' &&
+      !lab.roles.has('lab_admin') &&
+      (await catalog.tellAboutPrice(db, params.labId))
+    ) {
+      await tellPrices(db, lab, 1, item);
+    }
     return view(db, params.itemId);
   });
 
@@ -252,7 +263,7 @@ export function registerCatalogRoutes(
     }
     if (prices === null) throw new AppError('CATALOG_IMPORT_CHANGED');
     await catalog.recordImport(db, { fileName: body.fileName, added, updated });
-    if (prices > 0) await tellPrices(db, lab, prices, true);
+    if (prices > 0) await tellPrices(db, lab, prices, null);
     return { added, updated, ids: [...fresh, ...updates].map((i) => i.id) };
   });
 

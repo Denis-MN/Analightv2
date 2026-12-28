@@ -550,6 +550,10 @@ describe('the visit after it', () => {
     bookings([{ ...booking, status: 'scheduled', date: '2030-02-01' }]);
     open(`/visits/${VISIT}`);
     expect(await screen.findByText('INV-2030-0001')).toBeTruthy();
+    // Opened later, so it doesn't look like a new order.
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Visit VIS-2030-0001');
+    expect(screen.getByText(/^Ordered 9 Jan 2030, \d\d:00 by Test User$/)).toBeTruthy();
+    expect(screen.queryByText('Order confirmed')).toBeNull();
     expect(screen.getByText('Pending')).toBeTruthy();
     expect(screen.getByText('Due 16 Jan 2030')).toBeTruthy();
     expect(screen.getByText('2 tests')).toBeTruthy();

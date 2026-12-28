@@ -3,7 +3,7 @@
 // picks the lab, and the context says who is asking.
 import { sql, type SQL } from 'drizzle-orm';
 import { brokenConstraint } from '../client/errors.js';
-import { recordRead } from '../audit/store.js';
+import { recordOnce, recordRead } from '../audit/store.js';
 import { nextNumber } from '../settings/numbers.js';
 import type { TenantDb } from '../tenant/with-tenant.js';
 
@@ -455,22 +455,10 @@ export const recordBookingsList = (tx: TenantDb, labId: string, shown: number, p
 
 /**
  * That this person was shown the most an hour allows (SEC-C-72). False when that
- * is already in the log for the last 24 hours. Call it after shownLastHour(),
- * whose lock keeps two at once from both being the first.
+ * is already in the log for the last 24 hours.
  */
-export async function recordLimitReached(tx: TenantDb, labId: string): Promise<boolean> {
-  const [r] = await rows(
-    tx,
-    sql`SELECT EXISTS (
-          SELECT 1 FROM audit.audit_events e
-           WHERE e.entity_type = 'lab' AND e.entity_id = app.current_tenant_id()
-             AND e.occurred_at > now() - interval '24 hours'
-             AND e.action = ${LIMIT_REACHED} AND e.actor_user_id = app.current_user_id()) AS told`,
-  );
-  if (r?.['told'] === true) return false;
-  await recordRead(tx, { action: LIMIT_REACHED, entityType: 'lab', entityId: labId });
-  return true;
-}
+export const recordLimitReached = (tx: TenantDb, labId: string): Promise<boolean> =>
+  recordOnce(tx, { action: LIMIT_REACHED, labId, hours: 24 });
 
 export interface SimilarPatient {
   readonly id: string;
