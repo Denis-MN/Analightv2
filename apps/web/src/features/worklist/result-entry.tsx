@@ -265,9 +265,9 @@ export function ResultEntry({
 /** What happens next, under the steps these results were entered with (W-08, W-36). */
 const nextStep = (tests: readonly BenchTest[]): string =>
   tests.some((t) => t.stage === 'check')
-    ? "They're waiting to be checked. You can still change them until they are approved."
+    ? "They're waiting to be checked. You can change them until they're approved."
     : tests.some((t) => t.stage === 'approve')
-      ? "They're waiting for approval. You can still change them until then."
+      ? "They're waiting for approval. You can change them until they're approved."
       : 'They are approved.';
 
 /** An approved result, to look at only. */
