@@ -316,6 +316,15 @@ const RECORDS: Readonly<Record<string, (lab: string, route: string) => Promise<s
     }
     return visit;
   },
+  formId: async (lab) => {
+    // The route's name puts a photo on the visit.
+    const visit = await RECORDS['visitId']?.(lab, 'eraseRequestForm');
+    const [form] = await asOwner(
+      lab,
+      sql`SELECT id FROM app.visit_request_forms WHERE visit_id = ${visit}`,
+    );
+    return String(form?.['id']);
+  },
   categoryId: (lab) => addCategory(lab),
   subcategoryId: async (lab) => {
     const category = await addCategory(lab);
@@ -347,6 +356,7 @@ const BODIES: Record<string, object> = {
   arriveBooking: {},
   cancelBooking: { reason: 'Synthetic reason' },
   cancelOrder: { reason: 'Synthetic reason' },
+  eraseRequestForm: { reason: 'Synthetic reason' },
   setResult: { version: 0, value: '5', note: null, confirmed: false },
   amendResult: { version: 1, value: '6', note: null, reason: 'Synthetic', confirmed: false },
   withdrawAmendment: { version: 2 },

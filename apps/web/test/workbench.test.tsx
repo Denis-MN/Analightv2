@@ -475,7 +475,9 @@ describe('entering results (W-08)', () => {
     expect(screen.getByText('Check this value.')).toBeTruthy();
     await user.keyboard('{Enter}');
     const asks = await screen.findByRole('alertdialog', { name: 'Check this value' });
-    expect(within(asks).getByText(/^45 g\/L is above the critical limit of 30.0/)).toBeTruthy();
+    expect(
+      within(asks).getByText(/^45 g\/L is above the critical limit of 30.0 g\/L\. Save it/),
+    ).toBeTruthy();
     await user.keyboard('{Enter}');
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(sent(NUM)).toEqual([]);
@@ -673,7 +675,7 @@ describe('amending a released result (W-10, REQ-LAB-10, REQ-LAB-11)', () => {
     await user.type(screen.getByLabelText('Reason'), 'x');
     api.on(AMEND, problem('VALIDATION_FAILED', { errors: [{ pointer: '/body/value', code: 'unchanged', message: 'x' }] })); // prettier-ignore
     await click('Submit amendment');
-    expect(screen.getByRole('alertdialog').textContent).toContain('45 g/L is above the critical limit of 30.0.'); // prettier-ignore
+    expect(screen.getByRole('alertdialog').textContent).toContain('45 g/L is above the critical limit of 30.0 g/L.'); // prettier-ignore
     expect(body()).toEqual([]);
     await click("It's right, save");
     expect(await screen.findByText(/^This is what the released result says/)).toBeTruthy();

@@ -9,7 +9,17 @@
 // it), and good for nothing but this stack.
 import { execFileSync } from 'node:child_process';
 import { createPrivateKey, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+  writeSync,
+} from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -102,8 +112,38 @@ export function makeLoginKeys(now = Math.floor(Date.now() / 1000)) {
   return { keys: JSON.stringify([jwk]), adminToken: `${text}.${signed.toString('base64url')}` };
 }
 
+const eraseKey = () => ({
+  ERASE_ACCESS_KEY: `erase-${randomBytes(4).toString('hex')}`,
+  ERASE_SECRET_KEY: randomBytes(24).toString('hex'),
+});
+const asLines = (settings) =>
+  Object.entries(settings)
+    .map(([k, v]) => `${k}=${v}\n`)
+    .join('');
+
+/** False: there are no settings yet. */
+function keepsSettings() {
+  let file;
+  try {
+    file = openSync(settingsFile, 'r+');
+  } catch (error) {
+    if (error.code === 'ENOENT') return false;
+    throw error;
+  }
+  try {
+    // A folder made before D-116 gets the new key, and keeps the rest. Read first, so
+    // the key goes at the end.
+    if (!/^ERASE_ACCESS_KEY=/m.test(readFileSync(file, 'utf8'))) {
+      writeSync(file, asLines(eraseKey()));
+    }
+  } finally {
+    closeSync(file);
+  }
+  return true;
+}
+
 function setup() {
-  if (existsSync(settingsFile)) return;
+  if (keepsSettings()) return;
   // Made aside and renamed, so a half made folder is never used.
   const dir = path.join(root, '.prod.new');
   rmSync(dir, { recursive: true, force: true });
@@ -129,13 +169,13 @@ function setup() {
     S3_SECRET_KEY: secret(),
     SWEEP_ACCESS_KEY: `sweep-${randomBytes(4).toString('hex')}`,
     SWEEP_SECRET_KEY: secret(),
+    ...eraseKey(),
     ANCHOR_ACCESS_KEY: `anchor-${randomBytes(4).toString('hex')}`,
     ANCHOR_SECRET_KEY: secret(),
     SMTP_USER: 'labflow-worker',
     SMTP_PASSWORD: secret(),
   };
-  const text = Object.entries(settings).map(([k, v]) => `${k}=${v}\n`);
-  writeFileSync(path.join(dir, 'settings.env'), text.join(''), { mode: 0o600 });
+  writeFileSync(path.join(dir, 'settings.env'), asLines(settings), { mode: 0o600 });
   rmSync(home, { recursive: true, force: true });
   renameSync(dir, home);
 }

@@ -3,6 +3,7 @@
 import type { Upkeep, WorkerDatabase } from '@labflow/db/worker';
 import type { S3Options } from '@labflow/storage';
 import { runAnchor, type AnchorStore } from './anchor.js';
+import { runErase } from './erase.js';
 import type { Logger } from './log.js';
 import { JobRefused } from './refused.js';
 import type { JobHandler } from './run-job.js';
@@ -12,9 +13,10 @@ import { isUpkeepTopic, type UpkeepTopic } from './topics.js';
 export interface UpkeepDeps {
   readonly upkeep: Upkeep;
   readonly labs: WorkerDatabase;
-  /** null on a laptop without the settings. The config requires both elsewhere. */
+  /** null on a laptop without the settings. The config requires them all elsewhere. */
   readonly anchors: AnchorStore | null;
   readonly files: S3Options | null;
+  readonly pictures: S3Options | null;
   readonly log: Logger;
   readonly now?: () => Date;
 }
@@ -61,6 +63,10 @@ export function upkeepHandler(deps: UpkeepDeps): JobHandler {
         : notSetUp(id, 'upkeep.anchor'),
     'upkeep.sweep': async (id) =>
       deps.files ? runSweep({ ...deps, files: deps.files }, id) : notSetUp(id, 'upkeep.sweep'),
+    'upkeep.erase': async (id) =>
+      deps.pictures
+        ? runErase({ ...deps, pictures: deps.pictures }, id)
+        : notSetUp(id, 'upkeep.erase'),
   };
   return {
     async run(job, jobId) {

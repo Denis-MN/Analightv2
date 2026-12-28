@@ -12,6 +12,8 @@
 //   * { existing: true } for a table that triggers fill (the audit log). The
 //     suite uses a row each lab already has, and probes inserts with `insert`
 //     if one is given.
+//   * { row, parents } for a table that takes only some rows of a parent, such as
+//     one kind of file. The suite makes that parent row too, in each lab.
 // Values must be synthetic (D-45, D-73): nothing that looks like a real person,
 // lab or patient. app.tenants is the root and is built by the suite.
 
@@ -37,7 +39,13 @@ export interface ExistingRows {
   insert?: Fixture;
 }
 
-export type FixtureEntry = Fixture | ExistingRows;
+/** For a table that takes only some rows of a parent: the parent row it needs. */
+export interface OwnParents {
+  row: Fixture;
+  parents: Readonly<Record<string, Fixture>>;
+}
+
+export type FixtureEntry = Fixture | ExistingRows | OwnParents;
 
 export const FIXTURES: Readonly<Record<string, FixtureEntry>> = {
   // Every lab has events from its own creation (P0-05).
@@ -210,8 +218,24 @@ export const FIXTURES: Readonly<Record<string, FixtureEntry>> = {
     price: '100.00',
     sort_order: 1,
   }),
-  // P1-08c. The visit and the file come from the lab's own rows above.
-  'app.visit_request_forms': () => ({ added_by: '00000000-0000-4000-8000-000000000001' }),
+  // P1-08c. The visit comes from the lab's own row above. The file must be a request
+  // form (D-116), and the one above is a logo. Ended, so a second row of the visit is
+  // turned away by the keys and not by the rule of one at a time.
+  'app.visit_request_forms': {
+    row: () => ({
+      added_by: '00000000-0000-4000-8000-000000000001',
+      ended_at: new Date().toISOString(),
+    }),
+    parents: {
+      'app.files': (tenantId) => ({
+        kind: 'request_form',
+        storage_key: `tenants/${tenantId}/request_form/2026/12/${randomUUID()}.jpg`,
+        mime_type: 'image/jpeg',
+        size_bytes: 1,
+        sha256: '0'.repeat(64),
+      }),
+    },
+  },
   'app.tenant_counters': () => ({ kind: 'patient', period: 0, last_value: 1 }),
   // P0-10a. Work a lab's change asks for. sealed is opaque to the database.
   'app.outbox': () => ({

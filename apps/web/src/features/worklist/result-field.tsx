@@ -97,8 +97,8 @@ export function CriticalDialog({
 }) {
   const limit =
     flagFor(t, value) === 'critical_low'
-      ? `below the critical limit of ${t.range?.veryLow ?? ''}`
-      : `above the critical limit of ${t.range?.veryHigh ?? ''}`;
+      ? `below the critical limit of ${valueLabel(t.range?.veryLow ?? '', t.kind, t.unit)}`
+      : `above the critical limit of ${valueLabel(t.range?.veryHigh ?? '', t.kind, t.unit)}`;
   return (
     <ConfirmDialog
       title="Check this value"

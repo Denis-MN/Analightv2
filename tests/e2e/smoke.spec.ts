@@ -602,6 +602,18 @@ test('the admin orders the booked test, billed to who usually pays', async () =>
   await adminPage.getByRole('button', { name: 'Close' }).click();
   await expect(form).toHaveCount(0);
 
+  // One of another patient's is erased for good, and the visit says so (D-116).
+  await adminPage.getByRole('button', { name: 'Wrong patient? Erase photo' }).click();
+  const erasing = adminPage.getByRole('dialog', { name: 'Erase this photo for good?' });
+  await erasing.getByLabel('Why?').fill('Synthetic misfiled form');
+  await erasing.getByRole('button', { name: 'Erase photo' }).click();
+  await expect(
+    adminPage.getByText(/^Photo erased .* by Test Admin: Synthetic misfiled form$/),
+  ).toBeVisible();
+  await expect(adminPage.getByRole('button', { name: 'View request form' })).toHaveCount(0);
+  await expect(adminPage.getByRole('button', { name: 'Attach photo' })).toBeVisible();
+  await fitsPhones();
+
   await adminPage.getByRole('button', { name: 'Cancel Synthetic test' }).click();
   const why = adminPage.getByRole('dialog', { name: 'Cancel Synthetic test?' });
   await expect(why.getByText(/so the invoice is cancelled too/)).toBeVisible();
