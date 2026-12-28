@@ -173,7 +173,7 @@ export const cancelOrder = defineRoute({
   method: 'POST',
   path: '/labs/:labId/orders/:orderId/cancel',
   summary:
-    'Cancels a pending order: a test or a whole package, with a short reason (REQ-ORD-06). It comes off the invoice, and stays on the visit as cancelled. The last one cancels the invoice too. ORDER_PAID when anything is paid (D-114).',
+    'Cancels a pending order: a test or a whole package, with a short reason (REQ-ORD-06). It comes off the invoice, and stays on the visit as cancelled. The last one cancels the invoice too. ORDER_PAID when anything is paid (D-114), ORDER_HAS_RESULTS once a test has a result.',
   access: { kind: 'lab', permission: 'orders.cancel' },
   body: z.strictObject({ reason: line(200).pipe(z.string().min(3)) }),
   status: 204,

@@ -174,6 +174,11 @@ export const ERRORS = {
     title: 'Conflict',
     detail: 'This order is already cancelled. Reload to see it as it is now.',
   },
+  ORDER_HAS_RESULTS: {
+    status: 409,
+    title: 'Conflict',
+    detail: "This order already has results, so it can't be cancelled.",
+  },
   ORDER_PAID: {
     status: 409,
     title: 'Conflict',

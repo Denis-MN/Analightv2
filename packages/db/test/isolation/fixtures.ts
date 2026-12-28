@@ -168,6 +168,14 @@ export const FIXTURES: Readonly<Record<string, FixtureEntry>> = {
     specimen: 'Serum',
     sort_order: 1,
   }),
+  // P1-09a. The first version for the test above.
+  'app.result_versions': () => ({
+    version_no: 1,
+    kind: 'number',
+    result_value: '1',
+    numeric_value: 1,
+    entered_by: '00000000-0000-4000-8000-000000000001',
+  }),
   'app.invoices': () => ({
     invoice_number: `INV-${randomUUID()}`,
     payment_mode: 'credit',

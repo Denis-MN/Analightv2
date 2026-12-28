@@ -1,6 +1,7 @@
 // Cancelling an order (P1-08d, migration 0030). REQ-ORD-06, D-114. Takes the
 // TenantDb of a withTenant() transaction.
 import { sql } from 'drizzle-orm';
+import { brokenConstraint } from '../client/errors.js';
 import type { TenantDb } from '../tenant/with-tenant.js';
 
 const OPEN = ['pending', 'sent', 'overdue'];
@@ -9,12 +10,13 @@ const PAID = ['partially_paid', 'paid'];
 /**
  * Takes the order off the invoice. The last one cancels the invoice, with the same
  * reason. paid: Finance must void the payment first. conflict: already cancelled.
+ * has_results: not pending any more. After that answer the transaction can't go on.
  */
 export async function cancelOrder(
   tx: TenantDb,
   orderId: string,
   reason: string,
-): Promise<'done' | 'missing' | 'paid' | 'conflict'> {
+): Promise<'done' | 'missing' | 'paid' | 'conflict' | 'has_results'> {
   // The invoice first: two orders of one visit, or a payment, wait for each other here.
   const { rows } = await tx.execute<{ id: string; status: string }>(
     sql`SELECT n.id, n.status
@@ -27,12 +29,18 @@ export async function cancelOrder(
   if (!invoice) return 'missing';
   if (PAID.includes(invoice.status)) return 'paid';
   if (!OPEN.includes(invoice.status)) return 'conflict';
-  const cancelled = await tx.execute(
-    sql`UPDATE app.orders
+  let cancelled;
+  try {
+    cancelled = await tx.execute(
+      sql`UPDATE app.orders
            SET cancelled_at = now(), cancelled_by = app.current_user_id(), cancel_reason = ${reason}
          WHERE id = ${orderId} AND cancelled_at IS NULL
         RETURNING id`,
-  );
+    );
+  } catch (error) {
+    if (brokenConstraint(error) === 'orders_pending_only') return 'has_results';
+    throw error;
+  }
   if (cancelled.rows.length === 0) return 'conflict';
   await tx.execute(
     sql`UPDATE app.invoices n

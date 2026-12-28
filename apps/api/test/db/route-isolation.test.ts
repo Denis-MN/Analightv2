@@ -225,6 +225,15 @@ const RECORDS: Readonly<Record<string, (lab: string, route: string) => Promise<s
     const [order] = await asOwner(lab, sql`SELECT id FROM app.orders WHERE visit_id = ${visit}`);
     return String(order?.['id']);
   },
+  orderTestId: async (lab) => {
+    const visit = await addVisit(lab);
+    const [test] = await asOwner(
+      lab,
+      sql`SELECT t.id FROM app.order_tests t JOIN app.orders o ON o.id = t.order_id
+           WHERE o.visit_id = ${visit}`,
+    );
+    return String(test?.['id']);
+  },
   visitId: async (lab, route) => {
     const visit = await addVisit(lab);
     if (route.endsWith('RequestForm')) {
@@ -270,6 +279,7 @@ const BODIES: Record<string, object> = {
   arriveBooking: {},
   cancelBooking: { reason: 'Synthetic reason' },
   cancelOrder: { reason: 'Synthetic reason' },
+  setResult: { version: 0, value: '5', note: null, confirmed: false },
   setCatalogPrice: { version: 1, price: '1' },
   deactivateCatalogItem: {},
   reactivateCatalogItem: {},
@@ -321,6 +331,7 @@ async function everythingIn(lab: string): Promise<unknown> {
     'app.invoices',
     'app.invoice_lines',
     'app.visit_request_forms',
+    'app.result_versions',
     'audit.audit_events',
   ]) {
     const [name, relation] = table.split('.') as [string, string];

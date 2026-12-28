@@ -82,7 +82,7 @@ const details = {
     .nullable(),
 };
 
-const age = z.strictObject({
+export const age = z.strictObject({
   value: z.number().int(),
   unit: z.enum(['years', 'months']),
   /** Worked out from an age, so show it with "~". */

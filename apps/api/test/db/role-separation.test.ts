@@ -39,7 +39,33 @@ import {
 const RESULT = 'synthetic-result-value';
 
 /** One seeder for each table that holds results, by table name. */
-const RESULT_TABLES: Readonly<Record<string, (lab: string) => Promise<void>>> = {};
+const RESULT_TABLES: Readonly<Record<string, (lab: string) => Promise<void>>> = {
+  // On another test of the visit these roles open, as words, so it can be found.
+  result_versions: async (id) => {
+    await asOwner(
+      sql`WITH item AS (
+            INSERT INTO app.catalog_items (tenant_id, code, name, kind, category_id, created_by)
+            SELECT ${id}, 'TST-2', 'Synthetic words', 'text', c.id, ${id}
+              FROM app.test_categories c
+            RETURNING id),
+          test AS (
+            INSERT INTO app.order_tests
+                  (tenant_id, order_id, catalog_item_id, snapshot, specimen, sort_order)
+            SELECT ${id}, o.id, item.id,
+                   '{"code": "TST-2", "name": "Synthetic words", "kind": "text", "ranges": []}',
+                   'Serum', 2
+              FROM app.orders o, item WHERE o.visit_id = ${visitId}
+            RETURNING id)
+          SELECT id FROM test`,
+    );
+    await asOwner(
+      sql`INSERT INTO app.result_versions
+            (tenant_id, order_test_id, version_no, kind, result_value, note, entered_by)
+          SELECT ${id}, t.id, 1, 'text', ${RESULT}, ${RESULT}, ${id}
+            FROM app.order_tests t WHERE t.snapshot->>'kind' = 'text'`,
+    );
+  },
+};
 
 /**
  * About results, but nobody's result, so every role reads them. Security agreed
