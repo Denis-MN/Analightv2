@@ -28,6 +28,8 @@ import {
 export let db: Database;
 let ownerDb: Database;
 let app: FastifyInstance;
+/** Its emails are in `email.sent`. */
+export let identity: ReturnType<typeof testIdentity>;
 const storage = new MemoryStorage();
 
 function testUrl(key: 'DATABASE_TEST_OWNER_URL' | 'DATABASE_TEST_URL'): string {
@@ -119,9 +121,10 @@ export function useBench(): void {
   beforeAll(async () => {
     db = createDatabase({ connectionString: testUrl('DATABASE_TEST_URL'), max: 4 });
     ownerDb = createDatabase({ connectionString: testUrl('DATABASE_TEST_OWNER_URL'), max: 2 });
+    identity = testIdentity(db);
     app = buildApp({
       database: db,
-      identity: testIdentity(db),
+      identity,
       storage,
       pictures: testPictures,
       authenticator: headerSessions,

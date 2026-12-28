@@ -1,5 +1,5 @@
-// Checking, approving and sending back (P1-10a, migration 0033). REQ-LAB-07, REQ-LAB-08,
-// REQ-LAB-15, REQ-SET-09. The database has the last word on every rule here. This file
+// Checking, approving and sending back (P1-10a, P1-10c, migrations 0033 and 0034). REQ-LAB-07, REQ-LAB-08,
+// REQ-LAB-09, REQ-LAB-15, REQ-SET-09. The database has the last word on every rule here. This file
 // asks first, so the answer says which rule it was.
 import { sql, type SQL } from 'drizzle-orm';
 import { recordRead } from '../audit/store.js';
@@ -8,6 +8,7 @@ import type { TenantDb } from '../tenant/with-tenant.js';
 import {
   LIVE,
   NEWEST,
+  RELEASE,
   rows,
   start,
   time,
@@ -36,7 +37,7 @@ export interface Waiting extends BenchVisit {
 }
 export type QueueList = Step | 'returned' | 'approved';
 export interface Queue {
-  readonly mode: 'single' | 'two_step';
+  readonly mode: 'none' | 'single' | 'two_step';
   /** This person has what an approval prints about them. */
   readonly canSign: boolean;
   readonly counts: Readonly<Record<QueueList, number>>;
@@ -47,7 +48,7 @@ export interface Queue {
 const allowed = (may: May): SQL => sql`CASE t.stage
   WHEN 'check' THEN ${may.check}::boolean
   WHEN 'approve' THEN ${may.approve}::boolean
-    OR (${may.check}::boolean AND r.approval_mode = 'single')
+    OR (${may.check}::boolean AND r.approval_mode <> 'two_step')
   ELSE true END`;
 
 /** This person did an earlier step of a result that needs two people. */
@@ -148,7 +149,7 @@ async function take(
   visitId: string,
   seen: readonly Seen[],
   may: May,
-  step: Step | null,
+  step: Step | 'release' | null,
 ): Promise<readonly string[] | Refused> {
   const ids = sql.join(
     seen.map((s) => sql`${s.id}::uuid`),
@@ -201,6 +202,31 @@ export async function approve(
     return null;
   } catch (error) {
     if (brokenConstraint(error) === 'result_approvals_signed') return 'unsigned';
+    throw error;
+  }
+}
+
+/**
+ * The Technician releases, under the Doctor who opted in (REQ-LAB-09). As approve().
+ * unsigned: the Doctor's signature, title or number is gone.
+ */
+export async function release(
+  tx: TenantDb,
+  visitId: string,
+  seen: readonly Seen[],
+): Promise<Refused | null> {
+  // The opt-in first and then the tests, the same way round as when it ends.
+  await tx.execute(sql`SELECT 1 FROM app.designated_doctors WHERE ended_at IS NULL FOR SHARE`);
+  const taken = await take(tx, visitId, seen, { check: false, approve: false }, 'release');
+  if (typeof taken === 'string') return taken;
+  try {
+    await tx.execute(
+      sql`INSERT INTO app.result_approvals (tenant_id, result_version_id, step)
+          VALUES ${values(taken, sql`${RELEASE}`)}`,
+    );
+    return null;
+  } catch (error) {
+    if (brokenConstraint(error) === 'result_approvals_doctor_signed') return 'unsigned';
     throw error;
   }
 }

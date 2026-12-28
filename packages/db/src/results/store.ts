@@ -18,6 +18,7 @@ import {
   ZONE,
   type BenchVisit,
   type Row,
+  RELEASE,
 } from './parts.js';
 
 export type { BenchVisit } from './parts.js';
@@ -38,7 +39,7 @@ export interface Worklist {
         readonly name: string;
         readonly categoryId: string;
         readonly specimen: string;
-        readonly status: 'pending' | 'entered' | 'checked' | 'returned' | 'released';
+        readonly status: 'pending' | 'entered' | 'checked' | 'to_release' | 'returned' | 'released';
         readonly sentBack: {
           readonly by: string | null;
           readonly at: string;
@@ -58,8 +59,10 @@ export interface ResultVersion {
   readonly enteredAt: Date;
   /** Oldest first. */
   readonly steps: readonly {
-    readonly step: 'check' | 'approve' | 'return';
+    readonly step: 'check' | 'approve' | 'release' | 'return';
     readonly by: string | null;
+    /** release only: whose name the report carries. */
+    readonly doctor: string | null;
     readonly at: Date;
     readonly comment: string | null;
   }[];
@@ -74,7 +77,7 @@ export interface BenchTest {
   readonly specimen: string;
   /** All of them, as on the day it was ordered. */
   readonly ranges: readonly Range[];
-  readonly stage: 'pending' | 'check' | 'approve' | 'returned' | 'released';
+  readonly stage: 'pending' | 'check' | 'approve' | 'release' | 'returned' | 'released';
   readonly result: ResultVersion | null;
   readonly previous: {
     readonly value: string;
@@ -84,11 +87,13 @@ export interface BenchTest {
   } | null;
 }
 
-const WAITING = sql`(SELECT o.visit_id FROM ${LIVE} WHERE t.entered_at IS NULL)`;
+/** Work for the bench: no result yet, or one the Technician still has to release. */
+const WAITING = sql`(SELECT o.visit_id FROM ${LIVE} WHERE t.entered_at IS NULL
+  UNION SELECT o.visit_id FROM ${LIVE} WHERE t.stage = ${RELEASE})`;
 const RETURNED = sql`(SELECT o.visit_id FROM ${LIVE} WHERE t.stage = 'returned')`;
 /**
  * Visits whose last result came from `from` up to `to`, the days in the lab. One with
- * a result that was sent back is not finished.
+ * a result that was sent back, or still has to be released, is not finished.
  */
 const finished = (from: SQL, to: SQL): SQL =>
   sql`(SELECT o.visit_id FROM ${LIVE}
@@ -96,7 +101,7 @@ const finished = (from: SQL, to: SQL): SQL =>
        EXCEPT
        SELECT o.visit_id FROM ${LIVE}
         WHERE t.entered_at IS NULL OR t.entered_at >= ${start(sql`${to} + 1`)}
-           OR t.stage = 'returned')`;
+           OR t.stage IN ('returned', ${RELEASE}))`;
 /** One more than `most` visits when there are more. Oldest first. */
 export async function worklist(
   tx: TenantDb,
@@ -140,6 +145,7 @@ export async function worklist(
                                      'specimen', t.specimen,
                                      'status', CASE
                                        WHEN t.stage IN ('pending', 'returned', 'released') THEN t.stage
+                                       WHEN t.stage = ${RELEASE} THEN 'to_release'
                                        WHEN t.stage = 'approve' AND r.approval_mode = 'two_step'
                                          THEN 'checked'
                                        ELSE 'entered' END,
@@ -178,12 +184,14 @@ export async function worklist(
 const VERSION = sql`r.version_no, r.result_value, r.flag, r.range_used, r.note, r.entered_at,
   by.full_name AS entered_by_name,
   (SELECT coalesce(jsonb_agg(jsonb_build_object('step', s.step, 'by', s.who, 'at', s.at,
+                                                'doctor', s.doctor,
                                                 'comment', s.comment) ORDER BY s.at, s.step DESC), '[]')
-     FROM (SELECT a.step, a.approver_name AS who, a.approved_at AS at, NULL AS comment
+     FROM (SELECT a.step, a.approver_name AS who, a.approved_at AS at, NULL AS comment,
+                  a.doctor_name AS doctor
              FROM app.result_approvals a
             WHERE a.tenant_id = r.tenant_id AND a.result_version_id = r.id
            UNION ALL
-           SELECT 'return', p2.full_name, b.returned_at, b.comment
+           SELECT 'return', p2.full_name, b.returned_at, b.comment, NULL
              FROM app.result_returns b
              LEFT JOIN identity.lab_member_profiles() p2 ON p2.user_id = b.returned_by
             WHERE b.tenant_id = r.tenant_id AND b.result_version_id = r.id) s) AS steps`;

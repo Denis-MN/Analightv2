@@ -288,6 +288,34 @@ export const ERRORS = {
     title: 'Conflict',
     detail: 'Two-step approval needs the Lab Manager role. Turn it on in Lab settings, Roles.',
   },
+  /** REQ-LAB-09. */
+  DOCTOR_NEEDED: {
+    status: 409,
+    title: 'Conflict',
+    detail: 'A designated Doctor has to opt in first.',
+  },
+  DOCTOR_IN_USE: {
+    status: 409,
+    title: 'Conflict',
+    detail:
+      'Your lab releases results under this Doctor. Choose another way to approve results first.',
+  },
+  DOCTOR_REMINDED: {
+    status: 409,
+    title: 'Conflict',
+    detail: 'This Doctor got an email less than 24 hours ago. Try again later.',
+  },
+  DOCTOR_NOT_ASKED: {
+    status: 409,
+    title: 'Conflict',
+    detail: 'This lab is not asking you to be its designated Doctor. Reload the page.',
+  },
+  DOCTOR_NOT_READY: {
+    status: 409,
+    title: 'Conflict',
+    detail:
+      "The designated Doctor's signature, title or registration number is missing, so nothing can be released. Ask them to add it.",
+  },
   INVITATION_WRONG_EMAIL: {
     status: 403,
     title: 'Forbidden',

@@ -511,6 +511,8 @@ describe('Settings, Result approval (REQ-SET-05, REQ-SET-09)', () => {
       twoPeople: false,
       amendmentDays: 30,
       labManagerOn: true,
+      doctor: null,
+      fellBack: false,
       modeBefore: null,
       version: 0,
       changedAt: null,
@@ -533,17 +535,9 @@ describe('Settings, Result approval (REQ-SET-05, REQ-SET-09)', () => {
     expect(answer(await t.policy({}, t.doctor))).toEqual([403, 'FORBIDDEN']);
     expect(answer(await t.policy({}, t.manager))).toEqual([403, 'FORBIDDEN']);
     expect(answer(await t.policy({}, t.admin, 16 * 60))).toEqual([401, 'MFA_REQUIRED']);
-    // "No separate approval" needs a Doctor's own opt-in, which isn't there yet.
-    for (const wrong of [{ mode: 'none' }, { amendmentDays: 0 }, { amendmentDays: 366 }]) {
+    for (const wrong of [{ mode: 'nobody' }, { amendmentDays: 0 }, { amendmentDays: 366 }]) {
       expect(answer(await t.policy(wrong))).toEqual([400, 'VALIDATION_FAILED']);
     }
-    await expect(
-      asOwner(
-        t.lab,
-        sql`INSERT INTO app.lab_approval_settings (tenant_id, approval_mode, updated_by)
-            VALUES (${t.lab}, 'none', ${t.admin})`,
-      ),
-    ).rejects.toMatchObject({ cause: { constraint: 'lab_approval_settings_mode' } });
   });
 
   it('counts for results entered after it. The others keep their steps', async () => {

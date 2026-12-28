@@ -199,6 +199,9 @@ const SAMPLES: Readonly<Record<string, () => readonly Sample[]>> = {
   getMySignature: () => [{}],
   setMySignature: () => [{ body: { image: 'AAAA' }, status: 400 }],
   removeMySignature: () => [{}],
+  // Tells them only whether the lab asks them to be its designated Doctor.
+  getMyResponsibility: () => [{}],
+  withdrawAsDoctor: () => [{ status: 409 }],
   leaveLab: () => [{ body: {} }],
 };
 /** Ends the membership, so it goes last. */

@@ -89,6 +89,8 @@ export const FIXTURES: Readonly<Record<string, FixtureEntry>> = {
     approval_mode: 'two_step',
     updated_by: '00000000-0000-4000-8000-000000000001',
   }),
+  // P1-10c. The Doctor the lab asked. The owner with nobody at work may ask anyone.
+  'app.designated_doctors': () => ({ asked_by: '00000000-0000-4000-8000-000000000001' }),
   'app.lab_payment_settings': () => ({ updated_by: '00000000-0000-4000-8000-000000000001' }),
   // P1-02c. The logo comes from the lab's own app.files row above.
   'app.lab_branding_settings': () => ({ updated_by: '00000000-0000-4000-8000-000000000001' }),

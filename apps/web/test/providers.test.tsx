@@ -82,6 +82,8 @@ function inLabAs(role: RoleKey, status: 'active' | 'suspended' = 'active'): void
       permissions: [...permissionsOf([role])],
       grantableRoles: [],
       idleMinutes: 15,
+      approvalsOff: false,
+      lostDoctor: null,
     },
     `/labs/${LAB_A}/context`,
   );

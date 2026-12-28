@@ -61,7 +61,7 @@ const list = (status: QueueList, data: Queue['data'], over: Partial<Queue> = {})
   api.answer(listApprovals, { mode: 'single', canSign: true, counts: COUNTS, more: false, data, ...over }, `${LAB}/approvals?status=${status}`); // prettier-ignore
 };
 const shows = (tests: BenchTest[]): void => {
-  const visit: VisitResults = { ...base, tests };
+  const visit: VisitResults = { ...base, doctor: null, tests };
   api.answer(getVisitResults, visit, `${LAB}/visits/${VISIT}/results`);
 };
 /** The same visit in the list and behind it. */
@@ -95,7 +95,7 @@ function open(path = '/approvals') {
 }
 function inLabAs(roles: RoleKey[], status: 'active' | 'suspended' = 'active'): void {
   withLabs(api, labA);
-  api.answer(labContext, { lab: { id: LAB_A, slug: labA.slug, name: labA.name, status }, membershipId: id(99), roles, roleNames: names, permissions: [...permissionsOf(roles)], grantableRoles: [], idleMinutes: 15 }, `${LAB}/context`); // prettier-ignore
+  api.answer(labContext, { lab: { id: LAB_A, slug: labA.slug, name: labA.name, status }, membershipId: id(99), roles, roleNames: names, permissions: [...permissionsOf(roles)], grantableRoles: [], idleMinutes: 15, approvalsOff: false, lostDoctor: null }, `${LAB}/context`); // prettier-ignore
 }
 const button = (name: string | RegExp) => screen.queryByRole('button', { name });
 const click = (name: string | RegExp, role = 'button') =>
@@ -355,7 +355,7 @@ describe('Two-step (REQ-SET-09)', () => {
 
   it('shows the Doctor who checked', async () => {
     inLabAs(['pathologist']);
-    const steps = [{ step: 'check', by: 'Test User 3', at: '2030-01-09T05:30:00.000Z', comment: null }]; // prettier-ignore
+    const steps = [{ step: 'check', by: 'Test User 3', at: '2030-01-09T05:30:00.000Z', doctor: null, comment: null }]; // prettier-ignore
     waits([result(1, '5.1', 'normal', {}, { steps })], [1], { mode: 'two_step' });
     open();
     await look();
@@ -417,7 +417,7 @@ describe('sending back (REQ-LAB-15)', () => {
 
   it('lists what was sent back, with the note', async () => {
     inLabAs(['pathologist']);
-    const steps = [{ step: 'return', by: 'Test User 3', at: '2030-01-09T05:30:00.000Z', comment: 'Synthetic comment' }]; // prettier-ignore
+    const steps = [{ step: 'return', by: 'Test User 3', at: '2030-01-09T05:30:00.000Z', doctor: null, comment: 'Synthetic comment' }]; // prettier-ignore
     const tests = [result(1, '5.1', 'normal', { stage: 'returned' }, { steps })];
     list('approve', [], { counts: { ...COUNTS, returned: 1 } });
     list('returned', [queued(tests)]);
@@ -434,14 +434,14 @@ describe('sending back (REQ-LAB-15)', () => {
 describe('Settings, Result approval (W-36)', () => {
   const PAGE = `${LAB}/settings/approval-policy`;
   const policy = (over: Partial<ApprovalSettings> = {}): void => {
-    api.answer(getApprovalPolicy, { mode: 'single', twoPeople: false, amendmentDays: 30, labManagerOn: true, modeBefore: null, version: 0, changedAt: null, changedBy: null, ...over }, PAGE); // prettier-ignore
+    api.answer(getApprovalPolicy, { mode: 'single', twoPeople: false, amendmentDays: 30, labManagerOn: true, doctor: null, fellBack: false, modeBefore: null, version: 0, changedAt: null, changedBy: null, ...over }, PAGE); // prettier-ignore
   };
   const radio = (name: string) => screen.findByRole<HTMLInputElement>('radio', { name });
 
   it('changes the steps, and says who did and from what', async () => {
     inLabAs(['lab_admin']);
     policy();
-    const saved = { mode: 'two_step', twoPeople: false, amendmentDays: 14, labManagerOn: true, modeBefore: 'single', version: 1, changedAt: '2030-01-09T06:00:00.000Z', changedBy: 'Test User 1' }; // prettier-ignore
+    const saved = { mode: 'two_step', twoPeople: false, amendmentDays: 14, labManagerOn: true, doctor: null, fellBack: false, modeBefore: 'single', version: 1, changedAt: '2030-01-09T06:00:00.000Z', changedBy: 'Test User 1' }; // prettier-ignore
     api.on(`PUT ${PAGE}`, { body: saved });
     open('/settings/approval');
     expect((await radio('One approval')).checked).toBe(true);

@@ -66,6 +66,8 @@ export type {
   OwnMembership,
 } from './tenancy/store.js';
 export * as labSettings from './settings/store.js';
+export * as designatedDoctor from './settings/doctor.js';
+export type { DesignatedDoctor } from './settings/doctor.js';
 export { nextNumber, type NumberKind } from './settings/numbers.js';
 export type { PageState, PaymentValues, SecurityValues } from './settings/store.js';
 export { recordRead, type ReadEvent } from './audit/store.js';

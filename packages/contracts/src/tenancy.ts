@@ -116,6 +116,13 @@ export const labContext = defineRoute({
     grantableRoles: z.array(role),
     /** What now applies to this session. Opening a lab can make it shorter (REQ-SET-08). */
     idleMinutes: z.number().int(),
+    /** Technicians release here, and nothing waits for an approval any more (REQ-LAB-09). */
+    approvalsOff: z.boolean(),
+    /**
+     * Whoever may change the approval policy only: the designated Doctor whose opt-in
+     * ended, so the lab went back to One approval. null once somebody dealt with it.
+     */
+    lostDoctor: z.string().nullable(),
   }),
 });
 

@@ -78,6 +78,7 @@ const range: Range = { sex: null, fromMonths: 144, toMonths: null, veryLow: '2.0
 const test = (testId: string, name: string, kind: BenchTest['kind'], over: Partial<BenchTest> = {}): BenchTest => ({ id: testId, package: null, code: 'TST-1', name, kind, unit: null, specimen: 'Serum', range: null, stage: over.result ? 'approve' : 'pending', result: null, previous: null, ...over }); // prettier-ignore
 const bench: VisitResults = {
   ...base,
+  doctor: null,
   tests: [
     test(NUM, 'Synthetic number', 'number', {
       package: 'Synthetic PKG-1',
@@ -146,6 +147,8 @@ function inLabAs(role: RoleKey, status: (typeof TENANT_STATUSES)[number] = 'acti
       permissions: [...permissionsOf([role])],
       grantableRoles: [],
       idleMinutes: 15,
+      approvalsOff: false,
+      lostDoctor: null,
     },
     `${LAB}/context`,
   );
@@ -326,7 +329,7 @@ describe('the workbench (W-07)', () => {
 describe('results that were sent back (REQ-LAB-15)', () => {
   const note = { by: 'Test User 3', at: '2030-01-09T06:00:00.000Z', comment: 'Synthetic comment' };
   const orders = one.orders.map((o, i) => ({ ...o, tests: o.tests.map((t) => ({ ...t, ...(i === 0 ? { status: 'returned' as const, sentBack: note } : { status: 'released' as const }) })) })); // prettier-ignore
-  const back = (testId: string, value: string) => ({ stage: 'returned' as const, result: entered(value, { steps: [{ step: 'return', ...note }] }), id: testId }); // prettier-ignore
+  const back = (testId: string, value: string) => ({ stage: 'returned' as const, result: entered(value, { steps: [{ step: 'return', doctor: null, ...note }] }), id: testId }); // prettier-ignore
 
   it('have their own tab, with who sent them back and why', async () => {
     inLabAs('lab_technician');
@@ -589,11 +592,11 @@ it('the history says what happened to each version', async () => {
   const [num] = bench.tests;
   if (!num) throw new Error('no test');
   const at = '2030-01-09T06:00:00.000Z';
-  const last = entered('5', { version: 2, steps: [{ step: 'check', by: 'Test User 3', at, comment: null }, { step: 'approve', by: 'Test User 4', at, comment: null }] }); // prettier-ignore
+  const last = entered('5', { version: 2, steps: [{ step: 'check', by: 'Test User 3', at, doctor: null, comment: null }, { step: 'approve', by: 'Test User 4', at, doctor: null, comment: null }] }); // prettier-ignore
   shows({ ...bench, tests: [{ ...num, stage: 'released', result: last }] });
   const orders = one.orders.map((o) => ({ ...o, tests: o.tests.map((t) => ({ ...t, status: 'released' as const })) })); // prettier-ignore
   lists([{ ...one, orders }], `status=all&from=${TODAY}&to=${TODAY}`);
-  api.answer(listResultVersions, { data: [last, entered('4', { steps: [{ step: 'return', by: 'Test User 3', at, comment: 'Synthetic comment' }] })] }, `${LAB}/order-tests/${NUM}/versions`); // prettier-ignore
+  api.answer(listResultVersions, { data: [last, entered('4', { steps: [{ step: 'return', by: 'Test User 3', at, doctor: null, comment: 'Synthetic comment' }] })] }, `${LAB}/order-tests/${NUM}/versions`); // prettier-ignore
   open();
   await user.click(await screen.findByRole('button', { name: /^More for Test Patient 1/ }));
   await click('View history', 'menuitem');

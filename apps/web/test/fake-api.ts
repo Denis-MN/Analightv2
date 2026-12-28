@@ -142,6 +142,8 @@ export function withLabs(api: FakeApi, ...labs: Lab[]): FakeApi {
         permissions: ['profile.self'],
         grantableRoles: [],
         idleMinutes: 15,
+        approvalsOff: false,
+        lostDoctor: null,
       },
       `/labs/${lab.id}/context`,
     );

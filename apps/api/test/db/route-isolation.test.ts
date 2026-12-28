@@ -168,6 +168,26 @@ async function addVisit(lab: string): Promise<string> {
   return r.json<{ id: string }>().id;
 }
 
+/** Its own Doctor says yes to being the designated one, so a result can be released. */
+async function optInDoctor(lab: string): Promise<void> {
+  const user = await newPerson();
+  const member = await addMember(lab, user, ['pathologist']);
+  const as = (query: SQL) =>
+    ownerDb.withTenant({ tenantId: lab, userId: user, requestId: 'test-setup' }, (tx) =>
+      tx.execute(query),
+    );
+  await as(sql`INSERT INTO app.files (tenant_id, kind, storage_key, mime_type, size_bytes, sha256, uploaded_by)
+               VALUES (${lab}, 'signature', ${`tenants/${lab}/signature/2026/12/${randomUUID()}.png`},
+                       'image/png', 1, ${'0'.repeat(64)}, ${user})`);
+  await as(sql`UPDATE app.memberships SET title = 'x', registration_number = 'TST-0001',
+                      signature_file_id = (SELECT f.id FROM app.files f WHERE f.uploaded_by = ${user})
+                WHERE id = ${member}`);
+  await as(
+    sql`INSERT INTO app.designated_doctors (tenant_id, membership_id) VALUES (${lab}, ${member})`,
+  );
+  await as(sql`UPDATE app.designated_doctors SET opted_in_at = now()`);
+}
+
 /** Makes a real record of the lab for each kind of id a path can hold. */
 const RECORDS: Readonly<Record<string, (lab: string, route: string) => Promise<string>>> = {
   membershipId: async (lab, route) => {
@@ -246,12 +266,15 @@ const RECORDS: Readonly<Record<string, (lab: string, route: string) => Promise<s
       const r = await ask('PUT', `/labs/${lab}/visits/${visit}/request-form`, body);
       expect(r.statusCode, r.body).toBe(204);
     }
-    if (route === 'approveResults' || route === 'returnResults') {
+    if (['approveResults', 'returnResults', 'releaseResults'].includes(route)) {
+      const mode = route === 'releaseResults' ? 'none' : 'two_step';
+      if (mode === 'none') await optInDoctor(lab);
       // Entered by someone else, in Two-step, so this caller can check it.
       await asOwner(
         lab,
         sql`INSERT INTO app.lab_approval_settings (tenant_id, approval_mode, updated_by)
-            VALUES (${lab}, 'two_step', ${caller}) ON CONFLICT DO NOTHING`,
+            VALUES (${lab}, ${mode}, ${caller})
+            ON CONFLICT (tenant_id) DO UPDATE SET approval_mode = excluded.approval_mode`,
       );
       const [test] = await asOwner(
         lab,
@@ -263,6 +286,7 @@ const RECORDS: Readonly<Record<string, (lab: string, route: string) => Promise<s
       );
       const tests = [{ id: String(test?.['id']), version: 1 }];
       BODIES['approveResults'] = { step: 'check', tests };
+      BODIES['releaseResults'] = { tests };
       BODIES['returnResults'] = { comment: 'Synthetic comment', tests };
     }
     return visit;
@@ -310,6 +334,7 @@ const BODIES: Record<string, object> = {
   // Filled in with the visit's own test when it gets a result.
   approveResults: {},
   returnResults: {},
+  releaseResults: {},
   // Filled in with a drawn page when the visit is made.
   setRequestForm: {},
 };
@@ -335,6 +360,7 @@ async function everythingIn(lab: string): Promise<unknown> {
     'app.lab_numbering_settings',
     'app.lab_role_settings',
     'app.lab_approval_settings',
+    'app.designated_doctors',
     'app.tenant_counters',
     'app.privacy_notices',
     'app.providers',
