@@ -2,6 +2,7 @@
 // The keys sit under the visits, so cancelling an order brings the bench up to date too.
 import {
   getVisitResults,
+  listApprovals,
   listResultVersions,
   listWorklist,
   type AnswerOf,
@@ -17,17 +18,27 @@ export type VisitResults = AnswerOf<typeof getVisitResults>;
 export type BenchTest = VisitResults['tests'][number];
 export type ResultVersion = AnswerOf<typeof listResultVersions>['data'][number];
 export type Range = NonNullable<BenchTest['range']>;
+export type Queue = AnswerOf<typeof listApprovals>;
+export type Waiting = Queue['data'][number];
+export type QueueList = keyof Queue['counts'];
 
 const benchKey = (labId: string) => [...visitsKey(labId), 'bench'] as const;
 export const worklistKey = (labId: string) => [...benchKey(labId), 'list'] as const;
 
 export const worklistQuery = (
   labId: string,
-  query: { status: 'pending' } | { status: 'completed' | 'all'; from: string; to: string },
+  query:
+    { status: 'pending' | 'returned' } | { status: 'completed' | 'all'; from: string; to: string },
 ) =>
   queryOptions({
     queryKey: [...worklistKey(labId), query],
     queryFn: ({ signal }) => call(listWorklist, { params: { labId }, query, signal }),
+  });
+export const approvalsKey = (labId: string) => [...benchKey(labId), 'approvals'] as const;
+export const approvalsQuery = (labId: string, status: QueueList) =>
+  queryOptions({
+    queryKey: [...approvalsKey(labId), status],
+    queryFn: ({ signal }) => call(listApprovals, { params: { labId }, query: { status }, signal }),
   });
 /** Each call is a look at the patient, and is recorded (SEC-B-15). */
 export const visitResultsQuery = (labId: string, visitId: string) =>
@@ -40,6 +51,23 @@ export const versionsQuery = (labId: string, orderTestId: string) =>
     queryKey: [...benchKey(labId), 'versions', orderTestId],
     queryFn: async () => (await call(listResultVersions, { params: { labId, orderTestId } })).data,
   });
+
+/** "35 min", "2 h", "3 days". */
+export function waited(since: string, now: number): string {
+  const minutes = Math.max(0, Math.floor((now - Date.parse(since)) / 60_000));
+  if (minutes < 60) return `${String(minutes)} min`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${String(hours)} h`;
+  const days = Math.floor(hours / 24);
+  return `${String(days)} ${days === 1 ? 'day' : 'days'}`;
+}
+const moment = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
+export const momentOf = (at: string): string => moment.format(Date.parse(at));
+const clock = new Intl.DateTimeFormat('en-GB', { timeStyle: 'short' });
+export const clockOf = (at: string): string => clock.format(Date.parse(at));
+/** "1 result", "3 results". */
+export const countOf = (n: number, one: string, more = `${one}s`): string =>
+  `${String(n)} ${n === 1 ? one : more}`;
 
 /** The words say it, the colour only helps (W-08, W-12). */
 export const FLAGS: Readonly<

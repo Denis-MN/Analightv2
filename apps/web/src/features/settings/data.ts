@@ -1,4 +1,5 @@
 import {
+  getApprovalPolicy,
   getBrandingSettings,
   getLabSettings,
   getNumberingSettings,
@@ -11,6 +12,7 @@ import {
 import { queryOptions } from '@tanstack/react-query';
 import { call } from '../../shared/lib/api.js';
 
+export type ApprovalSettings = AnswerOf<typeof getApprovalPolicy>;
 export type LabSettings = AnswerOf<typeof getLabSettings>;
 export type BrandingSettings = AnswerOf<typeof getBrandingSettings>;
 export type NumberingSettings = AnswerOf<typeof getNumberingSettings>;
@@ -29,6 +31,12 @@ export const brandingQuery = (labId: string) =>
   queryOptions({
     queryKey: ['lab', labId, 'settings', 'branding'],
     queryFn: () => call(getBrandingSettings, { params: { labId } }),
+  });
+
+export const approvalQuery = (labId: string) =>
+  queryOptions({
+    queryKey: ['lab', labId, 'settings', 'approval'],
+    queryFn: () => call(getApprovalPolicy, { params: { labId } }),
   });
 
 export const numberingQuery = (labId: string) =>

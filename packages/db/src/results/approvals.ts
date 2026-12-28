@@ -36,6 +36,9 @@ export interface Waiting extends BenchVisit {
 }
 export type QueueList = Step | 'returned' | 'approved';
 export interface Queue {
+  readonly mode: 'single' | 'two_step';
+  /** This person has what an approval prints about them. */
+  readonly canSign: boolean;
   readonly counts: Readonly<Record<QueueList, number>>;
   readonly visits: readonly Waiting[];
 }
@@ -66,6 +69,14 @@ const listed = (list: QueueList, may: May): SQL =>
 export async function queue(tx: TenantDb, list: QueueList, may: May, most: number): Promise<Queue> {
   const count = (l: QueueList) =>
     sql`(SELECT count(DISTINCT o.visit_id)::int FROM ${listed(l, may)})`;
+  const [head] = await rows(
+    tx,
+    sql`SELECT coalesce((SELECT s.approval_mode FROM app.lab_approval_settings s), 'single') AS mode,
+               EXISTS (SELECT 1 FROM app.memberships m
+                        WHERE m.user_id = app.current_user_id()
+                          AND m.signature_file_id IS NOT NULL AND m.title IS NOT NULL
+                          AND m.registration_number IS NOT NULL) AS can_sign`,
+  );
   const [counts] = await rows(
     tx,
     sql`SELECT ${count('check')} AS "check", ${count('approve')} AS approve,
@@ -99,6 +110,8 @@ export async function queue(tx: TenantDb, list: QueueList, may: May, most: numbe
          LIMIT ${most + 1}`,
   );
   return {
+    mode: head?.['mode'] as Queue['mode'],
+    canSign: head?.['can_sign'] === true,
     counts: counts as unknown as Queue['counts'],
     visits: found.map((r) => ({
       ...visitOf(r),

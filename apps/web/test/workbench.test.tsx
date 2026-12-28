@@ -53,6 +53,7 @@ const chip = (test: string, name: string, over: object = {}) => ({
   categoryId: CAT,
   specimen: 'Serum',
   status: 'pending' as const,
+  sentBack: null,
   ...over,
 });
 const one: BenchVisit = {
@@ -322,6 +323,66 @@ describe('the workbench (W-07)', () => {
   });
 });
 
+describe('results that were sent back (REQ-LAB-15)', () => {
+  const note = { by: 'Test User 3', at: '2030-01-09T06:00:00.000Z', comment: 'Synthetic comment' };
+  const orders = one.orders.map((o, i) => ({ ...o, tests: o.tests.map((t) => ({ ...t, ...(i === 0 ? { status: 'returned' as const, sentBack: note } : { status: 'released' as const }) })) })); // prettier-ignore
+  const back = (testId: string, value: string) => ({ stage: 'returned' as const, result: entered(value, { steps: [{ step: 'return', ...note }] }), id: testId }); // prettier-ignore
+
+  it('have their own tab, with who sent them back and why', async () => {
+    inLabAs('lab_technician');
+    const counts = { pending: 2, oldest: null, returned: 1, completedToday: 0 };
+    lists([two, one], undefined, { counts });
+    lists([{ ...one, orders }], 'status=returned', { counts });
+    const router = open();
+    await user.click(await screen.findByRole('button', { name: 'Returned · 1' }));
+    await waitFor(() => {
+      expect(cards()).toEqual(['Test Patient 1, VIS-2030-0001']);
+    });
+    expect(router.state.location.search).toEqual({ show: 'returned' });
+    const card = within(screen.getByRole('listitem', { name: /VIS-2030-0001/ }));
+    // One note about both tests of the package.
+    expect(within(card.getByRole('list', { name: 'Sent back' })).getAllByRole('listitem')).toHaveLength(1); // prettier-ignore
+    expect(card.getByText('Synthetic number, Synthetic binary')).toBeTruthy();
+    expect(card.getByText('“Synthetic comment”')).toBeTruthy();
+    expect(card.getByText(/^Sent back by Test User 3, 9 Jan 2030/)).toBeTruthy();
+    expect(card.getByText('1 of 3 entered')).toBeTruthy();
+    expect(card.getByText('Released')).toBeTruthy();
+    expect(card.getByRole('button', { name: /^Re-enter results of Test Patient 1/ })).toBeTruthy();
+    expect(screen.queryByLabelText('Completed on')).toBeNull();
+  });
+
+  it('are entered again, even with the same value. An approved one is only shown', async () => {
+    inLabAs('lab_technician');
+    takes(NUM, 'normal');
+    const [num, bin, txt] = bench.tests;
+    if (!num || !bin || !txt) throw new Error('no tests');
+    shows({ ...bench, tests: [{ ...bin, stage: 'released', result: entered('positive') }, { ...num, ...back(NUM, '5.0') }, { ...txt, stage: 'approve', result: entered('words') }] }); // prettier-ignore
+    lists([{ ...one, orders }]);
+    open();
+    await user.click(await screen.findByRole('button', { name: /^Re-enter results/ }));
+    await screen.findByRole('heading', { level: 3, name: 'Synthetic number' });
+    expect(screen.getByText('Synthetic comment')).toBeTruthy();
+    expect(field().value).toBe('5.0');
+    await click(/^Synthetic binary/);
+    expect(screen.getByText("This result is approved, so it can't be changed here.")).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Save and next' })).toBeNull();
+    await click('Next');
+    expect(step()).toBe('Synthetic number');
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText(/^They're waiting for approval\./)).toBeTruthy();
+    expect(sent(NUM)).toMatchObject([{ version: 1, value: '5.0' }]);
+  });
+
+  it('offers no button for a visit where everything is approved', async () => {
+    inLabAs('lab_technician');
+    const released = one.orders.map((o) => ({ ...o, tests: o.tests.map((t) => ({ ...t, status: 'released' as const })) })); // prettier-ignore
+    lists([{ ...one, orders: released }]);
+    open();
+    await screen.findByText('Test Patient 1');
+    expect(screen.queryByRole('button', { name: /results of Test Patient 1/ })).toBeNull();
+  });
+});
+
 describe('entering results (W-08)', () => {
   it('goes through every test with the keyboard only', async () => {
     inLabAs('lab_technician');
@@ -523,6 +584,25 @@ describe('the history of a result (W-10)', () => {
     await user.selectOptions(drawer.getByLabelText('Test'), 'Synthetic binary');
     expect(await drawer.findByText('Positive')).toBeTruthy();
   });
+});
+
+it('the history says what happened to each version', async () => {
+  inLabAs('auditor');
+  const [num] = bench.tests;
+  if (!num) throw new Error('no test');
+  const at = '2030-01-09T06:00:00.000Z';
+  const last = entered('5', { version: 2, steps: [{ step: 'check', by: 'Test User 3', at, comment: null }, { step: 'approve', by: 'Test User 4', at, comment: null }] }); // prettier-ignore
+  shows({ ...bench, tests: [{ ...num, stage: 'released', result: last }] });
+  const orders = one.orders.map((o) => ({ ...o, tests: o.tests.map((t) => ({ ...t, status: 'released' as const })) })); // prettier-ignore
+  lists([{ ...one, orders }], `status=all&from=${TODAY}&to=${TODAY}`);
+  api.answer(listResultVersions, { data: [last, entered('4', { steps: [{ step: 'return', by: 'Test User 3', at, comment: 'Synthetic comment' }] })] }, `${LAB}/order-tests/${NUM}/versions`); // prettier-ignore
+  open();
+  await user.click(await screen.findByRole('button', { name: /^More for Test Patient 1/ }));
+  await click('View history', 'menuitem');
+  await screen.findByText('“Synthetic comment”');
+  const all = screen.getByRole('dialog').querySelectorAll('ol > li');
+  expect(all[0]?.textContent).toMatch(/^v2Released5 g\/L.*Checked .* by Test User 3Approved .* by Test User 4$/); // prettier-ignore
+  expect(all[1]?.textContent).toMatch(/^v1Sent back4 g\/L.* by Test User 2Sent back .* by Test User 3“Synthetic comment”$/); // prettier-ignore
 });
 
 describe('the words for a range', () => {

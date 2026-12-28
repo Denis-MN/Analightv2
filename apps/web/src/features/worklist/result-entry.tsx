@@ -18,6 +18,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { ageLabel, SEX_LABELS } from '../../shared/data/patients.js';
 import {
   limitsLabel,
+  momentOf,
   valueLabel,
   visitResultsQuery,
   whoLabel,
@@ -33,8 +34,8 @@ import { Button } from '../../shared/ui/button.js';
 import { ConfirmDialog, Dialog } from '../../shared/ui/dialog.js';
 import { RadioCards, TextArea } from '../../shared/ui/field.js';
 import { LeaveDialog } from '../../shared/ui/form-dialog.js';
-import { ErrorNote } from '../../shared/ui/surface.js';
-import { Flag } from './flag.js';
+import { ErrorNote, QuietNote } from '../../shared/ui/surface.js';
+import { Flag } from '../../shared/ui/flag.js';
 
 type SavedAnswer = AnswerOf<typeof setResult>;
 
@@ -51,10 +52,12 @@ const flagFor = (t: BenchTest, value: string): ResultFlag | null => {
   return number !== null && t.range ? flagOf(number, t.range) : null;
 };
 
-/** The first one after this without a result, then from the top. null: none left. */
+/** Without a result, or with one that was sent back (REQ-LAB-15). */
+const toDo = (t: BenchTest): boolean => t.result === null || t.stage === 'returned';
+/** The first one after this to do, then from the top. null: none left. */
 function nextPending(tests: readonly BenchTest[], from: string | null): BenchTest | null {
   const i = tests.findIndex((t) => t.id === from);
-  return [...tests.slice(i + 1), ...tests.slice(0, i + 1)].find((t) => t.result === null) ?? null;
+  return [...tests.slice(i + 1), ...tests.slice(0, i + 1)].find(toDo) ?? null;
 }
 
 export function ResultEntry({
@@ -91,6 +94,8 @@ export function ResultEntry({
   if (place === null && current) setPlace(current.id);
   const unsaved = (t: BenchTest): boolean => {
     const draft = drafts[t.id];
+    // Approved in the meantime: there is nothing left to save.
+    if (t.stage === 'released') return false;
     return draft !== undefined && !same(draft, draftOf(t));
   };
   // While the saved results are away nobody can tell, so anything typed counts.
@@ -180,14 +185,27 @@ export function ResultEntry({
                     <span className="text-small shrink-0 text-muted">
                       {unsaved(t)
                         ? 'Not saved'
-                        : t.result && (t.result.version > 1 ? 'Edited' : 'Saved')}
+                        : t.stage === 'returned'
+                          ? 'Returned'
+                          : t.stage === 'released'
+                            ? 'Released'
+                            : t.result && (t.result.version > 1 ? 'Edited' : 'Saved')}
                     </span>
                   </button>
                 </li>
               ))}
             </ol>
           </nav>
-          {current ? (
+          {current?.stage === 'released' ? (
+            <Released
+              key={current.id}
+              test={current}
+              position={`Test ${String(at + 1)} of ${String(visit.tests.length)}`}
+              onNext={() => {
+                setPlace(nextPending(visit.tests, current.id)?.id ?? 'done');
+              }}
+            />
+          ) : current ? (
             <Entry
               key={current.id}
               labId={labId}
@@ -220,6 +238,7 @@ export function ResultEntry({
           ) : (
             <Finished
               left={visit.tests.filter(unsaved).length}
+              tests={visit.tests}
               onClose={() => {
                 if (dirty) setAsking(true);
                 else close();
@@ -243,7 +262,59 @@ export function ResultEntry({
   );
 }
 
-function Finished({ left, onClose }: { readonly left: number; readonly onClose: () => void }) {
+/** What happens next, under the steps these results were entered with (W-08, W-36). */
+const nextStep = (tests: readonly BenchTest[]): string =>
+  tests.some((t) => t.stage === 'check')
+    ? "They're waiting to be checked. You can change them until they're approved."
+    : tests.some((t) => t.stage === 'approve')
+      ? "They're waiting for approval. You can change them until they're approved."
+      : 'They are approved.';
+
+/** An approved result, to look at only. */
+function Released({
+  test: t,
+  position,
+  onNext,
+}: {
+  readonly test: BenchTest;
+  readonly position: string;
+  readonly onNext: () => void;
+}) {
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    button.current?.focus();
+  }, []);
+  return (
+    <div className="flex min-w-0 flex-col gap-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="text-h2 break-words">{t.name}</h3>
+          <p className="font-mono text-muted">{t.code}</p>
+        </div>
+        <p className="text-muted">{position}</p>
+      </div>
+      <p className="break-words whitespace-pre-line">
+        {t.result && valueLabel(t.result.value, t.kind, t.unit)}{' '}
+        {t.result?.flag && <Flag flag={t.result.flag} />}
+      </p>
+      <Reference test={t} changed={false} />
+      <QuietNote>This result is approved, so it can&apos;t be changed here.</QuietNote>
+      <Button ref={button} className="self-end" onClick={onNext}>
+        Next
+      </Button>
+    </div>
+  );
+}
+
+function Finished({
+  left,
+  tests,
+  onClose,
+}: {
+  readonly left: number;
+  readonly tests: readonly BenchTest[];
+  readonly onClose: () => void;
+}) {
   const button = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     button.current?.focus();
@@ -259,7 +330,7 @@ function Finished({ left, onClose }: { readonly left: number; readonly onClose: 
       <p className="text-muted">
         {left > 0
           ? 'Some changes are not saved yet. They are marked in the list.'
-          : 'You can still change them. Every change is kept in the history.'}
+          : `${nextStep(tests)} Every change is kept in the history.`}
       </p>
       <Button ref={button} onClick={onClose}>
         Close
@@ -333,7 +404,8 @@ function Entry({
       wrong('Type a number, for example 4.5.');
       return;
     }
-    if (t.result && same({ ...draft, value }, draftOf(t))) {
+    // A result that was sent back needs a new version, even when it was right.
+    if (t.stage !== 'returned' && t.result && same({ ...draft, value }, draftOf(t))) {
       onSame();
       return;
     }
@@ -357,6 +429,7 @@ function Entry({
         else wrong('Check the result. It is plain text, without hidden characters.');
         return;
       }
+      if (isApiError(e, 'RESULT_RELEASED')) onConflict();
       if (isApiError(e, 'VERSION_CONFLICT')) {
         setProblem(
           "Someone else saved this result in the meantime. What you typed isn't saved. Check theirs first.",
@@ -379,6 +452,7 @@ function Entry({
     }
   };
   const changed = t.result !== null && !same(draft, draftOf(t));
+  const sentBack = t.stage === 'returned' ? t.result?.steps.findLast((s) => s.step === 'return') : undefined; // prettier-ignore
   return (
     <form
       ref={form}
@@ -398,6 +472,14 @@ function Entry({
         </div>
         <p className="text-muted">{position}</p>
       </div>
+      {sentBack && (
+        <div className="flex flex-col gap-1 rounded-sm bg-badge-amber-bg px-3 py-2 break-words text-badge-amber-fg">
+          <p className="font-medium">
+            Sent back{sentBack.by !== null && ` by ${sentBack.by}`}, {momentOf(sentBack.at)}
+          </p>
+          <p className="whitespace-pre-line">{sentBack.comment}</p>
+        </div>
+      )}
       {t.kind === 'number' ? (
         <Result
           value={draft.value}

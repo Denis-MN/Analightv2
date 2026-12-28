@@ -1,22 +1,29 @@
 // W-07: what waits at the bench, by visit. REQ-LAB-01, REQ-LAB-05, REQ-ORD-06,
-// SEC-C-51. Sending back and its tab come with approvals (P1-10).
+// REQ-LAB-15, SEC-C-51.
+import type { BenchStatus } from '@labflow/contracts';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { ArrowRight, Ellipsis } from 'lucide-react';
+import { ArrowRight, Ellipsis, TriangleAlert } from 'lucide-react';
 import { DropdownMenu } from 'radix-ui';
 import { useState, type ReactNode } from 'react';
 import { catalogueQuery, type ActiveLab } from '../../shared/data/catalogue.js';
 import { ageLabel, SEX_LABELS } from '../../shared/data/patients.js';
-import { worklistQuery, type BenchVisit } from '../../shared/data/results.js';
+import {
+  countOf,
+  momentOf,
+  waited,
+  worklistQuery,
+  type BenchVisit,
+} from '../../shared/data/results.js';
 import { useCleared, useTitle, useWide } from '../../shared/lib/hooks.js';
 import { actionError } from '../../shared/lib/step-up.js';
 import { Button } from '../../shared/ui/button.js';
 import { Field, SelectField } from '../../shared/ui/field.js';
 import { usePortal } from '../../shared/ui/portal.js';
-import { ErrorNote, InitialsTile, QuietNote } from '../../shared/ui/surface.js';
+import { Badge, ErrorNote, InitialsTile, QuietNote } from '../../shared/ui/surface.js';
 import { HistoryDrawer } from './history.js';
 import { ResultEntry } from './result-entry.js';
 
-export const SHOWS = ['pending', 'completed', 'all'] as const;
+export const SHOWS = ['pending', 'returned', 'completed', 'all'] as const;
 export type Show = (typeof SHOWS)[number];
 /** In the address, so they are still there after a look at something else. Never the words typed (SEC-B-06). */
 export interface Filters {
@@ -40,16 +47,6 @@ const long = new Intl.DateTimeFormat('en-GB', {
 /** "Today · Monday 7 December", with the year when it is another one. */
 const heading = (day: string, today: string): string =>
   `${day === today ? 'Today · ' : ''}${long.format(Date.parse(`${day}T00:00:00Z`)).replace(',', '')}${day.slice(0, 4) === today.slice(0, 4) ? '' : ` ${day.slice(0, 4)}`}`;
-/** "35 min", "2 h", "3 days". */
-function waited(since: string, now: number): string {
-  const minutes = Math.max(0, Math.floor((now - Date.parse(since)) / 60_000));
-  if (minutes < 60) return `${String(minutes)} min`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${String(hours)} h`;
-  const days = Math.floor(hours / 24);
-  return `${String(days)} ${days === 1 ? 'day' : 'days'}`;
-}
-const visitsLabel = (n: number): string => `${String(n)} ${n === 1 ? 'visit' : 'visits'}`;
 
 export function WorkbenchPage({
   active: { lab, permissions },
@@ -73,13 +70,14 @@ export function WorkbenchPage({
   const pending = useQuery({ ...worklistQuery(lab.id, { status: 'pending' }), enabled: !cleared });
   const today = pending.data?.today;
   const day = filters.day ?? today;
+  /** These two show every day. */
+  const everyDay = show === 'pending' || show === 'returned';
   const other = useQuery({
-    ...worklistQuery(lab.id, {
-      status: show === 'all' ? 'all' : 'completed',
-      from: day ?? '',
-      to: day ?? '',
-    }),
-    enabled: !cleared && show !== 'pending' && day !== undefined,
+    ...worklistQuery(
+      lab.id,
+      everyDay ? { status: 'returned' } : { status: show, from: day ?? '', to: day ?? '' },
+    ),
+    enabled: !cleared && show !== 'pending' && (everyDay || day !== undefined),
     placeholderData: keepPreviousData,
   });
   const query = show === 'pending' ? pending : other;
@@ -128,26 +126,34 @@ export function WorkbenchPage({
               type="button"
               aria-pressed={show === s}
               onClick={() => {
-                set({ show: s, ...(s === 'pending' ? { day: undefined } : {}) });
+                set({
+                  show: s,
+                  ...(s === 'pending' || s === 'returned' ? { day: undefined } : {}),
+                });
               }}
               className="h-8 rounded-full px-4 font-medium text-muted aria-pressed:bg-surface aria-pressed:text-ink aria-pressed:shadow-sm pointer-coarse:h-11"
             >
               {s === 'pending'
                 ? `Pending${counts ? ` · ${String(counts.pending)}` : ''}`
-                : s === 'completed'
-                  ? 'Completed'
-                  : 'All'}
+                : s === 'returned'
+                  ? `Returned${counts ? ` · ${String(counts.returned)}` : ''}`
+                  : s === 'completed'
+                    ? 'Completed'
+                    : 'All'}
             </button>
           ))}
         </div>
       </div>
-      <dl className="grid grid-cols-2 gap-3">
+      <dl className="grid grid-cols-2 gap-3 md:grid-cols-3">
         <Tile name="Waiting at the bench" count={counts?.pending}>
           {counts?.oldest && (
             <span className="text-small rounded-full bg-badge-amber-bg px-2 py-1 text-badge-amber-fg">
               Oldest {waited(counts.oldest, pending.dataUpdatedAt)}
             </span>
           )}
+        </Tile>
+        <Tile name="Returned to you" count={counts?.returned}>
+          {counts !== undefined && counts.returned > 0 && <Badge tone="red">To enter again</Badge>}
         </Tile>
         <Tile name="Completed today" count={counts?.completedToday} />
       </dl>
@@ -172,7 +178,7 @@ export function WorkbenchPage({
             set({ category: e.target.value === '' ? undefined : e.target.value });
           }}
         />
-        {show !== 'pending' && day !== undefined && today !== undefined && (
+        {!everyDay && day !== undefined && today !== undefined && (
           <DayField
             // New for another day, so what was half typed doesn't stay.
             key={day}
@@ -217,9 +223,11 @@ export function WorkbenchPage({
                 ? 'No visit here matches. Change the search or the category.'
                 : show === 'pending'
                   ? 'Nothing waiting. New orders appear here as reception confirms them.'
-                  : show === 'completed'
-                    ? 'No visit was completed on this day.'
-                    : 'Nothing was ordered on this day.'}
+                  : show === 'returned'
+                    ? 'Nothing was sent back.'
+                    : show === 'completed'
+                      ? 'No visit was completed on this day.'
+                      : 'Nothing was ordered on this day.'}
             </p>
           )}
           {days.map((d) => {
@@ -231,7 +239,7 @@ export function WorkbenchPage({
                     {heading(d, today ?? d)}
                   </h2>
                   <span aria-hidden className="h-px flex-1 bg-line" />
-                  <span>{visitsLabel(of.length)}</span>
+                  <span>{countOf(of.length, 'visit')}</span>
                 </div>
                 <ul className="flex flex-col gap-3">
                   {of.map((v) => (
@@ -364,7 +372,13 @@ function VisitCard({
 }) {
   const portal = usePortal();
   const tests = v.orders.flatMap((o) => o.tests);
-  const done = tests.filter((t) => t.status === 'entered').length;
+  const done = tests.filter((t) => !TO_DO.has(t.status)).length;
+  const returned = tests.filter((t) => t.status === 'returned');
+  const seen = tests.some((t) => t.status !== 'pending');
+  // An approved result can't be changed here (REQ-LAB-10).
+  const open = tests.some((t) => t.status !== 'released');
+  const label =
+    returned.length > 0 ? 'Re-enter' : done === tests.length ? 'Change results' : 'Enter results';
   const name = v.patient.fullName;
   const untouched = cancels
     ? v.orders.filter((o) => o.tests.every((t) => t.status === 'pending'))
@@ -399,19 +413,19 @@ function VisitCard({
           </div>
         </div>
         <div className="flex items-center gap-1">
-          {enters && (
+          {enters && open && (
             <Button
-              variant={done === tests.length ? 'secondary' : 'primary'}
-              aria-label={`${done === tests.length ? 'Change' : 'Enter'} results of ${name}, ${v.visitNumber}`}
+              variant={label === 'Change results' ? 'secondary' : 'primary'}
+              aria-label={`${label === 'Re-enter' ? 'Re-enter results' : label} of ${name}, ${v.visitNumber}`}
               onClick={onEnter}
             >
               <span className="flex items-center gap-2">
-                {done === tests.length ? 'Change results' : 'Enter results'}
+                {label}
                 <ArrowRight aria-hidden className="size-4" />
               </span>
             </Button>
           )}
-          {(done > 0 || untouched.length > 0) && (
+          {(seen || untouched.length > 0) && (
             <DropdownMenu.Root modal={false}>
               <DropdownMenu.Trigger
                 aria-label={`More for ${name}, ${v.visitNumber}`}
@@ -429,7 +443,7 @@ function VisitCard({
                   }}
                   className="z-20 max-h-80 w-[240px] overflow-y-auto rounded-lg border border-line bg-surface p-2 shadow-md"
                 >
-                  {done > 0 && (
+                  {seen && (
                     <DropdownMenu.Item className={ITEM} onSelect={onHistory}>
                       View history
                     </DropdownMenu.Item>
@@ -451,12 +465,46 @@ function VisitCard({
           )}
         </div>
       </div>
+      {returned.length > 0 && <SentBack tests={returned} />}
       <ul aria-label="Tests" className="flex flex-wrap gap-2 md:pl-14">
         {v.orders.map((o) => (
           <Chip key={o.id} order={o} />
         ))}
       </ul>
     </li>
+  );
+}
+
+/** What each approver asked for. One note can be about several tests. */
+function SentBack({ tests }: { readonly tests: Order['tests'] }) {
+  const notes = new Map<string, Order['tests']>();
+  for (const t of tests) {
+    const key = `${t.sentBack?.at ?? ''} ${t.sentBack?.comment ?? ''}`;
+    notes.set(key, [...(notes.get(key) ?? []), t]);
+  }
+  return (
+    <ul aria-label="Sent back" className="flex flex-col gap-2 md:pl-14">
+      {[...notes].map(([key, of]) => {
+        const note = of[0]?.sentBack;
+        return (
+          note && (
+            <li
+              key={key}
+              className="flex gap-3 rounded-sm bg-badge-amber-bg px-3 py-2 text-badge-amber-fg"
+            >
+              <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
+              <div className="min-w-0 break-words">
+                <p className="font-medium">{of.map((t) => t.name).join(', ')}</p>
+                <p className="whitespace-pre-line">“{note.comment}”</p>
+                <p>
+                  Sent back{note.by !== null && ` by ${note.by}`}, {momentOf(note.at)}
+                </p>
+              </div>
+            </li>
+          )
+        );
+      })}
+    </ul>
   );
 }
 
@@ -472,20 +520,29 @@ function barOf(done: number, all: number): string {
   return BARS[Math.min(19, Math.max(1, Math.round((done / all) * 20)))] ?? BARS[0];
 }
 
+const TO_DO: ReadonlySet<BenchStatus> = new Set(['pending', 'returned']);
+/** The furthest from done comes first, and is what the order says. */
+const STATES = [
+  ['returned', 'Returned', 'bg-badge-red-fg'],
+  ['pending', 'Pending', 'bg-badge-amber-fg'],
+  ['entered', 'Entered', 'bg-badge-blue-fg'],
+  ['checked', 'Checked', 'bg-badge-violet-fg'],
+  ['released', 'Released', 'bg-badge-green-fg'],
+] as const satisfies readonly (readonly [BenchStatus, string, string])[];
+
 function Chip({ order: o }: { readonly order: Order }) {
-  const left = o.tests.filter((t) => t.status === 'pending').length;
+  const [state, label, dot] =
+    STATES.find(([s]) => o.tests.some((t) => t.status === s)) ?? STATES[1];
+  const n = o.tests.filter((t) => t.status === state).length;
   return (
     <li className="flex max-w-full items-center gap-2 rounded-full border border-line px-3 py-1">
-      <span
-        aria-hidden
-        className={`size-2 shrink-0 rounded-full ${left > 0 ? 'bg-badge-amber-fg' : 'bg-badge-blue-fg'}`}
-      />
+      <span aria-hidden className={`size-2 shrink-0 rounded-full ${dot}`} />
       <span className="min-w-0 break-words">
         {o.name}
         {o.isPackage && ` · ${String(o.tests.length)}`}
       </span>
       <span className="text-small shrink-0 text-muted">
-        {left === 0 ? 'Entered' : left < o.tests.length ? `${String(left)} pending` : 'Pending'}
+        {n < o.tests.length ? `${String(n)} ${label.toLowerCase()}` : label}
       </span>
     </li>
   );
