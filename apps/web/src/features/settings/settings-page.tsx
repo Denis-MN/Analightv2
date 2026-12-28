@@ -111,6 +111,7 @@ export function SettingsPage({
                   names={active.roleNames}
                   saved={now}
                   readOnly={readOnly || !permissions.includes('settings.approval_policy')}
+                  onSaved={onSaved}
                 />
               )}
             </Loaded>

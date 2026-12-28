@@ -71,6 +71,8 @@ export const securityQuery = (labId: string) =>
 
 const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 
+export const dayText = (at: string): string => day.format(new Date(at));
+
 /** "Last changed 26 Dec 2026 by Test User 1". Nothing before the first save. */
 export function lastChanged(page: {
   readonly changedAt: string | null;
@@ -78,5 +80,5 @@ export function lastChanged(page: {
 }): string | null {
   if (page.changedAt === null) return null;
   const by = page.changedBy === null ? '' : ` by ${page.changedBy}`;
-  return `Last changed ${day.format(new Date(page.changedAt))}${by}`;
+  return `Last changed ${dayText(page.changedAt)}${by}`;
 }

@@ -1,15 +1,18 @@
 // S-01: the workspace shell. One layout, three sizes: a full sidebar, an icon
 // rail below 1024px, and a bottom bar below 768px.
+import { roleLabel } from '@labflow/contracts';
+import { Link } from '@tanstack/react-router';
 import { LockKeyhole } from 'lucide-react';
 import { Tooltip } from 'radix-ui';
 import { Fragment, type ReactNode } from 'react';
 import { lockNow, type MyLab } from '../../shared/lib/session.js';
 import { useWide } from '../../shared/lib/hooks.js';
+import { drName } from '../../shared/lib/labels.js';
 import { useLab } from './lab.js';
 import { AccountMenu, LabSwitcher } from './menus.js';
 import { NavLink } from './nav-link.js';
 import { PhoneBar } from './phone-bar.js';
-import { visibleItems } from './navigation.js';
+import { itemsOf } from './navigation.js';
 
 export function Shell({
   labs,
@@ -20,8 +23,10 @@ export function Shell({
   readonly user: { readonly fullName: string; readonly mfaEnabled: boolean };
   readonly children: ReactNode;
 }) {
-  const { lab, permissions } = useLab();
-  const items = visibleItems(permissions);
+  const active = useLab();
+  const { lab, lostDoctor, roleNames } = active;
+  const doctor = roleLabel('pathologist', roleNames);
+  const items = itemsOf(active);
   const wide = useWide();
   return (
     <div className="flex min-h-full max-md:flex-col-reverse">
@@ -81,6 +86,19 @@ export function Shell({
           {lab.status === 'suspended' && (
             <p role="status" className="rounded-md bg-badge-red-bg px-4 py-3 text-badge-red-fg">
               This lab is suspended. You can read its records but not change them.
+            </p>
+          )}
+          {lostDoctor !== null && (
+            <p role="status" className="rounded-md bg-badge-red-bg px-4 py-3 text-badge-red-fg">
+              {drName(lostDoctor)} is no longer your designated {doctor}. Every result needs One
+              approval until you choose a new way or a new {doctor}.{' '}
+              <Link
+                to="/l/$labSlug/settings/approval"
+                params={{ labSlug: lab.slug }}
+                className="font-medium underline underline-offset-2"
+              >
+                Open Result approval
+              </Link>
             </p>
           )}
           {children}

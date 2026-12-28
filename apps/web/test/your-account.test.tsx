@@ -120,7 +120,14 @@ describe('the frame', () => {
       within(nav)
         .getAllByRole('link')
         .map((l) => l.textContent),
-    ).toEqual(['Profile', 'Sign in and security', 'Devices and sessions', 'Signatures', 'My labs']);
+    ).toEqual([
+      'Profile',
+      'Sign in and security',
+      'Devices and sessions',
+      'Signatures',
+      'Responsibilities',
+      'My labs',
+    ]);
     expect(screen.getByRole('link', { name: 'Choose a lab' })).toBeTruthy();
   });
 

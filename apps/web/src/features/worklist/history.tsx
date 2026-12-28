@@ -12,6 +12,7 @@ import {
   type ResultVersion,
 } from '../../shared/data/results.js';
 import { useCleared } from '../../shared/lib/hooks.js';
+import { drName } from '../../shared/lib/labels.js';
 import { actionError } from '../../shared/lib/step-up.js';
 import { Button } from '../../shared/ui/button.js';
 import { Dialog } from '../../shared/ui/dialog.js';
@@ -35,7 +36,7 @@ function Status({
 }) {
   const last = steps.at(-1)?.step;
   if (last === 'return') return <Badge tone="red">Sent back</Badge>;
-  if (last === 'approve') return <Badge tone="green">Released</Badge>;
+  if (last === 'approve' || last === 'release') return <Badge tone="green">Released</Badge>;
   if (!newest) return <Badge tone="neutral">Replaced</Badge>;
   return last === 'check' ? (
     <Badge tone="violet">Checked</Badge>
@@ -146,6 +147,7 @@ function Versions({ labId, test }: { readonly labId: string; readonly test: Benc
               <p>
                 {DONE[s.step]} {momentOf(s.at)}
                 {s.by !== null && ` by ${s.by}`}
+                {s.doctor !== null && `. Designated Doctor: ${drName(s.doctor)}`}
               </p>
               {s.comment !== null && <p className="whitespace-pre-line text-ink">“{s.comment}”</p>}
             </div>

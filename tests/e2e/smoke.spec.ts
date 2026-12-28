@@ -744,6 +744,77 @@ test('a Doctor sends a result back, and approves it once it is entered again', a
   await expect(adminPage.getByRole('button', { name: /^(Enter|Change|Re-enter) results/ })).toHaveCount(0); // prettier-ignore
 });
 
+test('a lab without a separate approval: the Doctor opts in, results are released, the Doctor withdraws', async () => {
+  // The lab's own name for the Doctor, chosen earlier (REQ-ACC-22).
+  const none = adminPage.getByRole('radio', { name: 'No separate approval' });
+  await adminPage.getByRole('link', { name: 'Lab settings' }).click();
+  await adminPage.getByRole('link', { name: 'Result approval' }).click();
+  await expect(none).toBeDisabled();
+  await adminPage.getByRole('button', { name: 'Choose Test Reader' }).click();
+  await adminPage.getByLabel('Test Reader', { exact: true }).selectOption('Test Admin');
+  await adminPage.getByRole('button', { name: 'Send request' }).click();
+  await expect(adminPage.getByText('Not opted in')).toBeVisible();
+  await fitsPhones();
+
+  await adminPage.goto('/account/responsibilities');
+  await expect(adminPage.getByRole('button', { name: 'Accept' })).toBeDisabled();
+  await adminPage.getByRole('checkbox', { name: 'I accept responsibility' }).check();
+  await fitsPhones();
+  await adminPage.getByRole('button', { name: 'Accept' }).click();
+  await expect(adminPage.getByText('Accepted', { exact: true })).toBeVisible();
+
+  await adminPage.goto(`/l/${world.labA.slug}/settings/approval`);
+  await none.check();
+  await adminPage.getByRole('button', { name: 'Save change' }).click();
+  await expect(
+    adminPage.getByText(/^Your lab releases results under this Test Reader/),
+  ).toBeVisible();
+  await expect(adminPage.getByRole('link', { name: 'Approvals' })).toHaveCount(0);
+  await fitsPhones();
+
+  await adminPage.getByRole('link', { name: 'Patients' }).click();
+  await adminPage
+    .getByRole('link', { name: /Test Patient/ })
+    .first()
+    .click();
+  await adminPage.getByRole('link', { name: 'Order tests' }).first().click();
+  await adminPage.getByRole('button', { name: 'Add Synthetic test' }).click();
+  await adminPage.getByLabel('Self').check();
+  const cart = adminPage.getByRole('region', { name: 'Cart' });
+  await cart.getByLabel('Specimen for Synthetic test').selectOption({ index: 1 });
+  await cart.getByRole('button', { name: 'Confirm order' }).click();
+  await expect(adminPage.getByRole('heading', { name: 'Order confirmed' })).toBeVisible();
+
+  await adminPage.getByRole('link', { name: 'Workbench' }).click();
+  await adminPage.getByRole('button', { name: /^Enter results/ }).click();
+  const entry = adminPage.getByRole('dialog');
+  await entry.getByLabel('Result', { exact: true }).fill('12.5');
+  await adminPage.keyboard.press('Enter');
+  await expect(
+    entry.getByText(/^These results go on the report under Dr\. Test Admin\./),
+  ).toBeVisible();
+  await fitsPhones();
+  await entry.getByRole('button', { name: 'Not now' }).click();
+  await expect(adminPage.getByText('To release')).toBeVisible();
+  await adminPage.getByRole('button', { name: /^Release results of/ }).click();
+  await entry.getByRole('button', { name: 'Release results' }).click();
+  await expect(adminPage.getByText('1 result released')).toBeVisible();
+  await expect(entry).toHaveCount(0);
+  await expect(adminPage.getByText(/^Nothing waiting/)).toBeVisible();
+
+  await adminPage.goto('/account/responsibilities');
+  await adminPage.getByRole('button', { name: 'Withdraw' }).click();
+  await adminPage.getByRole('alertdialog').getByRole('button', { name: 'Withdraw' }).click();
+  await expect(adminPage.getByText(/^You stopped being asked/)).toBeVisible();
+  await adminPage.goto(`/l/${world.labA.slug}/settings/approval`);
+  await expect(adminPage.getByText(/is no longer your designated Test Reader/)).toBeVisible();
+  await expect(adminPage.getByRole('radio', { name: 'One approval' })).toBeChecked();
+  await fitsPhones();
+  await adminPage.getByRole('button', { name: 'Keep One approval' }).click();
+  await expect(adminPage.getByText(/is no longer your designated Test Reader/)).toHaveCount(0);
+  await expect(adminPage.getByRole('link', { name: 'Approvals' })).toBeVisible();
+});
+
 test('on a phone, More opens the rest of the pages', async () => {
   await adminPage.setViewportSize({ width: 375, height: 760 });
   await adminPage.getByRole('button', { name: 'More', exact: true }).click();

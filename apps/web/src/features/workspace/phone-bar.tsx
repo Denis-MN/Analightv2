@@ -10,7 +10,7 @@ import { Dialog } from '../../shared/ui/dialog.js';
 import { useLab } from './lab.js';
 import { useSignOut, useToPicker } from './menus.js';
 import { NavLink } from './nav-link.js';
-import { pathOf, visibleItems, type NavItem } from './navigation.js';
+import { itemsOf, pathOf, type NavItem } from './navigation.js';
 
 /**
  * Which pages come first, for the first role that applies. It only sorts. What
@@ -45,13 +45,14 @@ export function PhoneBar({
   readonly labs: readonly MyLab[];
   readonly fullName: string;
 }) {
-  const { lab, permissions, roles, roleNames } = useLab();
+  const active = useLab();
+  const { lab, roles, roleNames } = active;
   const [open, setOpen] = useState(false);
   const navigate = useNavigate();
   const toPicker = useToPicker();
   const leave = useSignOut();
   const path = useRouterState({ select: (s) => s.location.pathname });
-  const { bar, more } = phoneItems(visibleItems(permissions), roles);
+  const { bar, more } = phoneItems(itemsOf(active), roles);
   const close = (): void => {
     setOpen(false);
   };
