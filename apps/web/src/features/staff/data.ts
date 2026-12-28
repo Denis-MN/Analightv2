@@ -1,21 +1,14 @@
 // Staff data for one lab (W-19).
 import type { labContext } from '@labflow/contracts';
-import { listInvitations, listMembers, type AnswerOf } from '@labflow/contracts';
+import { listInvitations, type AnswerOf } from '@labflow/contracts';
 import { queryOptions } from '@tanstack/react-query';
+import { staffKey, type Member } from '../../shared/data/members.js';
 import { call } from '../../shared/lib/api.js';
 
+export { membersQuery, staffKey, type Member } from '../../shared/data/members.js';
+
 export type ActiveLab = AnswerOf<typeof labContext>;
-export type Member = AnswerOf<typeof listMembers>['data'][number];
 export type Invitation = AnswerOf<typeof listInvitations>['data'][number];
-
-/** Everything on the Staff page, so one call to invalidate brings it up to date. */
-export const staffKey = (labId: string) => ['lab', labId, 'staff'] as const;
-
-export const membersQuery = (labId: string) =>
-  queryOptions({
-    queryKey: [...staffKey(labId), 'members'],
-    queryFn: async () => (await call(listMembers, { params: { labId } })).data,
-  });
 
 export const invitationsQuery = (labId: string) =>
   queryOptions({

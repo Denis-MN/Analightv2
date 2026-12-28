@@ -17,6 +17,7 @@ import { AccountFrame } from '../features/account/frame.js';
 import { AccountLabs } from '../features/account/labs-page.js';
 import { CancelEmailChangePage, ConfirmEmailChangePage } from '../features/account/email-links.js';
 import { AccountProfile } from '../features/account/profile-page.js';
+import { AccountResponsibilities } from '../features/account/responsibilities-page.js';
 import { AccountSecurity } from '../features/account/security-page.js';
 import { AccountSessions } from '../features/account/sessions-page.js';
 import { AccountSignatures } from '../features/account/signatures-page.js';
@@ -34,6 +35,7 @@ import { PatientsPage } from '../features/patients/patients-page.js';
 import { SettingsPage, type SettingsPageName } from '../features/settings/settings-page.js';
 import type { Filters } from '../features/worklist/workbench-page.js';
 import { APPROVAL_LISTS } from '../features/approvals/lists.js';
+import { ApprovalsOff } from '../features/approvals/approvals-off.js';
 import type { QueueList } from '../shared/data/results.js';
 import { StaffPage } from '../features/staff/staff-page.js';
 import { labContextQuery, LabProvider, useCan, useLab } from '../features/workspace/lab.js';
@@ -321,6 +323,11 @@ const accountSignaturesRoute = createRoute({
   getParentRoute: () => accountRoute,
   path: '/signatures',
   component: AccountSignatures,
+});
+const accountResponsibilitiesRoute = createRoute({
+  getParentRoute: () => accountRoute,
+  path: '/responsibilities',
+  component: AccountResponsibilities,
 });
 const accountLabsRoute = createRoute({
   getParentRoute: () => accountRoute,
@@ -618,7 +625,10 @@ const approvalsRoute = createRoute({
     const active = useLab();
     const { show } = approvalsRoute.useSearch();
     const navigate = approvalsRoute.useNavigate();
-    return useCan()('results.return') ? (
+    const can = useCan()('results.return');
+    // An old link in a lab without a separate approval (REQ-LAB-09).
+    if (can && active.approvalsOff) return <ApprovalsOff />;
+    return can ? (
       <Later>
         <ApprovalsPage
           active={active}
@@ -788,6 +798,7 @@ const routeTree = rootRoute.addChildren([
       accountSecurityRoute,
       accountSessionsRoute,
       accountSignaturesRoute,
+      accountResponsibilitiesRoute,
       accountLabsRoute,
     ]),
     labRoute.addChildren([

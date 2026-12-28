@@ -1,5 +1,5 @@
 // W-36 Result approval. REQ-SET-05, REQ-SET-09, REQ-LAB-08, REQ-LAB-11, REQ-LAB-15,
-// REQ-ACC-16. "No separate approval" and the designated Doctor come in their own PR.
+// REQ-LAB-09, REQ-ACC-16.
 import {
   AMENDMENT_DAYS_MOST,
   roleLabel,
@@ -11,10 +11,12 @@ import { Link } from '@tanstack/react-router';
 import { Fragment, useId, useState, type SyntheticEvent } from 'react';
 import { call } from '../../shared/lib/api.js';
 import { withFreshCode } from '../../shared/lib/step-up.js';
+import { Button } from '../../shared/ui/button.js';
 import { Checkbox, Field, Switch } from '../../shared/ui/field.js';
 import { SaveRow } from '../../shared/ui/save-row.js';
-import { Card, QuietNote, textLink } from '../../shared/ui/surface.js';
+import { Card, QuietNote, textLink, WarnNote } from '../../shared/ui/surface.js';
 import { approvalQuery, lastChanged, type ApprovalSettings } from './data.js';
+import { DesignatedDoctor } from './designated-doctor.js';
 import { useSave } from './save.js';
 
 const MODES: Readonly<Record<ApprovalMode, string>> = {
@@ -29,11 +31,14 @@ export function ApprovalForm({
   names,
   saved,
   readOnly,
+  onSaved,
 }: {
   readonly lab: { readonly id: string; readonly slug: string };
   readonly names: LocalRoleNames;
   readonly saved: ApprovalSettings;
   readonly readOnly: boolean;
+  /** Other parts of the app show what the steps mean for them. */
+  readonly onSaved: () => Promise<void>;
 }) {
   const id = useId();
   const [mode, setMode] = useState(saved.mode);
@@ -42,6 +47,7 @@ export function ApprovalForm({
   const [wrong, setWrong] = useState<string | null>(null);
   const { save, busy, problem } = useSave({
     queryKey: approvalQuery(lab.id).queryKey,
+    onSaved,
     send: (body: { mode: ApprovalMode; twoPeople: boolean; amendmentDays: number }) =>
       withFreshCode(
         'Changing how results are approved needs a fresh code from your authenticator app.',
@@ -56,7 +62,14 @@ export function ApprovalForm({
   const manager = roleLabel('lab_manager', names);
   const doctor = roleLabel('pathologist', names);
   const either = saved.labManagerOn ? `${doctor} or ${manager}` : doctor;
+  const optedIn = saved.doctor?.status === 'opted_in';
   const cards = [
+    {
+      mode: 'none',
+      about: `The ${technician} releases results. Reports carry the ${technician} and your designated ${doctor}.`,
+      steps: [`${technician} enters`, `${technician} releases`],
+      off: !optedIn,
+    },
     {
       mode: 'single',
       about: `A ${either} approves each result before it is released.`,
@@ -131,7 +144,13 @@ export function ApprovalForm({
                       </Fragment>
                     ))}
                   </span>
-                  {c.off && (
+                  {c.off && c.mode === 'none' && (
+                    <span className="text-badge-amber-fg">
+                      Needs a designated {doctor} to opt in first.
+                      {saved.doctor?.status !== 'ended' && ' None has yet.'}
+                    </span>
+                  )}
+                  {c.off && c.mode === 'two_step' && (
                     <span className="text-badge-amber-fg">
                       Turn on the {manager} role first.{' '}
                       <Link
@@ -152,7 +171,38 @@ export function ApprovalForm({
           A change applies to results entered after you save. Results already entered keep the steps
           they started with. Saving asks for your 6-digit code.
         </QuietNote>
+        {saved.fellBack && (
+          <>
+            <WarnNote>
+              Your designated {doctor}&apos;s opt-in ended, so your lab went back to One approval.
+              Results that were not released yet wait for an approval.
+            </WarnNote>
+            {!readOnly && (
+              <Button
+                variant="secondary"
+                className="self-start"
+                disabled={busy || dirty}
+                onClick={() =>
+                  void save({
+                    mode: saved.mode,
+                    twoPeople: saved.twoPeople,
+                    amendmentDays: saved.amendmentDays,
+                  })
+                }
+              >
+                Keep One approval
+              </Button>
+            )}
+          </>
+        )}
       </Card>
+      <DesignatedDoctor
+        labId={lab.id}
+        saved={saved}
+        role={doctor}
+        readOnly={readOnly}
+        onSaved={onSaved}
+      />
       <Card title="Rules for every mode">
         <div className="max-w-md">
           <Field
@@ -175,10 +225,12 @@ export function ApprovalForm({
           hint={
             mode === 'two_step'
               ? 'Always on in Two-step: three different people enter, check and approve.'
-              : "The person who entered a result can't approve it."
+              : mode === 'none'
+                ? 'Not used in No separate approval: whoever enters a result can release it.'
+                : "The person who entered a result can't approve it."
           }
-          checked={mode === 'two_step' || twoPeople}
-          disabled={readOnly || mode === 'two_step'}
+          checked={mode === 'two_step' || (mode === 'single' && twoPeople)}
+          disabled={readOnly || mode !== 'single'}
           onChange={(e) => {
             setTwoPeople(e.target.checked);
           }}

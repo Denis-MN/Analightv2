@@ -378,7 +378,13 @@ function VisitCard({
   // An approved result can't be changed here (REQ-LAB-10).
   const open = tests.some((t) => t.status !== 'released');
   const label =
-    returned.length > 0 ? 'Re-enter' : done === tests.length ? 'Change results' : 'Enter results';
+    returned.length > 0
+      ? 'Re-enter'
+      : done < tests.length
+        ? 'Enter results'
+        : tests.some((t) => t.status === 'to_release')
+          ? 'Release results'
+          : 'Change results';
   const name = v.patient.fullName;
   const untouched = cancels
     ? v.orders.filter((o) => o.tests.every((t) => t.status === 'pending'))
@@ -525,6 +531,7 @@ const TO_DO: ReadonlySet<BenchStatus> = new Set(['pending', 'returned']);
 const STATES = [
   ['returned', 'Returned', 'bg-badge-red-fg'],
   ['pending', 'Pending', 'bg-badge-amber-fg'],
+  ['to_release', 'To release', 'bg-badge-teal-fg'],
   ['entered', 'Entered', 'bg-badge-blue-fg'],
   ['checked', 'Checked', 'bg-badge-violet-fg'],
   ['released', 'Released', 'bg-badge-green-fg'],
