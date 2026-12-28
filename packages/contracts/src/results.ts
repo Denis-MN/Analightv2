@@ -1,0 +1,217 @@
+// The bench (P1-09a). REQ-LAB-01 to 04, REQ-LAB-06, REQ-LAB-12. Screens: W-07 and
+// W-08, and the history drawer of W-10.
+//
+// Every route here needs results.read or results.enter, so Finance and the front
+// desk never reach one (REQ-ACC-23). Approving and sending back come with P1-10.
+import { z } from 'zod';
+import type { TestRange } from './catalog.js';
+import { age, SEXES } from './patients.js';
+import { defineRoute } from './routes.js';
+import { lines } from './text.js';
+
+export const BENCH_KINDS = ['number', 'binary', 'text'] as const;
+export const BINARY_RESULTS = ['positive', 'negative'] as const;
+export const RESULT_FLAGS = ['critical_low', 'low', 'normal', 'high', 'critical_high'] as const;
+export type ResultFlag = (typeof RESULT_FLAGS)[number];
+
+/** Visits in one answer of the worklist. */
+export const WORKLIST_MOST = 200;
+/** Finished visits are asked for a day or a week at a time, like bookings. */
+export const WORKLIST_DAYS = 7;
+
+const NUMBER = /^(-?)0*(\d{1,12})(?:\.(\d{1,6}))?$/;
+/** A typed number as it is kept: "04.50" is "4.50". null: not a number we take. */
+export function numberResult(typed: string): string | null {
+  const found = NUMBER.exec(typed.trim());
+  if (!found) return null;
+  const [, sign = '', whole = '', decimals] = found;
+  const value = decimals === undefined ? whole : `${whole}.${decimals}`;
+  return /[1-9]/.test(value) ? sign + value : value;
+}
+
+/** Exact, unlike a float: 4.1 is never a little under 4.10. */
+const exact = (value: string): bigint => {
+  const [whole = '0', decimals = ''] = value.replace('-', '').split('.');
+  const size = BigInt(whole + decimals.padEnd(6, '0'));
+  return value.startsWith('-') ? -size : size;
+};
+
+/** Both limits belong to the normal range. Both critical limits are not critical yet. */
+export function flagOf(value: string, range: TestRange): ResultFlag {
+  const v = exact(value);
+  const below = (limit: string | null) => limit !== null && v < exact(limit);
+  const above = (limit: string | null) => limit !== null && v > exact(limit);
+  if (below(range.veryLow)) return 'critical_low';
+  if (above(range.veryHigh)) return 'critical_high';
+  if (below(range.low)) return 'low';
+  if (above(range.high)) return 'high';
+  return 'normal';
+}
+export const isCritical = (flag: ResultFlag | null): boolean =>
+  flag === 'critical_low' || flag === 'critical_high';
+
+const moment = z.strictObject({ date: z.iso.date(), time: z.string() });
+const limit = z.string().nullable();
+const usedRange = z.strictObject({
+  sex: z.enum(['female', 'male']).nullable(),
+  fromMonths: z.number().int(),
+  toMonths: z.number().int().nullable(),
+  low: limit,
+  high: limit,
+  veryLow: limit,
+  veryHigh: limit,
+});
+const patient = z.strictObject({
+  id: z.uuid(),
+  patientNumber: z.string(),
+  fullName: z.string(),
+  sex: z.enum(SEXES),
+  /** On the day the sample was taken. */
+  age,
+});
+const visitFields = {
+  visitId: z.uuid(),
+  visitNumber: z.string(),
+  patient,
+  orderedAt: z.iso.datetime(),
+  collected: moment,
+  /** Who asked for the tests. null: the patient ("Self"). */
+  requestedBy: z.string().nullable(),
+};
+const flag = z.enum(RESULT_FLAGS).nullable();
+const version = z.strictObject({
+  version: z.number().int(),
+  value: z.string(),
+  flag,
+  range: usedRange.nullable(),
+  note: z.string().nullable(),
+  enteredBy: z.string().nullable(),
+  enteredAt: z.iso.datetime(),
+});
+
+const read = { kind: 'lab', permission: 'results.read' } as const;
+
+export const listWorklist = defineRoute({
+  id: 'listWorklist',
+  method: 'GET',
+  path: '/labs/:labId/worklist',
+  summary:
+    'The bench, by visit, oldest first (REQ-LAB-01). pending: every visit with a test still to do, whatever day it is from, so none is forgotten. completed: finished in those days. all: ordered in those days. Up to seven days, in the lab, both included. No result values. Every list is recorded with how many it showed. One that ends before yesterday counts toward the 3,000 patients an hour of the search (SEC-C-74).',
+  access: read,
+  recordsItself: true,
+  query: z.strictObject({
+    status: z.enum(['pending', 'completed', 'all']),
+    /** Not for pending. */
+    from: z.iso.date().optional(),
+    to: z.iso.date().optional(),
+  }),
+  response: z.strictObject({
+    /** The day in the lab now. */
+    today: z.iso.date(),
+    counts: z.strictObject({
+      pending: z.number().int(),
+      /** When the oldest of them was ordered. */
+      oldest: z.iso.datetime().nullable(),
+      completedToday: z.number().int(),
+    }),
+    /** There are more than fit in one answer. */
+    more: z.boolean(),
+    data: z.array(
+      z.strictObject({
+        ...visitFields,
+        orders: z.array(
+          z.strictObject({
+            id: z.uuid(),
+            name: z.string(),
+            isPackage: z.boolean(),
+            tests: z.array(
+              z.strictObject({
+                id: z.uuid(),
+                name: z.string(),
+                categoryId: z.uuid(),
+                specimen: z.string(),
+                status: z.enum(['pending', 'entered']),
+              }),
+            ),
+          }),
+        ),
+      }),
+    ),
+  }),
+});
+
+export const getVisitResults = defineRoute({
+  id: 'getVisitResults',
+  method: 'GET',
+  path: '/labs/:labId/visits/:visitId/results',
+  summary:
+    'The tests of one visit in order, each with the range for this patient, the result now and the one before (W-08). Cancelled orders are left out. Every look is recorded (SEC-B-15).',
+  access: read,
+  recordsView: true,
+  response: z.strictObject({
+    ...visitFields,
+    tests: z.array(
+      z.strictObject({
+        id: z.uuid(),
+        /** The package it was ordered in. null: ordered by itself. */
+        package: z.string().nullable(),
+        code: z.string(),
+        name: z.string(),
+        kind: z.enum(BENCH_KINDS),
+        unit: z.string().nullable(),
+        specimen: z.string(),
+        /** For the patient's sex and age. null: a result shows without a flag. */
+        range: usedRange.nullable(),
+        /** null: pending. */
+        result: version.nullable(),
+        /** The same test of the same patient, from the visit before. */
+        previous: z
+          .strictObject({
+            value: z.string(),
+            unit: z.string().nullable(),
+            flag,
+            collectedOn: z.iso.date(),
+          })
+          .nullable(),
+      }),
+    ),
+  }),
+});
+
+const TEST = '/labs/:labId/order-tests/:orderTestId';
+
+export const setResult = defineRoute({
+  id: 'setResult',
+  method: 'PUT',
+  path: `${TEST}/result`,
+  summary:
+    'Enters a result, or changes it. Each save is a new version (REQ-LAB-06). version: the one on the screen, 0 for none. VERSION_CONFLICT when someone saved another in the meantime. Sending the same again after a lost answer is fine and saves nothing twice. The server works out the flag.',
+  access: { kind: 'lab', permission: 'results.enter' },
+  body: z.strictObject({
+    version: z.number().int().min(0),
+    /** A number as typed ("4.0"), "positive" or "negative", or plain text. */
+    value: lines(60, 4000),
+    note: lines(20, 1000).nullable(),
+    /** The person checked a value beyond the critical limits. Refused without it. */
+    confirmed: z.boolean(),
+  }),
+  response: z.strictObject({ version: z.number().int(), flag }),
+});
+
+export const listResultVersions = defineRoute({
+  id: 'listResultVersions',
+  method: 'GET',
+  path: `${TEST}/versions`,
+  summary:
+    'Every version of a result, newest first, with who and when (REQ-LAB-06). Every look is recorded (SEC-B-15).',
+  access: read,
+  recordsView: true,
+  response: z.strictObject({ data: z.array(version) }),
+});
+
+export const RESULT_ROUTES = [
+  listWorklist,
+  getVisitResults,
+  setResult,
+  listResultVersions,
+] as const;

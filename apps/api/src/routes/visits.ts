@@ -205,6 +205,7 @@ export function registerVisitRoutes(
     const answer = await visits.cancelOrder(db, orderId, body.reason);
     if (answer === 'missing') throw new AppError('NOT_FOUND');
     if (answer === 'paid') throw new AppError('ORDER_PAID');
+    if (answer === 'has_results') throw new AppError('ORDER_HAS_RESULTS');
     if (answer === 'conflict') throw new AppError('ORDER_STATE_CONFLICT');
     return null;
   });

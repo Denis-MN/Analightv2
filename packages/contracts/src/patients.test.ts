@@ -55,6 +55,8 @@ describe('contracts that read by POST or record a look', () => {
     expect(API_ROUTES.filter((r) => r.recordsItself).map((r) => r.id)).toEqual([
       'searchPatients',
       'listBookings',
+      // P1-09a, asked of Security: counts like the bookings.
+      'listWorklist',
     ]);
   });
 
