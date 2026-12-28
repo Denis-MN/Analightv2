@@ -104,6 +104,43 @@ describe('the suite itself', () => {
     expect(failures, formatFailures(failures)).toEqual([]);
   });
 
+  // A child that takes only one kind of parent row, as a request form takes one kind
+  // of file. The keys are still proved, with the parent row made for it.
+  it.each([
+    ['passes with a key that holds', 'tenant_id, p_id', 'tenant_id, id', []],
+    ['still catches one that does not', 'p_id', 'id', ['app.zz_meta_pick:cross-link']],
+  ])('a parent row of its own: %s', async (_name, from, to, expected) => {
+    const failures = await suiteWith(
+      `${goodTenantTable('zz_meta_p')}
+       CREATE TABLE app.zz_meta_pick (
+         id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+         tenant_id uuid NOT NULL REFERENCES app.tenants (id),
+         p_id uuid NOT NULL,
+         label text NOT NULL, UNIQUE (tenant_id, id),
+         FOREIGN KEY (${from}) REFERENCES app.zz_meta_p (${to}));
+       SELECT platform.apply_tenant_rls('app.zz_meta_pick');
+       CREATE FUNCTION app.zz_only_picked() RETURNS trigger LANGUAGE plpgsql AS $$
+       BEGIN
+         IF EXISTS (SELECT 1 FROM app.zz_meta_p WHERE id = NEW.p_id AND label <> 'picked') THEN
+           RAISE EXCEPTION 'not picked' USING ERRCODE = '23514';
+         END IF;
+         RETURN NULL;
+       END $$;
+       CREATE TRIGGER only_picked AFTER INSERT ON app.zz_meta_pick
+         FOR EACH ROW EXECUTE FUNCTION app.zz_only_picked();`,
+      ['app.zz_meta_p', 'app.zz_meta_pick'],
+      {
+        'app.zz_meta_p': synthetic,
+        'app.zz_meta_pick': {
+          row: synthetic,
+          parents: { 'app.zz_meta_p': () => ({ label: 'picked' }) },
+        },
+      },
+      'DROP TABLE app.zz_meta_pick; DROP FUNCTION app.zz_only_picked();',
+    );
+    expect(checks(failures), formatFailures(failures)).toEqual(expected);
+  });
+
   it('fails a new table that has no fixture', async () => {
     const failures = await suiteWith(goodTenantTable('zz_meta_new'), ['app.zz_meta_new'], {});
     expect(checks(failures)).toEqual(['app.zz_meta_new:fixture-missing']);

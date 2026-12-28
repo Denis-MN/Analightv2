@@ -79,6 +79,7 @@ async function start(): Promise<void> {
     outboxSecret: SECRET,
     anchorStorage: null,
     sweepStorage: null,
+    eraseStorage: null,
     sender,
     log: createLogger((line) => lines.push(line)),
     pollSeconds: 0.5,

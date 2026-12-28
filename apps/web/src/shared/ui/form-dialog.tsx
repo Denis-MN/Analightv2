@@ -35,6 +35,7 @@ export function FormDialog({
   busy,
   problem,
   submitLabel,
+  danger = false,
   closeLabel = submitLabel ? 'Cancel' : 'Close',
   errors,
   extra,
@@ -51,6 +52,8 @@ export function FormDialog({
   readonly problem: string | null;
   /** null: there is nothing to save. */
   readonly submitLabel: string | null;
+  /** Saving takes something away for good. */
+  readonly danger?: boolean;
   readonly closeLabel?: string;
   readonly errors: object;
   /** On the button row, at the left. */
@@ -99,7 +102,7 @@ export function FormDialog({
             {closeLabel}
           </Button>
           {submitLabel && (
-            <Button type="submit" busy={busy}>
+            <Button type="submit" variant={danger ? 'danger' : 'primary'} busy={busy}>
               {submitLabel}
             </Button>
           )}

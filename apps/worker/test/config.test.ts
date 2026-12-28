@@ -23,6 +23,8 @@ const STORAGE = {
   S3_BUCKET: 'synthetic-files',
   SWEEP_ACCESS_KEY: 'synthetic-sweep',
   SWEEP_SECRET_KEY: 'synthetic-sweep-secret',
+  ERASE_ACCESS_KEY: 'synthetic-erase',
+  ERASE_SECRET_KEY: 'synthetic-erase-secret',
 };
 const MAIL = { SMTP_HOST: 'mail.example.test', SMTP_PORT: '587' };
 const STAGING = {
@@ -43,6 +45,7 @@ describe('loadConfig', () => {
       mail: { host: 'localhost', port: 1025, from: 'no-reply@example.test', login: null },
       anchorStorage: null,
       sweepStorage: null,
+      eraseStorage: null,
     });
   });
 
@@ -89,6 +92,7 @@ describe('loadConfig', () => {
     expect(loadConfig(STAGING)).toMatchObject({
       anchorStorage: { bucket: 'synthetic-anchors', accessKey: 'synthetic-anchor' },
       sweepStorage: { bucket: 'synthetic-files', accessKey: 'synthetic-sweep' },
+      eraseStorage: { bucket: 'synthetic-files', accessKey: 'synthetic-erase' },
     });
     expect(() => loadConfig({ ...STAGING, ANCHOR_ENDPOINT: undefined })).toThrow(/ANCHOR_ENDPOINT/);
     expect(() => loadConfig({ ...STAGING, SWEEP_SECRET_KEY: undefined })).toThrow(
@@ -109,6 +113,10 @@ describe('loadConfig', () => {
       { ANCHOR_BUCKET: STORAGE.S3_BUCKET },
     ]) {
       expect(() => loadConfig({ ...STAGING, ...same })).toThrow('their own bucket and key');
+    }
+    // The key that deletes for good does nothing else (SEC-C-78).
+    for (const key of [STORAGE.SWEEP_ACCESS_KEY, STORAGE.ANCHOR_ACCESS_KEY]) {
+      expect(() => loadConfig({ ...STAGING, ERASE_ACCESS_KEY: key })).toThrow('its own key');
     }
   });
 });

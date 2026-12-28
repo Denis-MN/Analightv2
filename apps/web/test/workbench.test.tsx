@@ -406,7 +406,9 @@ describe('entering results (W-08)', () => {
     expect(screen.getByText('Check this value.')).toBeTruthy();
     await user.keyboard('{Enter}');
     const asks = await screen.findByRole('alertdialog', { name: 'Check this value' });
-    expect(within(asks).getByText(/^45 g\/L is above the critical limit of 30.0/)).toBeTruthy();
+    expect(
+      within(asks).getByText(/^45 g\/L is above the critical limit of 30.0 g\/L\. Save it/),
+    ).toBeTruthy();
     await user.keyboard('{Enter}');
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(sent(NUM)).toEqual([]);

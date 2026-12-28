@@ -17,6 +17,8 @@ export interface WorkerConfig {
   readonly anchorStorage: S3Options | null;
   /** The files bucket, with the sweep's own key: list and delete only (SEC-C-36). */
   readonly sweepStorage: S3Options | null;
+  /** The same bucket, with a key that erases request forms and nothing else (SEC-C-78). */
+  readonly eraseStorage: S3Options | null;
 }
 
 function userOf(value: string): string {
@@ -47,6 +49,8 @@ const StorageEnv = z.object({
   S3_BUCKET: BUCKET,
   SWEEP_ACCESS_KEY: z.string().min(1),
   SWEEP_SECRET_KEY: z.string().min(16),
+  ERASE_ACCESS_KEY: z.string().min(1),
+  ERASE_SECRET_KEY: z.string().min(16),
 });
 const OWN_SETTINGS = Object.keys(StorageEnv.shape).filter((name) => !name.startsWith('S3_'));
 
@@ -84,13 +88,13 @@ function loadMail(env: Readonly<Record<string, string | undefined>>, local: bool
   };
 }
 
-/** Only a laptop may run without anchors and the sweep, and then without both. */
+/** Only a laptop may run without anchors, the sweep and erasing, and then without all three. */
 function loadStorage(
   env: Readonly<Record<string, string | undefined>>,
   local: boolean,
-): Pick<WorkerConfig, 'anchorStorage' | 'sweepStorage'> {
+): Pick<WorkerConfig, 'anchorStorage' | 'sweepStorage' | 'eraseStorage'> {
   if (local && OWN_SETTINGS.every((name) => !env[name])) {
-    return { anchorStorage: null, sweepStorage: null };
+    return { anchorStorage: null, sweepStorage: null, eraseStorage: null };
   }
   const parsed = StorageEnv.safeParse(env);
   if (!parsed.success) return fail(parsed.error.issues);
@@ -98,6 +102,10 @@ function loadStorage(
   // One key for both could delete anchors, or write files.
   if (e.ANCHOR_ACCESS_KEY === e.SWEEP_ACCESS_KEY || e.ANCHOR_BUCKET === e.S3_BUCKET) {
     throw new Error('Worker settings invalid: anchors need their own bucket and key');
+  }
+  // Only this one can delete for good, so it does nothing else.
+  if ([e.ANCHOR_ACCESS_KEY, e.SWEEP_ACCESS_KEY].includes(e.ERASE_ACCESS_KEY)) {
+    throw new Error('Worker settings invalid: erasing needs its own key');
   }
   return {
     anchorStorage: {
@@ -113,6 +121,13 @@ function loadStorage(
       bucket: e.S3_BUCKET,
       accessKey: e.SWEEP_ACCESS_KEY,
       secretKey: e.SWEEP_SECRET_KEY,
+    },
+    eraseStorage: {
+      endpoint: e.S3_ENDPOINT,
+      region: e.S3_REGION,
+      bucket: e.S3_BUCKET,
+      accessKey: e.ERASE_ACCESS_KEY,
+      secretKey: e.ERASE_SECRET_KEY,
     },
   };
 }

@@ -93,11 +93,13 @@ export async function startWorker(options: WorkerOptions): Promise<RunningWorker
     labs,
     anchors: options.anchorStorage && s3AnchorStore(options.anchorStorage),
     files: options.sweepStorage,
+    pictures: options.eraseStorage,
     log,
   });
   const notSetUp: UpkeepTopic[] = [
     ...(options.anchorStorage ? [] : (['upkeep.anchor'] as const)),
     ...(options.sweepStorage ? [] : (['upkeep.sweep'] as const)),
+    ...(options.eraseStorage ? [] : (['upkeep.erase'] as const)),
   ];
 
   try {

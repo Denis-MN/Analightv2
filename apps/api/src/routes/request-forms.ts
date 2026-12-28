@@ -2,7 +2,13 @@
 // It came from outside the lab, so what was sent is never kept: the picture service
 // makes a new picture of it, and only that is stored and shown.
 import type { FastifyInstance } from 'fastify';
-import { getRequestForm, removeRequestForm, setRequestForm } from '@labflow/contracts';
+import {
+  eraseRequestForm,
+  getRequestForm,
+  listRequestForms,
+  removeRequestForm,
+  setRequestForm,
+} from '@labflow/contracts';
 import { visits, type TenantDb } from '@labflow/db';
 import { storeFile } from '../files/files.js';
 import type { FileStorage } from '../files/storage.js';
@@ -72,6 +78,23 @@ export function registerRequestFormRoutes(
   add(app, deps, removeRequestForm, async ({ db, params: { visitId } }) => {
     await visitOf(db, visitId);
     await visits.setRequestForm(db, visitId, null);
+    return null;
+  });
+
+  add(app, deps, listRequestForms, async ({ db, params: { visitId } }) => {
+    await visitOf(db, visitId);
+    const data = (await visits.requestForms(db, visitId)).map((f) => ({
+      ...f,
+      addedAt: f.addedAt.toISOString(),
+      removedAt: f.removedAt?.toISOString() ?? null,
+      erased: f.erased && { ...f.erased, at: f.erased.at.toISOString() },
+    }));
+    return { data };
+  });
+
+  // The API can't delete a file. The worker's erase job does, with its own key.
+  add(app, deps, eraseRequestForm, async ({ db, params: { formId }, body }) => {
+    if (!(await visits.eraseRequestForm(db, formId, body.reason))) throw new AppError('NOT_FOUND');
     return null;
   });
 }
