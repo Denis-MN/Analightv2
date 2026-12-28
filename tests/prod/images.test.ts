@@ -102,7 +102,18 @@ describe('the web image', () => {
       .filter(Boolean)
       .map((f) => f.replace('/usr/share/nginx/html/', ''));
     expect(files).toContain('index.html');
-    expect(files.filter((f) => !/^(index\.html|assets\/[\w.-]+\.(js|css|woff2?|svg))$/.test(f))).toEqual([]); // prettier-ignore
+    // Built files, and the brand files by name. A new public file is a choice, not an accident.
+    const others = files.filter((f) => !/^(index\.html|assets\/[\w.-]+\.(js|css|woff2?|svg))$/.test(f)); // prettier-ignore
+    expect(others.sort()).toEqual([
+      'brand/favicon.ico',
+      'brand/laki-health-favicon.svg',
+      'brand/laki-health-icon-180.png',
+      'brand/laki-health-icon-192.png',
+      'brand/laki-health-icon-512.png',
+      'brand/laki-health-icon-blue.svg',
+      'brand/laki-health-logo-horizontal-colour.svg',
+      'brand/manifest.json',
+    ]);
   });
 
   it('runs as an ordinary user', () => {

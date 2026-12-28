@@ -26,7 +26,7 @@ export function AccountFrame({ children }: { readonly children: ReactNode }) {
   return (
     <div className="min-h-full">
       <header className="no-print flex min-h-(--topbar-height) flex-wrap items-center gap-x-6 gap-y-2 border-b border-line bg-surface px-7 py-2 max-md:px-4">
-        <Logo />
+        <Logo size="h-6" />
         {last ? (
           <Link to="/l/$labSlug/dashboard" params={{ labSlug: last.slug }} className={textLink}>
             Back to {last.name}

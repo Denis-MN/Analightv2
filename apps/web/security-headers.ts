@@ -13,6 +13,8 @@ export const WEB_SECURITY_HEADERS: Readonly<Record<string, string>> = {
     "font-src 'self'",
     "img-src 'self' data:",
     "connect-src 'self'",
+    // The name and icons a browser shows for the site. Without it, default-src stops them.
+    "manifest-src 'self'",
     "base-uri 'none'",
     "form-action 'self'",
     "frame-ancestors 'none'",

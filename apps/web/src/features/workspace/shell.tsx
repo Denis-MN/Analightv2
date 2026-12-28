@@ -63,7 +63,15 @@ export function Shell({
       )}
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="no-print flex h-(--topbar-height) items-center justify-end gap-3 border-b border-line bg-surface px-7 max-md:px-4">
-          {!wide && <p className="min-w-0 flex-1 truncate font-semibold">{lab.name}</p>}
+          {/* The lab's name leads. Ours is only the mark, so it has no words of its own. */}
+          <img
+            src="/brand/laki-health-icon-blue.svg"
+            alt=""
+            width={32}
+            height={32}
+            className="size-8 shrink-0"
+          />
+          <p className="min-w-0 flex-1 truncate font-semibold">{lab.name}</p>
           <button
             type="button"
             aria-label="Lock screen"

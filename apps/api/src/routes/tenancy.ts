@@ -43,6 +43,7 @@ import {
   type Permission,
   type RoleKey,
   type TenantStatus,
+  PRODUCT_NAME,
 } from '@labflow/contracts';
 import {
   brokenConstraint,
@@ -70,7 +71,7 @@ export const INVITES_WHILE_PENDING = 5;
 /** REQ-ACC-13: reset links sent by an admin last as long as self-service ones. */
 const RESET_TTL_SECONDS = EMAIL_TTL_SECONDS.reset_password;
 /** What a pending lab is called to people outside it (SEC-B-03). */
-export const UNVERIFIED_LAB_NAME = 'an unverified laboratory on LabFlow';
+export const UNVERIFIED_LAB_NAME = `an unverified laboratory on ${PRODUCT_NAME}`;
 
 const isRole = (r: string): r is RoleKey => (ROLE_KEYS as readonly string[]).includes(r);
 const isStatus = (s: string): s is TenantStatus =>

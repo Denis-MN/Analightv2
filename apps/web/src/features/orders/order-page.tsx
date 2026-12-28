@@ -1,7 +1,7 @@
 // W-06: ordering tests for one patient. REQ-ORD-01 to 05, 07, REQ-PRV-02, 03,
 // REQ-PAT-08, D-36, SEC-C-51. What is typed lives here, so it survives the lock of
 // a shared computer. What was loaded does not, and nor does a photo of a request.
-import { CART_MOST, createVisit } from '@labflow/contracts';
+import { CART_MOST, createVisit, PRODUCT_NAME } from '@labflow/contracts';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useBlocker, useNavigate } from '@tanstack/react-router';
 import {
@@ -407,7 +407,7 @@ function Order({
       if (Object.keys(refused).length > 0) setProblem(null);
       else if (isApiError(e, 'NETWORK')) {
         setProblem(
-          "We couldn't reach LabFlow, so we don't know if the order was saved. Try again: it can't be saved twice.",
+          `We couldn't reach ${PRODUCT_NAME}, so we don't know if the order was saved. Try again: it can't be saved twice.`,
         );
       } else if (
         isApiError(e, 'ORDER_CHANGED', 'VISIT_BOOKING_CONFLICT', 'PATIENT_DEACTIVATED', 'FORBIDDEN')

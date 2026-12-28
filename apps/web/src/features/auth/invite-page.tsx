@@ -7,6 +7,7 @@ import {
   register,
   USUAL_NAMES,
   type AnswerOf,
+  PRODUCT_NAME,
 } from '@labflow/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
@@ -229,7 +230,7 @@ function CreateAccount({
     <CardPage
       below={
         <>
-          Already use LabFlow?{' '}
+          Already use {PRODUCT_NAME}?{' '}
           <Link to="/login" search={{ returnTo: '/invite' }} className={textLink}>
             Sign in to accept
           </Link>
@@ -433,7 +434,7 @@ function InviteEnded({ why }: { readonly why: Ended }): ReactNode {
         <p className="text-muted">{text}</p>
       </div>
       <ButtonLink to="/labs" variant="secondary">
-        Go to LabFlow
+        Go to {PRODUCT_NAME}
       </ButtonLink>
     </CardPage>
   );

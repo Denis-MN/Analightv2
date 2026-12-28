@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from '@labflow/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { locked, meQuery } from './session.js';
@@ -5,7 +6,7 @@ import { useStore } from './store.js';
 
 export function useTitle(title: string): void {
   useEffect(() => {
-    document.title = `${title} · LabFlow`;
+    document.title = `${title} · ${PRODUCT_NAME}`;
   }, [title]);
 }
 

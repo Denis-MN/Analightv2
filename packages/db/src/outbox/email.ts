@@ -1,4 +1,4 @@
-// The emails LabFlow sends, and how their details are sealed in an outbox row
+// The emails Laki Health sends, and how their details are sealed in an outbox row
 // (P0-10a, architecture/23 section 4, security/21 Q4, REQ-CMP-04).
 //
 // No patient data in any email (D-34). Links hold one-time tokens after "#", so
