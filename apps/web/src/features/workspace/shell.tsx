@@ -1,5 +1,6 @@
 // S-01: the workspace shell. One layout, three sizes: a full sidebar, an icon
 // rail below 1024px, and a bottom bar below 768px.
+import { PRODUCT_NAME } from '@labflow/contracts';
 import { LockKeyhole } from 'lucide-react';
 import { Tooltip } from 'radix-ui';
 import { Fragment, type ReactNode } from 'react';
@@ -63,15 +64,15 @@ export function Shell({
       )}
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="no-print flex h-(--topbar-height) items-center justify-end gap-3 border-b border-line bg-surface px-7 max-md:px-4">
-          {/* The lab's name leads. Ours is only the mark, so it has no words of its own. */}
           <img
             src="/brand/laki-health-icon-blue.svg"
-            alt=""
+            alt={PRODUCT_NAME}
             width={32}
             height={32}
             className="size-8 shrink-0"
           />
-          <p className="min-w-0 flex-1 truncate font-semibold">{lab.name}</p>
+          {/* On a computer the sidebar already has it. */}
+          <p className="min-w-0 flex-1 truncate font-semibold">{!wide && lab.name}</p>
           <button
             type="button"
             aria-label="Lock screen"

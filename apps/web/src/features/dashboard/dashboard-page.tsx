@@ -14,8 +14,7 @@ export function DashboardPage({ labName }: { readonly labName: string }) {
         </p>
       </div>
       <p className="rounded-lg border border-line bg-surface p-12 text-center text-muted shadow-sm">
-        Your lab is set up on {PRODUCT_NAME}. Patients, tests and billing arrive in the next
-        release.
+        Your lab is set up on {PRODUCT_NAME}. Use the menu for patients, bookings and the workbench.
       </p>
     </>
   );
