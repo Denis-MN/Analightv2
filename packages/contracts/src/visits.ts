@@ -113,6 +113,8 @@ const visit = z.strictObject({
       cancelled: z
         .strictObject({ at: z.iso.datetime(), by: z.string().nullable(), reason: z.string() })
         .nullable(),
+      /** The bench has entered something for it, so it can't be cancelled (REQ-ORD-06). */
+      started: z.boolean(),
       /** What goes to the bench. */
       tests: z.array(
         z.strictObject({ id: z.uuid(), code: z.string(), name: z.string(), specimen: z.string() }),

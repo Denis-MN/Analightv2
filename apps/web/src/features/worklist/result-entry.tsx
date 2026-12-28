@@ -466,8 +466,8 @@ function Entry({
           title="Check this value"
           text={`${valueLabel(numberResult(draft.value) ?? '', t.kind, t.unit)} is ${
             flag === 'critical_low'
-              ? `below the critical limit of ${t.range.veryLow ?? ''}`
-              : `above the critical limit of ${t.range.veryHigh ?? ''}`
+              ? `below the critical limit of ${valueLabel(t.range.veryLow ?? '', t.kind, t.unit)}`
+              : `above the critical limit of ${valueLabel(t.range.veryHigh ?? '', t.kind, t.unit)}`
           }. Save it only if it is right.`}
           confirm="It's right, save"
           cancel="Change it"

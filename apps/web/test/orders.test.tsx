@@ -158,6 +158,7 @@ const visit: AnswerOf<typeof getVisit> = {
       isPackage: true,
       price: '2000.00',
       cancelled: null,
+      started: false,
       tests: [
         { id: id(911), code: 'TST-1', name: 'Synthetic TST-1', specimen: 'Serum' },
         { id: id(912), code: 'TST-2', name: 'Synthetic TST-2', specimen: 'Urine' },
@@ -803,6 +804,32 @@ describe('the visit after it', () => {
       // What is left is the last one.
       await click('Cancel Synthetic TST-3');
       expect(screen.getByText(/so the invoice is cancelled too/)).toBeTruthy();
+    });
+
+    it('is not offered once the bench has entered something for it', async () => {
+      inLabAs('lab_technician');
+      shows({ ...two, orders: [{ ...pkg, started: true }, single] });
+      open(`/visits/${VISIT}`);
+      expect(await screen.findByRole('button', { name: 'Cancel Synthetic TST-3' })).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Cancel Synthetic PKG-1' })).toBeNull();
+    });
+
+    it('hides it when a colleague entered a result meanwhile, and says why not', async () => {
+      inLabAs('lab_technician');
+      shows(two);
+      open(`/visits/${VISIT}`);
+      await user.click(await screen.findByRole('button', { name: 'Cancel Synthetic TST-3' }));
+      await user.type(screen.getByLabelText('Reason'), 'Synthetic reason');
+      api.on(CANCEL(single.id), () => {
+        shows({ ...two, orders: [pkg, { ...single, started: true }] });
+        return problem('ORDER_HAS_RESULTS');
+      });
+      await click('Cancel order');
+      expect(await screen.findByText(/^This order already has results/)).toBeTruthy();
+      await click('Keep it');
+      await waitFor(() => {
+        expect(screen.queryByRole('button', { name: 'Cancel Synthetic TST-3' })).toBeNull();
+      });
     });
 
     it('warns who can read the reason, and says why not once a test has a result', async () => {

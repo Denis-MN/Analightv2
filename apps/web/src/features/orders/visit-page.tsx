@@ -246,7 +246,7 @@ function Confirmed({
                 <span className={`font-mono ${o.cancelled ? 'text-muted line-through' : ''}`}>
                   {priceLabel(o.price)}
                 </span>
-                {mayCancel && wide && !paid && !o.cancelled && (
+                {mayCancel && wide && !paid && !o.cancelled && !o.started && (
                   <LinkButton
                     danger
                     aria-label={`Cancel ${o.name}`}
