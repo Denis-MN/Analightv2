@@ -17,7 +17,7 @@ export const ROLE_ABOUT: Readonly<Record<RoleKey, string>> = {
   lab_manager:
     'Bench work, checks and approves under your approval setting, sends back, reports. Billing read only.',
   pathologist: 'Approves results. Signs reports.',
-  lab_technician: "Enters results. Releases only in 'No separate approval' mode.",
+  lab_technician: 'Enters results. Releases them only when the lab uses No separate approval.',
   finance_officer: 'Invoices, payments, providers. Never sees result values.',
   receptionist: 'Patients, bookings, orders, cash payments. Never sees result values.',
   auditor: 'Sees everything, changes nothing.',

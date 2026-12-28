@@ -90,8 +90,8 @@ export function Shell({
           )}
           {lostDoctor !== null && (
             <p role="status" className="rounded-md bg-badge-red-bg px-4 py-3 text-badge-red-fg">
-              {drName(lostDoctor)} is no longer your designated {doctor}. Every result needs One
-              approval until you choose a new way or a new {doctor}.{' '}
+              {drName(lostDoctor)} is no longer your designated {doctor}. Results need approval
+              again until you choose a new {doctor} or another way.{' '}
               <Link
                 to="/l/$labSlug/settings/approval"
                 params={{ labSlug: lab.slug }}
