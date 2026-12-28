@@ -213,6 +213,59 @@ function words(email: Email): { subject: string; body: string[] } {
         ],
       };
     }
+    case 'designated_doctor_asked': {
+      const lab = quiet(email.labName);
+      return {
+        subject: email.reminder
+          ? 'Reminder: a lab asks you to be its designated Doctor'
+          : 'A lab asks you to be its designated Doctor',
+        body: [
+          `${quiet(email.askedBy)} asks you to be the designated Doctor of ${lab}.`,
+          "If you accept, the lab can let its Technicians release results without a separate approval. Reports then carry your name, title, registration number and signature, and you are responsible for them, also for the ones you haven't seen.",
+          'Only you can accept, and you can withdraw at any time. Sign in to read more and to answer:',
+          email.link,
+          'If you do nothing, nothing changes.',
+        ],
+      };
+    }
+    case 'designated_doctor_in_use':
+      return {
+        subject: 'Reports now carry your name and signature',
+        body: [
+          `${quiet(email.changedBy)} changed how ${quiet(email.labName)} approves results. From now on its Technicians release them without a separate approval, and reports carry your name and signature as the designated Doctor.`,
+          when(email.at),
+          'You accepted this responsibility. You can withdraw at any time, and it takes effect at once:',
+          email.link,
+        ],
+      };
+    case 'designated_doctor_changed': {
+      const [who, lab] = [quiet(email.doctorName), quiet(email.labName)];
+      const happened = {
+        opted_in: `${who} accepted to be the designated Doctor of ${lab}.`,
+        declined: `${who} chose not to be the designated Doctor of ${lab}.`,
+        withdrew: `${who} withdrew as the designated Doctor of ${lab}.`,
+        lost: `${who} is no longer a Doctor in ${lab}, so they can't be its designated Doctor.`,
+      }[email.change];
+      return {
+        subject:
+          email.change === 'opted_in'
+            ? 'Your designated Doctor accepted'
+            : 'Your lab has no designated Doctor now',
+        body: [
+          happened,
+          when(email.at),
+          ...(email.fellBack
+            ? [
+                'Your lab is back on One approval. Results that were not released yet, and new ones, wait for an approval. Reports that are out stay as they are.',
+              ]
+            : []),
+          email.change === 'opted_in'
+            ? 'You can now choose "No separate approval" in Lab settings, then Result approval. Nothing changes until you do.'
+            : 'To use "No separate approval", choose a designated Doctor in Lab settings, then Result approval.',
+          'Every Lab Admin gets this email.',
+        ],
+      };
+    }
     case 'platform_owner_added':
       return {
         subject: `You are now a platform owner of ${PRODUCT_NAME}`,

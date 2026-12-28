@@ -321,19 +321,24 @@ describe('the storage keys (SEC-C-36, architecture/20)', () => {
   /** Tries each call with one key, and gives the answers' status codes. */
   const tries = (
     service: 'api' | 'worker',
-    key: 'S3' | 'SWEEP' | 'ANCHOR',
-    calls: readonly (readonly [method: string, bucket: 'files' | 'anchors', path?: string])[],
+    key: 'S3' | 'SWEEP' | 'ERASE' | 'ANCHOR',
+    calls: readonly (readonly [
+      method: string,
+      bucket: 'files' | 'anchors',
+      path?: string | undefined,
+      query?: Record<string, string>,
+    ])[],
   ): unknown =>
     script(
       service,
       `import { s3Request } from '@labflow/storage';
        const e = process.env;
        const out = [];
-       for (const [method, bucket, key] of ${JSON.stringify(calls)}) {
+       for (const [method, bucket, key, query] of ${JSON.stringify(calls)}) {
          const r = await s3Request({
            endpoint: e.S3_ENDPOINT, region: e.S3_REGION, bucket: 'labflow-' + bucket,
            accessKey: e.${key}_ACCESS_KEY, secretKey: e.${key}_SECRET_KEY,
-         }, { method, ...(key ? { key } : { query: { 'list-type': '2' } }), ...(method === 'PUT' ? { body: 'synthetic' } : {}) });
+         }, { method, ...(key ? { key } : {}), query: query ?? (key ? {} : { 'list-type': '2' }), ...(method === 'PUT' ? { body: 'synthetic' } : {}) });
          await r.body?.cancel();
          out.push(r.status);
        }
@@ -365,6 +370,41 @@ describe('the storage keys (SEC-C-36, architecture/20)', () => {
         ['DELETE', 'files', FILE],
       ]),
     ).toEqual([200, 403, 403, 403, 204]);
+  });
+
+  it('erasing works on every version of a request form, and on nothing else (SEC-C-78)', () => {
+    const lab = 'tenants/00000000-0000-4000-8000-00000000000a';
+    const form = `${lab}/request_form/2030/01/00000000-0000-4000-8000-000000000001.jpg`;
+    const report = `${lab}/report_pdf/2030/01/00000000-0000-4000-8000-000000000002.pdf`;
+    const put = tries('api', 'S3', [['PUT', 'files', form], ['PUT', 'files', form], ['PUT', 'files', report]]); // prettier-ignore
+    expect(put).toEqual([200, 200, 200]);
+    // The API's key, and the sweep's, can't see or delete an old version.
+    const old = { versionId: '00000000-0000-4000-8000-000000000003' };
+    for (const [service, key] of [
+      ['api', 'S3'],
+      ['worker', 'SWEEP'],
+    ] as const) {
+      expect(tries(service, key, [['GET', 'files', undefined, { versions: '' }], ['DELETE', 'files', form, old]])).toEqual([403, 403]); // prettier-ignore
+    }
+    expect(
+      script(
+        'worker',
+        `import { eraseObject, s3Request } from '@labflow/storage';
+         const e = process.env;
+         const o = { endpoint: e.S3_ENDPOINT, region: e.S3_REGION, bucket: e.S3_BUCKET,
+           accessKey: e.ERASE_ACCESS_KEY, secretKey: e.ERASE_SECRET_KEY };
+         await eraseObject(o, '${form}');
+         const other = await eraseObject(o, '${report}').then(() => 'erased', (x) => x.message);
+         const out = [other];
+         for (const [method, key] of [['GET', '${report}'], ['PUT', '${form}'], ['DELETE', '${report}']]) {
+           const r = await s3Request(o, { method, key, ...(method === 'PUT' ? { body: 'x' } : {}) });
+           await r.body?.cancel();
+           out.push(r.status);
+         }
+         console.log(JSON.stringify(out));`,
+      ),
+    ).toEqual(['object storage refused to erase (403)', 403, 403, 403]);
+    expect(tries('api', 'S3', [['GET', 'files', form], ['GET', 'files', report]])).toEqual([404, 200]); // prettier-ignore
   });
 
   it('anchors are written and read, and never deleted', () => {
@@ -417,7 +457,7 @@ describe('the containers', () => {
 
 describe('the nightly jobs', () => {
   // The sweep needs a good anchor first, so the order matters.
-  it.each(['upkeep.anchor', 'upkeep.sweep', 'upkeep.tidy'])(
+  it.each(['upkeep.anchor', 'upkeep.sweep', 'upkeep.tidy', 'upkeep.erase'])(
     '%s works with production logins and limited keys',
     async (topic) => {
       const before = sql(

@@ -108,6 +108,8 @@ function inLabAs(role: RoleKey, status: (typeof TENANT_STATUSES)[number] = 'acti
       permissions: [...permissionsOf([role])],
       grantableRoles: [],
       idleMinutes: 15,
+      approvalsOff: false,
+      lostDoctor: null,
     },
     `${LAB}/context`,
   );

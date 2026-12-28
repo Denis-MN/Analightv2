@@ -179,6 +179,40 @@ export const ERRORS = {
     title: 'Conflict',
     detail: "This order already has results, so it can't be cancelled.",
   },
+  RESULT_RELEASED: {
+    status: 409,
+    title: 'Conflict',
+    detail: "This result is released, so it can't be changed here.",
+  },
+  /** REQ-SET-09. */
+  RESULT_NOT_RELEASED: {
+    status: 409,
+    title: 'Conflict',
+    detail: "This result isn't released yet, so you can still change it on the workbench.",
+  },
+  /** The lab's time to amend is over (REQ-LAB-11). */
+  AMENDMENTS_CLOSED: {
+    status: 409,
+    title: 'Conflict',
+    detail:
+      'The time to amend this result is over. Only a Lab Admin who is also a Doctor can amend it now.',
+  },
+  RESULT_STEP_CONFLICT: {
+    status: 409,
+    title: 'Conflict',
+    detail: 'Someone else already dealt with one of these results. Reload and try again.',
+  },
+  /** REQ-LAB-08. */
+  TWO_PEOPLE_RULE: {
+    status: 409,
+    title: 'Conflict',
+    detail: 'You entered or checked one of these results. Another person must do this step.',
+  },
+  SIGNATURE_NEEDED: {
+    status: 409,
+    title: 'Conflict',
+    detail: 'Add your signature, title and registration number first.',
+  },
   ORDER_PAID: {
     status: 409,
     title: 'Conflict',
@@ -253,6 +287,46 @@ export const ERRORS = {
     status: 409,
     title: 'Conflict',
     detail: 'People still hold Lab Manager. Change their roles first.',
+  },
+  /** REQ-ACC-22, REQ-SET-09. */
+  LAB_MANAGER_CHECKS: {
+    status: 409,
+    title: 'Conflict',
+    detail:
+      'Results need the Lab Manager to check them. Leave Two-step approval and finish the waiting checks first.',
+  },
+  LAB_MANAGER_OFF: {
+    status: 409,
+    title: 'Conflict',
+    detail: 'Two-step approval needs the Lab Manager role. Turn it on in Lab settings, Roles.',
+  },
+  /** REQ-LAB-09. */
+  DOCTOR_NEEDED: {
+    status: 409,
+    title: 'Conflict',
+    detail: 'A designated Doctor has to opt in first.',
+  },
+  DOCTOR_IN_USE: {
+    status: 409,
+    title: 'Conflict',
+    detail:
+      'Your lab releases results under this Doctor. Choose another way to approve results first.',
+  },
+  DOCTOR_REMINDED: {
+    status: 409,
+    title: 'Conflict',
+    detail: 'This Doctor got an email less than 24 hours ago. Try again later.',
+  },
+  DOCTOR_NOT_ASKED: {
+    status: 409,
+    title: 'Conflict',
+    detail: 'This lab is not asking you to be its designated Doctor. Reload the page.',
+  },
+  DOCTOR_NOT_READY: {
+    status: 409,
+    title: 'Conflict',
+    detail:
+      "The designated Doctor's signature, title or registration number is missing, so nothing can be released. Ask them to add it.",
   },
   INVITATION_WRONG_EMAIL: {
     status: 403,

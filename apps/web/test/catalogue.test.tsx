@@ -147,6 +147,8 @@ function inLabAs(
       permissions: [...permissionsOf([role]), ...extra],
       grantableRoles: [],
       idleMinutes: 15,
+      approvalsOff: false,
+      lostDoctor: null,
     },
     `/labs/${LAB_A}/context`,
   );

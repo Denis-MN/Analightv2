@@ -40,6 +40,7 @@ import {
   updateLabSettings,
   updateMember,
   type AddonPermission,
+  type ApprovalMode,
   type Permission,
   type RoleKey,
   type TenantStatus,
@@ -47,6 +48,7 @@ import {
 } from '@labflow/contracts';
 import {
   brokenConstraint,
+  designatedDoctor,
   labSettings,
   tenancy,
   type Invitation,
@@ -60,6 +62,7 @@ import { type addRoute, type LabContext, type RouteDeps } from '../http/routes.j
 import { EMAIL_TTL_SECONDS } from '../identity/email.js';
 import { newToken, tokenDigest } from '../identity/secrets.js';
 import type { IdentityDeps } from './auth.js';
+import { tellIfDoctorLost } from './approval-policy.js';
 
 /** D-38: invitation links last 72 hours. */
 export const INVITE_TTL_SECONDS = EMAIL_TTL_SECONDS.invitation;
@@ -88,10 +91,16 @@ const status = (s: string): TenantStatus => {
 };
 
 /** Roles that can approve or check results. Losing the last holder needs confirmation (W-19). */
-const APPROVER_PERMISSIONS: readonly Permission[] = ['results.approve', 'results.check'];
-const canApprove = (held: readonly string[]): boolean => {
+const APPROVERS: Readonly<Record<ApprovalMode, readonly (readonly Permission[])[]>> = {
+  // Without the designated Doctor the lab is back on One approval (REQ-LAB-09).
+  none: [['results.approve', 'results.check']],
+  single: [['results.approve', 'results.check']],
+  // Each step needs somebody (REQ-SET-09).
+  two_step: [['results.check'], ['results.approve']],
+};
+const holdsOneOf = (held: readonly string[], keys: readonly Permission[]): boolean => {
   const p = permissionsOf(roles(held));
-  return APPROVER_PERMISSIONS.some((k) => p.has(k));
+  return keys.some((k) => p.has(k));
 };
 
 function labSummary(lab: Lab) {
@@ -176,10 +185,15 @@ async function checkLoss(
   if (losesAdmin && !others.some((m) => m.roles.includes('lab_admin'))) {
     throw new AppError('LAST_LAB_ADMIN');
   }
-  const losesApproval = canApprove(target.roles) && !canApprove(after ?? []);
-  if (losesApproval && !others.some((m) => canApprove(m.roles)) && confirmLastApprover !== true) {
-    throw new AppError('LAST_APPROVER');
-  }
+  if (confirmLastApprover === true) return;
+  const { mode } = await labSettings.getApproval(db);
+  const leavesNobody = APPROVERS[mode].some(
+    (keys) =>
+      holdsOneOf(target.roles, keys) &&
+      !holdsOneOf(after ?? [], keys) &&
+      !others.some((m) => holdsOneOf(m.roles, keys)),
+  );
+  if (leavesNobody) throw new AppError('LAST_APPROVER');
 }
 
 /**
@@ -318,6 +332,7 @@ export function registerTenancyRoutes(
     const current = labSummary(await lab(db));
     const idleMinutes = await tenancy.rememberOpened(db, session.sessionId);
     const use = await roleUse(db);
+    const news = await designatedDoctor.approvalNews(db);
     return {
       lab: current,
       membershipId: me.membershipId,
@@ -326,6 +341,8 @@ export function registerTenancyRoutes(
       permissions: [...me.permissions].sort(),
       grantableRoles: grantableRoles(me.permissions).filter(use.isOn),
       idleMinutes,
+      approvalsOff: news.queueOff,
+      lostDoctor: me.permissions.has('settings.approval_policy') ? news.lostDoctor : null,
     };
   });
 
@@ -336,6 +353,7 @@ export function registerTenancyRoutes(
     stepUpForAdmin(session, roles(own.roles));
     await checkLoss(db, own, null, body.confirmLastApprover);
     await tellAdmins(db, me, own, 'left');
+    await tellIfDoctorLost(db, identity.email, me, own, []);
     if (!(await tenancy.setMemberStatus(db, own.id, 'removed'))) {
       throw new AppError('MEMBER_STATE_CONFLICT');
     }
@@ -420,6 +438,7 @@ export function registerTenancyRoutes(
     }
     await checkLoss(db, target, wanted, body.confirmLastApprover);
     if (removed.includes('lab_admin')) await tellAdmins(db, me, target, 'demoted');
+    await tellIfDoctorLost(db, identity.email, me, target, wanted);
     await givingRoles(db, async () => {
       await tenancy.endAddons(
         db,
@@ -449,6 +468,7 @@ export function registerTenancyRoutes(
     stepUpForAdmin(session, roles(target.roles));
     await checkLoss(db, target, null, body.confirmLastApprover);
     await tellAdmins(db, me, target, 'suspended');
+    await tellIfDoctorLost(db, identity.email, me, target, []);
     if (!(await tenancy.setMemberStatus(db, target.id, 'suspended'))) {
       throw new AppError('MEMBER_STATE_CONFLICT');
     }
@@ -468,6 +488,7 @@ export function registerTenancyRoutes(
     stepUpForAdmin(session, roles(target.roles));
     await checkLoss(db, target, null, body.confirmLastApprover);
     await tellAdmins(db, me, target, 'removed');
+    await tellIfDoctorLost(db, identity.email, me, target, []);
     if (!(await tenancy.setMemberStatus(db, target.id, 'removed'))) {
       throw new AppError('MEMBER_STATE_CONFLICT');
     }

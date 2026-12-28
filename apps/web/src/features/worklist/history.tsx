@@ -1,23 +1,50 @@
 // The history of a visit's results, one test at a time (W-10). REQ-LAB-06.
-// Approving and amending add their entries with P1-10.
+// REQ-LAB-07, REQ-LAB-15. Amending adds its entries later.
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { ageLabel, SEX_LABELS } from '../../shared/data/patients.js';
 import {
+  momentOf,
   valueLabel,
   versionsQuery,
   visitResultsQuery,
   type BenchTest,
+  type ResultVersion,
 } from '../../shared/data/results.js';
 import { useCleared } from '../../shared/lib/hooks.js';
+import { drName } from '../../shared/lib/labels.js';
 import { actionError } from '../../shared/lib/step-up.js';
 import { Button } from '../../shared/ui/button.js';
 import { Dialog } from '../../shared/ui/dialog.js';
 import { SelectField } from '../../shared/ui/field.js';
 import { Badge, ErrorNote } from '../../shared/ui/surface.js';
-import { Flag } from './flag.js';
+import { Flag } from '../../shared/ui/flag.js';
 
-const moment = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
+const DONE = {
+  check: 'Checked',
+  approve: 'Approved',
+  release: 'Released',
+  return: 'Sent back',
+  withdraw: 'Withdrawn',
+} as const;
+/** Where a version got to. An older one was replaced, or sent back. */
+function Status({
+  version: { steps },
+  newest,
+}: {
+  readonly version: ResultVersion;
+  readonly newest: boolean;
+}) {
+  const last = steps.at(-1)?.step;
+  if (last === 'return') return <Badge tone="red">Sent back</Badge>;
+  if (last === 'approve' || last === 'release') return <Badge tone="green">Released</Badge>;
+  if (!newest) return <Badge tone="neutral">Replaced</Badge>;
+  return last === 'check' ? (
+    <Badge tone="violet">Checked</Badge>
+  ) : (
+    <Badge tone="blue">Entered</Badge>
+  );
+}
 
 export function HistoryDrawer({
   labId,
@@ -100,7 +127,7 @@ function Versions({ labId, test }: { readonly labId: string; readonly test: Benc
         >
           <div className="flex w-full flex-wrap items-center gap-2">
             <span className="font-mono text-muted">v{v.version}</span>
-            <Badge tone={i === 0 ? 'blue' : 'neutral'}>{i === 0 ? 'Entered' : 'Replaced'}</Badge>
+            <Status version={v} newest={i === 0} />
             {v.flag && <Flag flag={v.flag} />}
           </div>
           <p
@@ -112,10 +139,20 @@ function Versions({ labId, test }: { readonly labId: string; readonly test: Benc
             <p className="max-w-full break-words whitespace-pre-line">Note: {v.note}</p>
           )}
           <p className="text-muted">
-            {moment.format(Date.parse(v.enteredAt))}
+            {momentOf(v.enteredAt)}
             {v.enteredBy !== null && ` by ${v.enteredBy}`}
-            {i > 0 && ', edited before approval'}
+            {i > 0 && v.steps.at(-1)?.step !== 'return' && ', edited before approval'}
           </p>
+          {v.steps.map((s) => (
+            <div key={s.step} className="max-w-full break-words text-muted">
+              <p>
+                {DONE[s.step]} {momentOf(s.at)}
+                {s.by !== null && ` by ${s.by}`}
+                {s.doctor !== null && `. Designated Doctor: ${drName(s.doctor)}`}
+              </p>
+              {s.comment !== null && <p className="whitespace-pre-line text-ink">“{s.comment}”</p>}
+            </div>
+          ))}
         </li>
       ))}
     </ol>

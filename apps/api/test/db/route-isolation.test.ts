@@ -79,7 +79,7 @@ async function newLab(): Promise<string> {
     sql`INSERT INTO app.tenants (id, slug, name, status)
         VALUES (${id}, ${`lab-${id.slice(0, 8)}`}, 'Synthetic Lab', 'active'::app.tenant_status)`,
   );
-  await addMember(id, caller, ['lab_admin', 'lab_technician']);
+  await addMember(id, caller, ['lab_admin', 'lab_technician', 'lab_manager']);
   return id;
 }
 
@@ -168,6 +168,30 @@ async function addVisit(lab: string): Promise<string> {
   return r.json<{ id: string }>().id;
 }
 
+/** Its own Doctor says yes to being the designated one, so a result can be released. */
+async function optInDoctor(lab: string): Promise<string> {
+  const user = await newPerson();
+  const member = await addMember(lab, user, ['pathologist']);
+  const as = (query: SQL) =>
+    ownerDb.withTenant({ tenantId: lab, userId: user, requestId: 'test-setup' }, (tx) =>
+      tx.execute(query),
+    );
+  await as(sql`INSERT INTO app.files (tenant_id, kind, storage_key, mime_type, size_bytes, sha256, uploaded_by)
+               VALUES (${lab}, 'signature', ${`tenants/${lab}/signature/2026/12/${randomUUID()}.png`},
+                       'image/png', 1, ${'0'.repeat(64)}, ${user})`);
+  await as(sql`UPDATE app.memberships SET title = 'x', registration_number = 'TST-0001',
+                      signature_file_id = (SELECT f.id FROM app.files f WHERE f.uploaded_by = ${user})
+                WHERE id = ${member}`);
+  // The mode off first: whoever is there may still be in use.
+  await as(sql`UPDATE app.lab_approval_settings SET approval_mode = 'single'`);
+  await as(sql`UPDATE app.designated_doctors SET ended_at = now() WHERE ended_at IS NULL`);
+  await as(
+    sql`INSERT INTO app.designated_doctors (tenant_id, membership_id) VALUES (${lab}, ${member})`,
+  );
+  await as(sql`UPDATE app.designated_doctors SET opted_in_at = now() WHERE ended_at IS NULL`);
+  return user;
+}
+
 /** Makes a real record of the lab for each kind of id a path can hold. */
 const RECORDS: Readonly<Record<string, (lab: string, route: string) => Promise<string>>> = {
   membershipId: async (lab, route) => {
@@ -225,14 +249,35 @@ const RECORDS: Readonly<Record<string, (lab: string, route: string) => Promise<s
     const [order] = await asOwner(lab, sql`SELECT id FROM app.orders WHERE visit_id = ${visit}`);
     return String(order?.['id']);
   },
-  orderTestId: async (lab) => {
+  orderTestId: async (lab, route) => {
     const visit = await addVisit(lab);
     const [test] = await asOwner(
       lab,
       sql`SELECT t.id FROM app.order_tests t JOIN app.orders o ON o.id = t.order_id
            WHERE o.visit_id = ${visit}`,
     );
-    return String(test?.['id']);
+    const id = String(test?.['id']);
+    if (route === 'amendResult' || route === 'withdrawAmendment') {
+      // Released by the lab's own Doctor, and for the second one amended since.
+      const doctor = await optInDoctor(lab);
+      const enter = (version: number, reason: string | null) =>
+        asOwner(
+          lab,
+          sql`INSERT INTO app.result_versions
+                (tenant_id, order_test_id, version_no, kind, result_value, numeric_value,
+                 amendment_reason)
+              VALUES (${lab}, ${id}, ${version}, 'number', ${String(version)}, ${version}, ${reason})
+              RETURNING id`,
+        );
+      await asOwner(lab, sql`UPDATE app.lab_approval_settings SET approval_mode = 'single'`);
+      const [first] = await enter(1, null);
+      await ownerDb.withTenant({ tenantId: lab, userId: doctor, requestId: 'test-setup' }, (tx) =>
+        tx.execute(sql`INSERT INTO app.result_approvals (tenant_id, result_version_id, step)
+                       VALUES (${lab}, ${first?.['id']}, 'approve')`),
+      );
+      if (route === 'withdrawAmendment') await enter(2, 'Synthetic');
+    }
+    return id;
   },
   visitId: async (lab, route) => {
     const visit = await addVisit(lab);
@@ -246,7 +291,39 @@ const RECORDS: Readonly<Record<string, (lab: string, route: string) => Promise<s
       const r = await ask('PUT', `/labs/${lab}/visits/${visit}/request-form`, body);
       expect(r.statusCode, r.body).toBe(204);
     }
+    if (['approveResults', 'returnResults', 'releaseResults'].includes(route)) {
+      const mode = route === 'releaseResults' ? 'none' : 'two_step';
+      if (mode === 'none') await optInDoctor(lab);
+      // Entered by someone else, in Two-step, so this caller can check it.
+      await asOwner(
+        lab,
+        sql`INSERT INTO app.lab_approval_settings (tenant_id, approval_mode, updated_by)
+            VALUES (${lab}, ${mode}, ${caller})
+            ON CONFLICT (tenant_id) DO UPDATE SET approval_mode = excluded.approval_mode`,
+      );
+      const [test] = await asOwner(
+        lab,
+        sql`INSERT INTO app.result_versions
+              (tenant_id, order_test_id, version_no, kind, result_value, numeric_value)
+            SELECT ${lab}, t.id, 1, 'number', '5', 5
+              FROM app.order_tests t JOIN app.orders o ON o.id = t.order_id
+             WHERE o.visit_id = ${visit} RETURNING order_test_id AS id`,
+      );
+      const tests = [{ id: String(test?.['id']), version: 1 }];
+      BODIES['approveResults'] = { step: 'check', tests };
+      BODIES['releaseResults'] = { tests };
+      BODIES['returnResults'] = { comment: 'Synthetic comment', tests };
+    }
     return visit;
+  },
+  formId: async (lab) => {
+    // The route's name puts a photo on the visit.
+    const visit = await RECORDS['visitId']?.(lab, 'eraseRequestForm');
+    const [form] = await asOwner(
+      lab,
+      sql`SELECT id FROM app.visit_request_forms WHERE visit_id = ${visit}`,
+    );
+    return String(form?.['id']);
   },
   categoryId: (lab) => addCategory(lab),
   subcategoryId: async (lab) => {
@@ -279,7 +356,10 @@ const BODIES: Record<string, object> = {
   arriveBooking: {},
   cancelBooking: { reason: 'Synthetic reason' },
   cancelOrder: { reason: 'Synthetic reason' },
+  eraseRequestForm: { reason: 'Synthetic reason' },
   setResult: { version: 0, value: '5', note: null, confirmed: false },
+  amendResult: { version: 1, value: '6', note: null, reason: 'Synthetic', confirmed: false },
+  withdrawAmendment: { version: 2 },
   setCatalogPrice: { version: 1, price: '1' },
   deactivateCatalogItem: {},
   reactivateCatalogItem: {},
@@ -288,6 +368,10 @@ const BODIES: Record<string, object> = {
   renameSubcategory: { name: 'Synthetic new name' },
   // Filled in with the test's own category when the test is made.
   updateCatalogItem: {},
+  // Filled in with the visit's own test when it gets a result.
+  approveResults: {},
+  returnResults: {},
+  releaseResults: {},
   // Filled in with a drawn page when the visit is made.
   setRequestForm: {},
 };
@@ -312,6 +396,8 @@ async function everythingIn(lab: string): Promise<unknown> {
     'app.lab_branding_settings',
     'app.lab_numbering_settings',
     'app.lab_role_settings',
+    'app.lab_approval_settings',
+    'app.designated_doctors',
     'app.tenant_counters',
     'app.privacy_notices',
     'app.providers',
@@ -332,6 +418,9 @@ async function everythingIn(lab: string): Promise<unknown> {
     'app.invoice_lines',
     'app.visit_request_forms',
     'app.result_versions',
+    'app.result_approvals',
+    'app.result_returns',
+    'app.result_withdrawals',
     'audit.audit_events',
   ]) {
     const [name, relation] = table.split('.') as [string, string];

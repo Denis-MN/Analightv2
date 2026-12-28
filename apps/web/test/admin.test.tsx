@@ -114,6 +114,8 @@ function inLabAs(
       permissions: [...permissions],
       grantableRoles: grantableRoles(permissions).filter((r) => managerOn || r !== 'lab_manager'),
       idleMinutes: 15,
+      approvalsOff: false,
+      lostDoctor: null,
     },
     `${LAB}/context`,
   );
@@ -206,6 +208,8 @@ describe('staff (W-19)', () => {
         permissions: [...permissions],
         grantableRoles: grantableRoles(permissions),
         idleMinutes: 15,
+        approvalsOff: false,
+        lostDoctor: null,
       },
       `/labs/${LAB_B}/context`,
     );
@@ -1056,6 +1060,8 @@ describe('security (W-26, REQ-SET-08)', () => {
           permissions: [...permissions],
           grantableRoles: grantableRoles(permissions),
           idleMinutes: 5,
+          approvalsOff: false,
+          lostDoctor: null,
         },
         `${LAB}/context`,
       );

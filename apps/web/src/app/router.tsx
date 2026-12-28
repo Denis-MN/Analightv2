@@ -17,6 +17,7 @@ import { AccountFrame } from '../features/account/frame.js';
 import { AccountLabs } from '../features/account/labs-page.js';
 import { CancelEmailChangePage, ConfirmEmailChangePage } from '../features/account/email-links.js';
 import { AccountProfile } from '../features/account/profile-page.js';
+import { AccountResponsibilities } from '../features/account/responsibilities-page.js';
 import { AccountSecurity } from '../features/account/security-page.js';
 import { AccountSessions } from '../features/account/sessions-page.js';
 import { AccountSignatures } from '../features/account/signatures-page.js';
@@ -33,6 +34,9 @@ import { PatientPage } from '../features/patients/patient-page.js';
 import { PatientsPage } from '../features/patients/patients-page.js';
 import { SettingsPage, type SettingsPageName } from '../features/settings/settings-page.js';
 import type { Filters } from '../features/worklist/workbench-page.js';
+import { APPROVAL_LISTS } from '../features/approvals/lists.js';
+import { ApprovalsOff } from '../features/approvals/approvals-off.js';
+import type { QueueList } from '../shared/data/results.js';
 import { StaffPage } from '../features/staff/staff-page.js';
 import { labContextQuery, LabProvider, useCan, useLab } from '../features/workspace/lab.js';
 import { Shell } from '../features/workspace/shell.js';
@@ -320,6 +324,11 @@ const accountSignaturesRoute = createRoute({
   path: '/signatures',
   component: AccountSignatures,
 });
+const accountResponsibilitiesRoute = createRoute({
+  getParentRoute: () => accountRoute,
+  path: '/responsibilities',
+  component: AccountResponsibilities,
+});
 const accountLabsRoute = createRoute({
   getParentRoute: () => accountRoute,
   path: '/labs',
@@ -430,6 +439,10 @@ const CancelOrderDialog = lazyRouteComponent(
 const WorkbenchPage = lazyRouteComponent(
   () => import('../features/worklist/workbench-page.js'),
   'WorkbenchPage',
+);
+const ApprovalsPage = lazyRouteComponent(
+  () => import('../features/approvals/approvals-page.js'),
+  'ApprovalsPage',
 );
 const VisitPage = lazyRouteComponent(() => import('../features/orders/visit-page.js'), 'VisitPage');
 const CataloguePage = lazyRouteComponent(
@@ -571,7 +584,9 @@ const workbenchRoute = createRoute({
   path: '/workbench',
   // What is shown. Never what was typed to find someone (SEC-B-06).
   validateSearch: ({ show, day, category }): Filters => ({
-    ...(show === 'pending' || show === 'completed' || show === 'all' ? { show } : {}),
+    ...(show === 'pending' || show === 'returned' || show === 'completed' || show === 'all'
+      ? { show }
+      : {}),
     ...(typeof day === 'string' && DAY.test(day) && !Number.isNaN(Date.parse(day)) ? { day } : {}),
     ...(typeof category === 'string' && UUID.test(category) ? { category } : {}),
   }),
@@ -592,6 +607,35 @@ const workbenchRoute = createRoute({
               <CancelOrderDialog labId={active.lab.id} {...cancelling} />
             </Suspense>
           )}
+        />
+      </Later>
+    ) : (
+      <NoAccess />
+    );
+  },
+});
+const approvalsRoute = createRoute({
+  getParentRoute: () => labRoute,
+  path: '/approvals',
+  validateSearch: ({ show }): { readonly show?: QueueList } => {
+    const list = APPROVAL_LISTS.find((l) => l === show);
+    return list ? { show: list } : {};
+  },
+  component: function Approvals() {
+    const active = useLab();
+    const { show } = approvalsRoute.useSearch();
+    const navigate = approvalsRoute.useNavigate();
+    const can = useCan()('results.return');
+    // An old link in a lab without a separate approval (REQ-LAB-09).
+    if (can && active.approvalsOff) return <ApprovalsOff />;
+    return can ? (
+      <Later>
+        <ApprovalsPage
+          active={active}
+          show={show}
+          onShow={(list) => {
+            void navigate({ search: { show: list }, replace: true });
+          }}
         />
       </Later>
     ) : (
@@ -705,6 +749,11 @@ const brandingRoute = createRoute({
   path: '/branding',
   component: () => <Settings page="branding" />,
 });
+const approvalRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: '/approval',
+  component: () => <Settings page="approval" />,
+});
 const numberingRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: '/numbering',
@@ -749,6 +798,7 @@ const routeTree = rootRoute.addChildren([
       accountSecurityRoute,
       accountSessionsRoute,
       accountSignaturesRoute,
+      accountResponsibilitiesRoute,
       accountLabsRoute,
     ]),
     labRoute.addChildren([
@@ -760,6 +810,7 @@ const routeTree = rootRoute.addChildren([
       visitRoute,
       bookingsRoute,
       workbenchRoute,
+      approvalsRoute,
       catalogueRoute,
       categoriesRoute,
       providersRoute,
@@ -768,6 +819,7 @@ const routeTree = rootRoute.addChildren([
       settingsRoute.addChildren([
         profileRoute,
         brandingRoute,
+        approvalRoute,
         numberingRoute,
         rolesRoute,
         regionRoute,

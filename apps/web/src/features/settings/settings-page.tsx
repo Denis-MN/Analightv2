@@ -4,8 +4,10 @@ import type { labContext } from '@labflow/contracts';
 import { type AnswerOf } from '@labflow/contracts';
 import { Link } from '@tanstack/react-router';
 import { useTitle, useWide } from '../../shared/lib/hooks.js';
+import { ApprovalForm } from './approval-form.js';
 import { BrandingForm } from './branding-form.js';
 import {
+  approvalQuery,
   brandingQuery,
   numberingQuery,
   privacyNoticeQuery,
@@ -26,6 +28,7 @@ import { SecurityForm } from './security-form.js';
 const PAGES = [
   { to: '/l/$labSlug/settings/profile', label: 'Profile' },
   { to: '/l/$labSlug/settings/branding', label: 'Branding' },
+  { to: '/l/$labSlug/settings/approval', label: 'Result approval' },
   { to: '/l/$labSlug/settings/numbering', label: 'Numbering' },
   { to: '/l/$labSlug/settings/region', label: 'Region' },
   { to: '/l/$labSlug/settings/payments', label: 'Payments' },
@@ -35,7 +38,15 @@ const PAGES = [
 ] as const;
 
 export type SettingsPageName =
-  'profile' | 'branding' | 'numbering' | 'region' | 'payments' | 'roles' | 'security' | 'privacy';
+  | 'profile'
+  | 'branding'
+  | 'approval'
+  | 'numbering'
+  | 'region'
+  | 'payments'
+  | 'roles'
+  | 'security'
+  | 'privacy';
 
 export function SettingsPage({
   active,
@@ -88,6 +99,20 @@ export function SettingsPage({
             <Loaded key="branding" query={brandingQuery(lab.id)}>
               {(now) => (
                 <BrandingForm key={now.version} labId={lab.id} saved={now} readOnly={readOnly} />
+              )}
+            </Loaded>
+          ) : page === 'approval' ? (
+            <Loaded key="approval" query={approvalQuery(lab.id)}>
+              {(now) => (
+                <ApprovalForm
+                  // The Lab Manager role is turned on and off on another page.
+                  key={`${String(now.version)} ${String(now.labManagerOn)}`}
+                  lab={lab}
+                  names={active.roleNames}
+                  saved={now}
+                  readOnly={readOnly || !permissions.includes('settings.approval_policy')}
+                  onSaved={onSaved}
+                />
               )}
             </Loaded>
           ) : page === 'numbering' ? (

@@ -12,6 +12,7 @@ const PAGES = [
   { to: '/account/security', label: 'Sign in and security' },
   { to: '/account/sessions', label: 'Devices and sessions' },
   { to: '/account/signatures', label: 'Signatures' },
+  { to: '/account/responsibilities', label: 'Responsibilities' },
   { to: '/account/labs', label: 'My labs' },
 ] as const;
 

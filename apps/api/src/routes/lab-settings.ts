@@ -1,5 +1,5 @@
 // Lab settings pages with a record of their own (P1-02). REQ-SET-02, SET-03, SET-04,
-// SET-08, REQ-ACC-16, REQ-ACC-18, REQ-ACC-22, SEC-B-17, SEC-B-27.
+// SET-05, SET-08, REQ-ACC-16, REQ-ACC-18, REQ-ACC-22, SEC-B-17, SEC-B-27.
 import type { FastifyInstance } from 'fastify';
 import {
   getBrandingSettings,
@@ -43,7 +43,7 @@ const LOGO_MESSAGES: Readonly<Record<PictureProblem, string>> = {
   blank: "We can't see this logo on white paper. Choose one with darker colours.",
 };
 
-const saved = (p: PageState) => ({
+export const saved = (p: PageState) => ({
   version: p.version,
   changedAt: p.changedAt?.toISOString() ?? null,
   changedBy: p.changedBy,
@@ -255,6 +255,8 @@ export function registerLabSettingsRoutes(
         throw new AppError('VERSION_CONFLICT');
       case 'in_use':
         throw new AppError('ROLE_IN_USE');
+      case 'checks':
+        throw new AppError('LAB_MANAGER_CHECKS');
       case 'saved':
         return roleSettings(db);
     }

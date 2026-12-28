@@ -1,9 +1,10 @@
 // The sidebar (S-01, design/02 section 3, REQ-ACC-04). An item shows when its
 // feature exists and the person holds its permission in the active lab.
 // Never by role name. Hiding is not security: the API checks every request.
-import type { Permission } from '@labflow/contracts';
+import type { labContext, AnswerOf, Permission } from '@labflow/contracts';
 import {
   CalendarDays,
+  ClipboardCheck,
   ContactRound,
   FlaskConical,
   Handshake,
@@ -60,6 +61,14 @@ export const NAV_ITEMS: readonly NavItem[] = [
     shipped: true,
   },
   {
+    key: 'approvals',
+    label: 'Approvals',
+    group: 'Laboratory',
+    icon: ClipboardCheck,
+    permission: 'results.return',
+    shipped: true,
+  },
+  {
     key: 'providers',
     path: 'finance/providers',
     label: 'Providers',
@@ -102,3 +111,9 @@ export function visibleItems(
 ): NavItem[] {
   return items.filter((item) => item.shipped && permissions.includes(item.permission));
 }
+
+/** A lab without a separate approval has no queue to open (W-09, REQ-LAB-09). */
+export const itemsOf = (
+  active: Pick<AnswerOf<typeof labContext>, 'permissions' | 'approvalsOff'>,
+): NavItem[] =>
+  visibleItems(active.permissions).filter((i) => i.key !== 'approvals' || !active.approvalsOff);

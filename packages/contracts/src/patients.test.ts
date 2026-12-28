@@ -57,6 +57,8 @@ describe('contracts that read by POST or record a look', () => {
       'listBookings',
       // P1-09a, asked of Security: counts like the bookings.
       'listWorklist',
+      // P1-10a, asked of Security: the same for the approval queue.
+      'listApprovals',
     ]);
   });
 

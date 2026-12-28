@@ -56,6 +56,158 @@ This is an automatic email. Nobody reads replies to it.
 "
 `;
 
+exports[`renderEmail() > designated_doctor_asked 1`] = `
+"Subject: A lab asks you to be its designated Doctor
+
+Hello,
+
+Test User 2 asks you to be the designated Doctor of Test Lab A.
+
+If you accept, the lab can let its Technicians release results without a separate approval. Reports then carry your name, title, registration number and signature, and you are responsible for them, also for the ones you haven't seen.
+
+Only you can accept, and you can withdraw at any time. Sign in to read more and to answer:
+
+https://app.example.test/account/responsibilities
+
+If you do nothing, nothing changes.
+
+Laki Health, built by Analight
+This is an automatic email. Nobody reads replies to it.
+"
+`;
+
+exports[`renderEmail() > designated_doctor_asked 2`] = `
+"Subject: Reminder: a lab asks you to be its designated Doctor
+
+Hello,
+
+Test User 2 asks you to be the designated Doctor of Test Lab A.
+
+If you accept, the lab can let its Technicians release results without a separate approval. Reports then carry your name, title, registration number and signature, and you are responsible for them, also for the ones you haven't seen.
+
+Only you can accept, and you can withdraw at any time. Sign in to read more and to answer:
+
+https://app.example.test/account/responsibilities
+
+If you do nothing, nothing changes.
+
+Laki Health, built by Analight
+This is an automatic email. Nobody reads replies to it.
+"
+`;
+
+exports[`renderEmail() > designated_doctor_changed 1`] = `
+"Subject: Your designated Doctor accepted
+
+Hello,
+
+Test User 3 accepted to be the designated Doctor of Test Lab A.
+
+When: 25 Dec 2026, 10:42 (East Africa Time)
+
+You can now choose "No separate approval" in Lab settings, then Result approval. Nothing changes until you do.
+
+Every Lab Admin gets this email.
+
+Laki Health, built by Analight
+This is an automatic email. Nobody reads replies to it.
+"
+`;
+
+exports[`renderEmail() > designated_doctor_changed 2`] = `
+"Subject: Your lab has no designated Doctor now
+
+Hello,
+
+Test User 3 chose not to be the designated Doctor of Test Lab A.
+
+When: 25 Dec 2026, 10:42 (East Africa Time)
+
+To use "No separate approval", choose a designated Doctor in Lab settings, then Result approval.
+
+Every Lab Admin gets this email.
+
+Laki Health, built by Analight
+This is an automatic email. Nobody reads replies to it.
+"
+`;
+
+exports[`renderEmail() > designated_doctor_changed 3`] = `
+"Subject: Your lab has no designated Doctor now
+
+Hello,
+
+Test User 3 withdrew as the designated Doctor of Test Lab A.
+
+When: 25 Dec 2026, 10:42 (East Africa Time)
+
+Your lab is back on One approval. Results that were not released yet, and new ones, wait for an approval. Reports that are out stay as they are.
+
+To use "No separate approval", choose a designated Doctor in Lab settings, then Result approval.
+
+Every Lab Admin gets this email.
+
+Laki Health, built by Analight
+This is an automatic email. Nobody reads replies to it.
+"
+`;
+
+exports[`renderEmail() > designated_doctor_changed 4`] = `
+"Subject: Your lab has no designated Doctor now
+
+Hello,
+
+Test User 3 withdrew as the designated Doctor of Test Lab A.
+
+When: 25 Dec 2026, 10:42 (East Africa Time)
+
+To use "No separate approval", choose a designated Doctor in Lab settings, then Result approval.
+
+Every Lab Admin gets this email.
+
+Laki Health, built by Analight
+This is an automatic email. Nobody reads replies to it.
+"
+`;
+
+exports[`renderEmail() > designated_doctor_changed 5`] = `
+"Subject: Your lab has no designated Doctor now
+
+Hello,
+
+Test User 3 is no longer a Doctor in Test Lab A, so they can't be its designated Doctor.
+
+When: 25 Dec 2026, 10:42 (East Africa Time)
+
+Your lab is back on One approval. Results that were not released yet, and new ones, wait for an approval. Reports that are out stay as they are.
+
+To use "No separate approval", choose a designated Doctor in Lab settings, then Result approval.
+
+Every Lab Admin gets this email.
+
+Laki Health, built by Analight
+This is an automatic email. Nobody reads replies to it.
+"
+`;
+
+exports[`renderEmail() > designated_doctor_in_use 1`] = `
+"Subject: Reports now carry your name and signature
+
+Hello,
+
+Test User 2 changed how Test Lab A approves results. From now on its Technicians release them without a separate approval, and reports carry your name and signature as the designated Doctor.
+
+When: 25 Dec 2026, 10:42 (East Africa Time)
+
+You accepted this responsibility. You can withdraw at any time, and it takes effect at once:
+
+https://app.example.test/account/responsibilities
+
+Laki Health, built by Analight
+This is an automatic email. Nobody reads replies to it.
+"
+`;
+
 exports[`renderEmail() > email_change_asked 1`] = `
 "Subject: Your email address is about to change
 

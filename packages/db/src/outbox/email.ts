@@ -82,6 +82,36 @@ export type IdentityEmail =
       /** The one that changed. null: a file was imported. Never an amount. */
       item: { name: string; code: string } | null;
     }
+  /** To the Doctor: the lab asks them to be its designated Doctor (REQ-LAB-09). */
+  | {
+      kind: 'designated_doctor_asked';
+      to: string;
+      labName: string;
+      askedBy: string;
+      reminder: boolean;
+      link: string;
+    }
+  /** To the Doctor: results now go out under their name, without their approval. */
+  | {
+      kind: 'designated_doctor_in_use';
+      to: string;
+      at: string;
+      labName: string;
+      changedBy: string;
+      link: string;
+    }
+  /** To every Lab Admin: the opt-in started or ended. */
+  | {
+      kind: 'designated_doctor_changed';
+      to: string;
+      at: string;
+      labName: string;
+      doctorName: string;
+      /** lost: suspended, removed, or no longer a Doctor in the lab. */
+      change: 'opted_in' | 'declined' | 'withdrew' | 'lost';
+      /** The lab released under them, and is back on One approval. */
+      fellBack: boolean;
+    }
   /** To each of the first two platform owners (P1-01d). */
   | { kind: 'platform_owner_added'; to: string; resetLink: string }
   | { kind: 'failed_sign_ins'; to: string; at: string; resetLink: string }

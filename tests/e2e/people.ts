@@ -92,3 +92,16 @@ export function makeWorld(): World {
   );
   return world;
 }
+
+/** The Lab Admin of A is a Doctor there too from now on, still without a signature. */
+export function makeDoctor({ labA, admin }: World): void {
+  sql(
+    'labflow_owner',
+    `BEGIN; SET LOCAL app.tenant_id = '${labA.id}';
+     INSERT INTO app.membership_roles (tenant_id, membership_id, role)
+     SELECT m.tenant_id, m.id, 'pathologist' FROM app.memberships m
+      WHERE m.user_id = (SELECT id FROM identity.users WHERE email = '${admin.email}');
+     UPDATE app.memberships SET title = 'Synthetic title', registration_number = 'TST-0001'
+      WHERE user_id = (SELECT id FROM identity.users WHERE email = '${admin.email}'); COMMIT;`,
+  );
+}

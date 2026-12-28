@@ -1,16 +1,26 @@
 // W-08: one dialog that goes through the tests of a visit, keyboard first.
-// REQ-LAB-02 to 04, REQ-LAB-06, REQ-LAB-12, SEC-C-51.
+// REQ-LAB-02 to 04, REQ-LAB-06, REQ-LAB-09, REQ-LAB-12, SEC-C-51.
 //
 // What is typed lives here, in memory, and nowhere else. On a locked shared computer
 // it is all that stays: the patient and the saved results go and are loaded again.
-import { flagOf, isCritical, numberResult, setResult, type ResultFlag } from '@labflow/contracts';
+import {
+  flagOf,
+  isCritical,
+  numberResult,
+  releaseResults,
+  setResult,
+  type AnswerOf,
+  type ResultFlag,
+} from '@labflow/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useBlocker } from '@tanstack/react-router';
 import { CircleCheck } from 'lucide-react';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { ageLabel, SEX_LABELS } from '../../shared/data/patients.js';
 import {
+  countOf,
   limitsLabel,
+  momentOf,
   valueLabel,
   visitResultsQuery,
   whoLabel,
@@ -20,14 +30,17 @@ import {
 } from '../../shared/data/results.js';
 import { call, isApiError } from '../../shared/lib/api.js';
 import { useCleared } from '../../shared/lib/hooks.js';
-import { dayOf } from '../../shared/lib/labels.js';
+import { dayOf, drName } from '../../shared/lib/labels.js';
 import { actionError } from '../../shared/lib/step-up.js';
 import { Button } from '../../shared/ui/button.js';
 import { ConfirmDialog, Dialog } from '../../shared/ui/dialog.js';
 import { RadioCards, TextArea } from '../../shared/ui/field.js';
 import { LeaveDialog } from '../../shared/ui/form-dialog.js';
-import { ErrorNote } from '../../shared/ui/surface.js';
-import { Flag } from './flag.js';
+import { ErrorNote, QuietNote } from '../../shared/ui/surface.js';
+import { Flag } from '../../shared/ui/flag.js';
+import { toast } from '../../shared/ui/toast.js';
+
+type SavedAnswer = AnswerOf<typeof setResult>;
 
 interface Draft {
   readonly value: string;
@@ -42,10 +55,14 @@ const flagFor = (t: BenchTest, value: string): ResultFlag | null => {
   return number !== null && t.range ? flagOf(number, t.range) : null;
 };
 
-/** The first one after this without a result, then from the top. null: none left. */
+/** Entered, and the Technician releases it (REQ-LAB-09). */
+const toRelease = (t: BenchTest): boolean => t.stage === 'release';
+/** Without a result, or with one that was sent back (REQ-LAB-15). */
+const toDo = (t: BenchTest): boolean => t.result === null || t.stage === 'returned';
+/** The first one after this to do, then from the top. null: none left. */
 function nextPending(tests: readonly BenchTest[], from: string | null): BenchTest | null {
   const i = tests.findIndex((t) => t.id === from);
-  return [...tests.slice(i + 1), ...tests.slice(0, i + 1)].find((t) => t.result === null) ?? null;
+  return [...tests.slice(i + 1), ...tests.slice(0, i + 1)].find(toDo) ?? null;
 }
 
 export function ResultEntry({
@@ -79,9 +96,15 @@ export function ResultEntry({
       ? undefined
       : (visit.tests.find((t) => t.id === place) ?? nextPending(visit.tests, null) ?? visit.tests[0]); // prettier-ignore
   // From here on only the person moves it, whatever a later load brings.
-  if (place === null && current) setPlace(current.id);
+  if (place === null && visit && current) {
+    // Everything is in and only has to be released: straight to that.
+    const last = !visit.tests.some(toDo) && visit.tests.some(toRelease);
+    setPlace(last ? 'done' : current.id);
+  }
   const unsaved = (t: BenchTest): boolean => {
     const draft = drafts[t.id];
+    // Approved in the meantime: there is nothing left to save.
+    if (t.stage === 'released') return false;
     return draft !== undefined && !same(draft, draftOf(t));
   };
   // While the saved results are away nobody can tell, so anything typed counts.
@@ -103,20 +126,22 @@ export function ResultEntry({
     test: BenchTest,
     value: string,
     note: string | null,
-    answer: { version: number; flag: ResultFlag | null },
+    { stage, ...answer }: SavedAnswer,
   ): void => {
     // prettier-ignore
     const result = {
       ...answer,
       value,
       note,
+      reason: null,
       range: answer.flag === null ? null : test.range,
       enteredBy: null,
       enteredAt: new Date().toISOString(),
+      steps: [],
     };
     const put = (v: VisitResults): VisitResults => ({
       ...v,
-      tests: v.tests.map((t) => (t.id === test.id ? { ...t, result } : t)),
+      tests: v.tests.map((t) => (t.id === test.id ? { ...t, stage, result } : t)),
     });
     client.setQueryData(key, (now) => now && put(now));
     forget(test.id);
@@ -170,14 +195,29 @@ export function ResultEntry({
                     <span className="text-small shrink-0 text-muted">
                       {unsaved(t)
                         ? 'Not saved'
-                        : t.result && (t.result.version > 1 ? 'Edited' : 'Saved')}
+                        : t.stage === 'returned'
+                          ? 'Returned'
+                          : t.stage === 'released'
+                            ? 'Released'
+                            : t.stage === 'release'
+                              ? 'To release'
+                              : t.result && (t.result.version > 1 ? 'Edited' : 'Saved')}
                     </span>
                   </button>
                 </li>
               ))}
             </ol>
           </nav>
-          {current ? (
+          {current?.stage === 'released' ? (
+            <Released
+              key={current.id}
+              test={current}
+              position={`Test ${String(at + 1)} of ${String(visit.tests.length)}`}
+              onNext={() => {
+                setPlace(nextPending(visit.tests, current.id)?.id ?? 'done');
+              }}
+            />
+          ) : current ? (
             <Entry
               key={current.id}
               labId={labId}
@@ -207,9 +247,27 @@ export function ResultEntry({
                 setPlace(visit.tests[at + 1]?.id ?? null);
               }}
             />
+          ) : visit.tests.some(toRelease) ? (
+            <Release
+              labId={labId}
+              visit={visit}
+              left={visit.tests.filter(unsaved).length}
+              onChanged={() => void query.refetch()}
+              onReleased={(n) => {
+                toast(`${countOf(n, 'result')} released`);
+                void client.invalidateQueries({ queryKey: key, refetchType: 'none' });
+                if (dirty) setAsking(true);
+                else close();
+              }}
+              onClose={() => {
+                if (dirty) setAsking(true);
+                else close();
+              }}
+            />
           ) : (
             <Finished
               left={visit.tests.filter(unsaved).length}
+              tests={visit.tests}
               onClose={() => {
                 if (dirty) setAsking(true);
                 else close();
@@ -233,7 +291,157 @@ export function ResultEntry({
   );
 }
 
-function Finished({ left, onClose }: { readonly left: number; readonly onClose: () => void }) {
+/** What happens next, under the steps these results were entered with (W-08, W-36). */
+const nextStep = (tests: readonly BenchTest[]): string =>
+  tests.some((t) => t.stage === 'check')
+    ? "They're waiting to be checked. You can change them until they're approved."
+    : tests.some((t) => t.stage === 'approve')
+      ? "They're waiting for approval. You can change them until they're approved."
+      : 'They are released.';
+
+/**
+ * The last step in a lab without a separate approval (W-08, REQ-LAB-09). It can't be
+ * undone, so what goes out is listed, and Enter after the last result doesn't do it.
+ */
+function Release({
+  labId,
+  visit,
+  left,
+  onChanged,
+  onReleased,
+  onClose,
+}: {
+  readonly labId: string;
+  readonly visit: VisitResults;
+  readonly left: number;
+  readonly onChanged: () => void;
+  readonly onReleased: (n: number) => void;
+  readonly onClose: () => void;
+}) {
+  const heading = useRef<HTMLParagraphElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const going = visit.tests.filter(toRelease);
+  const others = visit.tests.filter((t) => t.stage === 'check' || t.stage === 'approve').length;
+  useEffect(() => {
+    heading.current?.focus();
+  }, []);
+  const release = async (): Promise<void> => {
+    setBusy(true);
+    setProblem(null);
+    try {
+      await call(releaseResults, {
+        params: { labId, visitId: visit.visitId },
+        body: { tests: going.map((t) => ({ id: t.id, version: t.result?.version ?? 0 })) },
+      });
+      onReleased(going.length);
+    } catch (e) {
+      setBusy(false);
+      if (isApiError(e, 'VERSION_CONFLICT', 'RESULT_STEP_CONFLICT', 'NOT_FOUND')) {
+        setProblem(
+          'Something changed in the meantime, so nothing was released. Look at the results again.',
+        );
+        onChanged();
+        return;
+      }
+      setProblem(actionError(e));
+    }
+  };
+  return (
+    <div className="flex min-w-0 flex-col items-start gap-4">
+      <p ref={heading} tabIndex={-1} role="status" className="text-h3 outline-none">
+        All results entered.
+      </p>
+      <p className="text-muted">
+        {visit.doctor === null
+          ? 'Check them once more.'
+          : `These results go on the report under ${drName(visit.doctor)}.`}{' '}
+        After releasing you can't change them here.
+      </p>
+      <ul aria-label="To release" className="flex w-full flex-col gap-2 rounded-md bg-bg px-4 py-3">
+        {going.map((t) => (
+          <li key={t.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="min-w-0 flex-1 basis-40 break-words text-muted">{t.name}</span>
+            <span className="line-clamp-4 min-w-0 break-words whitespace-pre-line">
+              {t.result && valueLabel(t.result.value, t.kind, t.unit)}
+            </span>
+            {t.result?.flag && <Flag flag={t.result.flag} />}
+          </li>
+        ))}
+      </ul>
+      {others > 0 && (
+        <QuietNote>
+          {countOf(others, 'result')} of this visit {others === 1 ? 'waits' : 'wait'} for an
+          approval. {others === 1 ? 'It was' : 'They were'} entered before your lab changed how it
+          approves results.
+        </QuietNote>
+      )}
+      {left > 0 && (
+        <ErrorNote>
+          Some changes are not saved yet. Save them first. They are marked in the list.
+        </ErrorNote>
+      )}
+      {problem && <ErrorNote>{problem}</ErrorNote>}
+      <div className="flex w-full flex-wrap justify-end gap-2">
+        <Button variant="secondary" disabled={busy} onClick={onClose}>
+          Not now
+        </Button>
+        <Button busy={busy} disabled={left > 0} onClick={() => void release()}>
+          Release results
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** An approved result, to look at only. */
+function Released({
+  test: t,
+  position,
+  onNext,
+}: {
+  readonly test: BenchTest;
+  readonly position: string;
+  readonly onNext: () => void;
+}) {
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    button.current?.focus();
+  }, []);
+  return (
+    <div className="flex min-w-0 flex-col gap-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="text-h2 break-words">{t.name}</h3>
+          <p className="font-mono text-muted">{t.code}</p>
+        </div>
+        <p className="text-muted">{position}</p>
+      </div>
+      <p className="break-words whitespace-pre-line">
+        {t.result && valueLabel(t.result.value, t.kind, t.unit)}{' '}
+        {t.result?.flag && <Flag flag={t.result.flag} />}
+      </p>
+      <Reference test={t} changed={false} />
+      <QuietNote>
+        This result is {t.result?.steps.at(-1)?.step === 'release' ? 'released' : 'approved'}, so it
+        can&apos;t be changed here.
+      </QuietNote>
+      <Button ref={button} className="self-end" onClick={onNext}>
+        Next
+      </Button>
+    </div>
+  );
+}
+
+function Finished({
+  left,
+  tests,
+  onClose,
+}: {
+  readonly left: number;
+  readonly tests: readonly BenchTest[];
+  readonly onClose: () => void;
+}) {
   const button = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     button.current?.focus();
@@ -249,7 +457,7 @@ function Finished({ left, onClose }: { readonly left: number; readonly onClose: 
       <p className="text-muted">
         {left > 0
           ? 'Some changes are not saved yet. They are marked in the list.'
-          : 'You can still change them. Every change is kept in the history.'}
+          : `${nextStep(tests)} Every change is kept in the history.`}
       </p>
       <Button ref={button} onClick={onClose}>
         Close
@@ -277,11 +485,7 @@ function Entry({
   readonly draft: Draft;
   readonly last: boolean;
   readonly onDraft: (draft: Draft) => void;
-  readonly onSaved: (
-    value: string,
-    note: string | null,
-    answer: { version: number; flag: ResultFlag | null },
-  ) => void;
+  readonly onSaved: (value: string, note: string | null, answer: SavedAnswer) => void;
   /** Enter on a result nobody changed. */
   readonly onSame: () => void;
   readonly onConflict: () => void;
@@ -327,7 +531,8 @@ function Entry({
       wrong('Type a number, for example 4.5.');
       return;
     }
-    if (t.result && same({ ...draft, value }, draftOf(t))) {
+    // A result that was sent back needs a new version, even when it was right.
+    if (t.stage !== 'returned' && t.result && same({ ...draft, value }, draftOf(t))) {
       onSame();
       return;
     }
@@ -351,6 +556,7 @@ function Entry({
         else wrong('Check the result. It is plain text, without hidden characters.');
         return;
       }
+      if (isApiError(e, 'RESULT_RELEASED')) onConflict();
       if (isApiError(e, 'VERSION_CONFLICT')) {
         setProblem(
           "Someone else saved this result in the meantime. What you typed isn't saved. Check theirs first.",
@@ -373,6 +579,7 @@ function Entry({
     }
   };
   const changed = t.result !== null && !same(draft, draftOf(t));
+  const sentBack = t.stage === 'returned' ? t.result?.steps.findLast((s) => s.step === 'return') : undefined; // prettier-ignore
   return (
     <form
       ref={form}
@@ -392,6 +599,14 @@ function Entry({
         </div>
         <p className="text-muted">{position}</p>
       </div>
+      {sentBack && (
+        <div className="flex flex-col gap-1 rounded-sm bg-badge-amber-bg px-3 py-2 break-words text-badge-amber-fg">
+          <p className="font-medium">
+            Sent back{sentBack.by !== null && ` by ${sentBack.by}`}, {momentOf(sentBack.at)}
+          </p>
+          <p className="whitespace-pre-line">{sentBack.comment}</p>
+        </div>
+      )}
       {t.kind === 'number' ? (
         <Result
           value={draft.value}
@@ -466,8 +681,8 @@ function Entry({
           title="Check this value"
           text={`${valueLabel(numberResult(draft.value) ?? '', t.kind, t.unit)} is ${
             flag === 'critical_low'
-              ? `below the critical limit of ${t.range.veryLow ?? ''}`
-              : `above the critical limit of ${t.range.veryHigh ?? ''}`
+              ? `below the critical limit of ${valueLabel(t.range.veryLow ?? '', t.kind, t.unit)}`
+              : `above the critical limit of ${valueLabel(t.range.veryHigh ?? '', t.kind, t.unit)}`
           }. Save it only if it is right.`}
           confirm="It's right, save"
           cancel="Change it"

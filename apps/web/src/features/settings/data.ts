@@ -1,4 +1,5 @@
 import {
+  getApprovalPolicy,
   getBrandingSettings,
   getLabSettings,
   getNumberingSettings,
@@ -11,6 +12,7 @@ import {
 import { queryOptions } from '@tanstack/react-query';
 import { call } from '../../shared/lib/api.js';
 
+export type ApprovalSettings = AnswerOf<typeof getApprovalPolicy>;
 export type LabSettings = AnswerOf<typeof getLabSettings>;
 export type BrandingSettings = AnswerOf<typeof getBrandingSettings>;
 export type NumberingSettings = AnswerOf<typeof getNumberingSettings>;
@@ -29,6 +31,12 @@ export const brandingQuery = (labId: string) =>
   queryOptions({
     queryKey: ['lab', labId, 'settings', 'branding'],
     queryFn: () => call(getBrandingSettings, { params: { labId } }),
+  });
+
+export const approvalQuery = (labId: string) =>
+  queryOptions({
+    queryKey: ['lab', labId, 'settings', 'approval'],
+    queryFn: () => call(getApprovalPolicy, { params: { labId } }),
   });
 
 export const numberingQuery = (labId: string) =>
@@ -63,6 +71,8 @@ export const securityQuery = (labId: string) =>
 
 const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 
+export const dayText = (at: string): string => day.format(new Date(at));
+
 /** "Last changed 26 Dec 2026 by Test User 1". Nothing before the first save. */
 export function lastChanged(page: {
   readonly changedAt: string | null;
@@ -70,5 +80,5 @@ export function lastChanged(page: {
 }): string | null {
   if (page.changedAt === null) return null;
   const by = page.changedBy === null ? '' : ` by ${page.changedBy}`;
-  return `Last changed ${day.format(new Date(page.changedAt))}${by}`;
+  return `Last changed ${dayText(page.changedAt)}${by}`;
 }

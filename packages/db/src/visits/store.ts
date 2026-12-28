@@ -67,6 +67,8 @@ export interface Visit {
       readonly by: string | null;
       readonly reason: string;
     } | null;
+    /** One of its tests is entered at the bench. Never what was entered (REQ-ACC-23). */
+    readonly started: boolean;
     readonly tests: readonly {
       readonly id: string;
       readonly code: string;
@@ -193,6 +195,9 @@ async function select(tx: TenantDb, which: SQL): Promise<Visit[]> {
                          'cancelled', CASE WHEN o.cancelled_at IS NOT NULL THEN
                            jsonb_build_object('at', o.cancelled_at, 'by', gone_by.full_name,
                              'reason', o.cancel_reason) END,
+                         'started', EXISTS (SELECT 1 FROM app.order_tests t
+                                     WHERE t.tenant_id = o.tenant_id AND t.order_id = o.id
+                                       AND t.entered_at IS NOT NULL),
                          'tests', (SELECT jsonb_agg(jsonb_build_object('id', t.id,
                                      'code', t.snapshot->>'code', 'name', t.snapshot->>'name',
                                      'specimen', t.specimen) ORDER BY t.sort_order)

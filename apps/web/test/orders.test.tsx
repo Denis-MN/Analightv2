@@ -7,6 +7,7 @@ import {
   getCatalogItem,
   getVisit,
   labContext,
+  listRequestForms,
   permissionsOf,
   USUAL_NAMES,
   type AnswerOf,
@@ -157,6 +158,7 @@ const visit: AnswerOf<typeof getVisit> = {
       isPackage: true,
       price: '2000.00',
       cancelled: null,
+      started: false,
       tests: [
         { id: id(911), code: 'TST-1', name: 'Synthetic TST-1', specimen: 'Serum' },
         { id: id(912), code: 'TST-2', name: 'Synthetic TST-2', specimen: 'Urine' },
@@ -228,6 +230,8 @@ function inLabAs(role: RoleKey, status: (typeof TENANT_STATUSES)[number] = 'acti
       permissions: [...permissionsOf([role])],
       grantableRoles: [],
       idleMinutes: 15,
+      approvalsOff: false,
+      lostDoctor: null,
     },
     `${LAB}/context`,
   );
@@ -625,6 +629,75 @@ describe('the request form (D-105)', () => {
   });
 });
 
+describe('erasing a photo of another patient (D-116, SEC-C-78)', () => {
+  const FORMS = `${LAB}/visits/${VISIT}/request-forms`;
+  const ERASE = `POST ${LAB}/request-forms/${id(941)}/erase`;
+  const LINK = 'Wrong patient? Erase photo';
+  const on = {
+    ...visit,
+    requestForm: { addedAt: '2030-01-09T05:05:00.000Z', addedBy: 'Test User' },
+  };
+  const form = { id: id(941), addedAt: '2030-01-09T05:05:00.000Z', addedBy: 'Test User', removedAt: null, erased: null }; // prettier-ignore
+  const forms = (data: AnswerOf<typeof listRequestForms>['data']) =>
+    api.answer(listRequestForms, { data }, FORMS);
+  const erased = { at: '2030-01-09T05:30:00.000Z', by: 'Test Admin', reason: 'Synthetic reason' };
+
+  it('asks why, then for a fresh code, and says who erased it', async () => {
+    inLabAs('lab_admin');
+    const me = meAs('active', false);
+    api.on('GET /me', { body: { ...me, user: { ...me.user, mfaEnabled: true } } });
+    api.answer(getVisit, on, `${LAB}/visits/${VISIT}`);
+    forms([form]);
+    open(`/visits/${VISIT}`);
+    await user.click(await screen.findByRole('button', { name: LINK }));
+    const dialog = within(
+      await screen.findByRole('dialog', { name: 'Erase this photo for good?' }),
+    );
+    await user.click(dialog.getByRole('button', { name: 'Erase photo' }));
+    expect(screen.getByText('Say why, in a few words.')).toBeTruthy();
+    expect(api.calls(ERASE)).toEqual([]);
+    await user.type(dialog.getByLabelText('Why?'), 'Synthetic reason');
+    api.on(ERASE, problem('MFA_REQUIRED'));
+    await user.click(dialog.getByRole('button', { name: 'Erase photo' }));
+    expect(await screen.findByText(/^Erasing a photo needs a fresh code/)).toBeTruthy();
+    await user.type(screen.getByLabelText('Code'), '123456');
+    api.on('POST /auth/step-up', { body: { codesLeft: 8 } });
+    api.on(ERASE, () => {
+      api.answer(getVisit, visit, `${LAB}/visits/${VISIT}`);
+      forms([{ ...form, removedAt: erased.at, erased }]);
+      return { status: 204 };
+    });
+    await click('Confirm');
+    expect(await screen.findByText(/^Photo erased 9 Jan 2030, .* by Test Admin: Synthetic reason$/)).toBeTruthy(); // prettier-ignore
+    expect(api.calls(ERASE).map((c) => c.body)).toEqual([{ reason: 'Synthetic reason' }, { reason: 'Synthetic reason' }]); // prettier-ignore
+    expect(screen.getByRole('button', { name: 'Attach photo' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: LINK })).toBeNull();
+  });
+
+  it('also offers one that was only taken off, and on a phone just says what happened', async () => {
+    inLabAs('lab_admin');
+    api.answer(getVisit, visit, `${LAB}/visits/${VISIT}`);
+    forms([{ ...form, removedAt: '2030-01-09T05:20:00.000Z' }, { ...form, id: id(942), removedAt: erased.at, erased }]); // prettier-ignore
+    open(`/visits/${VISIT}`);
+    expect(await screen.findByText(/^Taken off 9 Jan 2030, .* still kept\. Added .* by Test User\.$/)).toBeTruthy(); // prettier-ignore
+    expect(screen.getAllByRole('button', { name: /^Wrong patient/ })).toHaveLength(1);
+    act(() => {
+      screenOf(400);
+    });
+    expect(screen.queryByRole('button', { name: /^Wrong patient/ })).toBeNull();
+    expect(screen.getByText(/^Photo erased/)).toBeTruthy();
+  });
+
+  it('is nothing anyone else is asked about', async () => {
+    inLabAs('lab_manager');
+    api.answer(getVisit, on, `${LAB}/visits/${VISIT}`);
+    open(`/visits/${VISIT}`);
+    await screen.findByText(/^Added 9 Jan 2030/);
+    expect(screen.queryByRole('button', { name: LINK })).toBeNull();
+    expect(api.calls(`GET ${FORMS}`)).toEqual([]);
+  });
+});
+
 describe('from a booking (REQ-PAT-08)', () => {
   const FROM = `${ORDER}?booking=${BOOKING}`;
   it('has the booked tests in the cart, and says which it left out', async () => {
@@ -733,6 +806,32 @@ describe('the visit after it', () => {
       // What is left is the last one.
       await click('Cancel Synthetic TST-3');
       expect(screen.getByText(/so the invoice is cancelled too/)).toBeTruthy();
+    });
+
+    it('is not offered once the bench has entered something for it', async () => {
+      inLabAs('lab_technician');
+      shows({ ...two, orders: [{ ...pkg, started: true }, single] });
+      open(`/visits/${VISIT}`);
+      expect(await screen.findByRole('button', { name: 'Cancel Synthetic TST-3' })).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Cancel Synthetic PKG-1' })).toBeNull();
+    });
+
+    it('hides it when a colleague entered a result meanwhile, and says why not', async () => {
+      inLabAs('lab_technician');
+      shows(two);
+      open(`/visits/${VISIT}`);
+      await user.click(await screen.findByRole('button', { name: 'Cancel Synthetic TST-3' }));
+      await user.type(screen.getByLabelText('Reason'), 'Synthetic reason');
+      api.on(CANCEL(single.id), () => {
+        shows({ ...two, orders: [pkg, { ...single, started: true }] });
+        return problem('ORDER_HAS_RESULTS');
+      });
+      await click('Cancel order');
+      expect(await screen.findByText(/^This order already has results/)).toBeTruthy();
+      await click('Keep it');
+      await waitFor(() => {
+        expect(screen.queryByRole('button', { name: 'Cancel Synthetic TST-3' })).toBeNull();
+      });
     });
 
     it('warns who can read the reason, and says why not once a test has a result', async () => {
