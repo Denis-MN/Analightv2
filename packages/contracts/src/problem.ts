@@ -169,6 +169,17 @@ export const ERRORS = {
     detail:
       'Prices or tests changed since you filled the cart. Nothing was saved. Check the cart and confirm again.',
   },
+  ORDER_STATE_CONFLICT: {
+    status: 409,
+    title: 'Conflict',
+    detail: 'This order is already cancelled. Reload to see it as it is now.',
+  },
+  ORDER_PAID: {
+    status: 409,
+    title: 'Conflict',
+    detail:
+      "Something is already paid on this invoice, so the order can't be cancelled. Ask Finance to void the payment first.",
+  },
   PATIENT_STATE_CONFLICT: {
     status: 409,
     title: 'Conflict',

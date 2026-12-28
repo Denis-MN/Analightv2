@@ -2,6 +2,7 @@
 import type { FastifyInstance } from 'fastify';
 import {
   CASH_DUE_DAYS,
+  cancelOrder,
   createVisit,
   getVisit,
   listPatientVisits,
@@ -29,7 +30,11 @@ const view = (v: visits.Visit): View => ({
     ...v.requestForm,
     addedAt: v.requestForm.addedAt.toISOString(),
   },
-  orders: v.orders.map((o) => ({ ...o, tests: [...o.tests] })),
+  orders: v.orders.map((o) => ({
+    ...o,
+    cancelled: o.cancelled && { ...o.cancelled, at: new Date(o.cancelled.at).toISOString() },
+    tests: [...o.tests],
+  })),
   invoice: { ...v.invoice, status: v.invoice.status as View['invoice']['status'] },
 });
 
@@ -194,6 +199,14 @@ export function registerVisitRoutes(
     const visit = await visits.getVisit(db, visitId);
     if (!visit) throw new AppError('NOT_FOUND');
     return view(visit);
+  });
+
+  add(app, deps, cancelOrder, async ({ db, params: { orderId }, body }) => {
+    const answer = await visits.cancelOrder(db, orderId, body.reason);
+    if (answer === 'missing') throw new AppError('NOT_FOUND');
+    if (answer === 'paid') throw new AppError('ORDER_PAID');
+    if (answer === 'conflict') throw new AppError('ORDER_STATE_CONFLICT');
+    return null;
   });
 
   add(app, deps, listPatientVisits, async ({ db, params: { patientId } }) => {

@@ -48,7 +48,8 @@ export function PatientVisits({
                           key={o.id}
                           className="text-small max-w-full rounded-full bg-sunken px-2 py-1 break-words"
                         >
-                          {o.name}
+                          {o.cancelled ? <s>{o.name}</s> : o.name}
+                          {o.cancelled && ' (cancelled)'}
                         </li>
                       ))}
                     </ul>

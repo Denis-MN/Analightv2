@@ -62,6 +62,11 @@ export interface Visit {
     readonly name: string;
     readonly isPackage: boolean;
     readonly price: string;
+    readonly cancelled: {
+      readonly at: string;
+      readonly by: string | null;
+      readonly reason: string;
+    } | null;
     readonly tests: readonly {
       readonly id: string;
       readonly code: string;
@@ -185,6 +190,9 @@ async function select(tx: TenantDb, which: SQL): Promise<Visit[]> {
                to_char(n.issue_date, 'YYYY-MM-DD') AS issued, to_char(n.due_date, 'YYYY-MM-DD') AS due,
                (SELECT jsonb_agg(jsonb_build_object('id', o.id, 'code', o.code, 'name', o.name,
                          'isPackage', o.is_package, 'price', l.price::text,
+                         'cancelled', CASE WHEN o.cancelled_at IS NOT NULL THEN
+                           jsonb_build_object('at', o.cancelled_at, 'by', gone_by.full_name,
+                             'reason', o.cancel_reason) END,
                          'tests', (SELECT jsonb_agg(jsonb_build_object('id', t.id,
                                      'code', t.snapshot->>'code', 'name', t.snapshot->>'name',
                                      'specimen', t.specimen) ORDER BY t.sort_order)
@@ -193,6 +201,7 @@ async function select(tx: TenantDb, which: SQL): Promise<Visit[]> {
                        ORDER BY o.sort_order)
                   FROM app.orders o
                   JOIN app.invoice_lines l ON l.tenant_id = o.tenant_id AND l.order_id = o.id
+                  LEFT JOIN identity.lab_member_profiles() gone_by ON gone_by.user_id = o.cancelled_by
                  WHERE o.tenant_id = v.tenant_id AND o.visit_id = v.id) AS orders
           FROM app.visits v
           JOIN app.patients p ON p.tenant_id = v.tenant_id AND p.id = v.patient_id
@@ -266,4 +275,5 @@ export async function getVisit(tx: TenantDb, id: string): Promise<Visit | null> 
 export const patientVisits = (tx: TenantDb, patientId: string, most: number): Promise<Visit[]> =>
   select(tx, sql`WHERE v.patient_id = ${patientId} ORDER BY v.opened_at DESC, v.id LIMIT ${most}`);
 
+export * from './cancel.js';
 export * from './request-form.js';

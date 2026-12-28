@@ -156,6 +156,7 @@ const visit: AnswerOf<typeof getVisit> = {
       name: 'Synthetic PKG-1',
       isPackage: true,
       price: '2000.00',
+      cancelled: null,
       tests: [
         { id: id(911), code: 'TST-1', name: 'Synthetic TST-1', specimen: 'Serum' },
         { id: id(912), code: 'TST-2', name: 'Synthetic TST-2', specimen: 'Urine' },
@@ -688,6 +689,90 @@ describe('the visit after it', () => {
     expect(await screen.findByText('Billed to Test Insurer')).toBeTruthy();
     expect(screen.getByText('The patient asked not to share results with Test Clinic.')).toBeTruthy(); // prettier-ignore
     expect(screen.queryByText(/^Due/)).toBeNull();
+  });
+
+  describe('cancelling an order (REQ-ORD-06, D-114)', () => {
+    const [pkg] = visit.orders;
+    if (!pkg) throw new Error('no order');
+    const single = {
+      ...pkg,
+      id: id(902),
+      code: 'TST-3',
+      name: 'Synthetic TST-3',
+      isPackage: false,
+      price: '100.00',
+      tests: [{ id: id(913), code: 'TST-3', name: 'Synthetic TST-3', specimen: 'Serum' }],
+    };
+    const gone = { at: '2030-01-09T05:05:00.000Z', by: 'Test User', reason: 'Synthetic reason' };
+    const two = { ...visit, orders: [pkg, single], invoice: { ...visit.invoice, total: '2100.00' } }; // prettier-ignore
+    const after = { ...two, orders: [{ ...pkg, cancelled: gone }, single], invoice: { ...visit.invoice, total: '100.00' } }; // prettier-ignore
+    const CANCEL = (order: string) => `POST ${LAB}/orders/${order}/cancel`;
+    const shows = (v: typeof two) => api.answer(getVisit, v, `${LAB}/visits/${VISIT}`);
+
+    it('asks why, takes it off the invoice and keeps the line', async () => {
+      inLabAs('lab_technician');
+      shows(two);
+      open(`/visits/${VISIT}`);
+      await user.click(await screen.findByRole('button', { name: 'Cancel Synthetic PKG-1' }));
+      expect(screen.getByText(/^It comes off the invoice. All its tests are cancelled./)).toBeTruthy(); // prettier-ignore
+      await click('Cancel order');
+      expect(screen.getByText('Say why, in a few words.')).toBeTruthy();
+      expect(api.calls(CANCEL(pkg.id))).toHaveLength(0);
+      await user.type(screen.getByLabelText('Reason'), 'Synthetic reason');
+      api.on(CANCEL(pkg.id), () => {
+        shows(after);
+        return { status: 204 };
+      });
+      await click('Cancel order');
+      expect(await screen.findByText(/^Cancelled 9 Jan 2030, .* by Test User: Synthetic reason$/)).toBeTruthy(); // prettier-ignore
+      expect(api.calls(CANCEL(pkg.id)).map((c) => c.body)).toEqual([{ reason: 'Synthetic reason' }]); // prettier-ignore
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.getByText('1 test')).toBeTruthy();
+      expect(screen.getByText('From 1 cart item')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Cancel Synthetic PKG-1' })).toBeNull();
+      // What is left is the last one.
+      await click('Cancel Synthetic TST-3');
+      expect(screen.getByText(/so the invoice is cancelled too/)).toBeTruthy();
+    });
+
+    it('says why not when something is paid, and offers it to nobody then', async () => {
+      inLabAs('lab_technician');
+      shows(two);
+      open(`/visits/${VISIT}`);
+      await user.click(await screen.findByRole('button', { name: 'Cancel Synthetic TST-3' }));
+      await user.type(screen.getByLabelText('Reason'), 'Synthetic reason');
+      api.on(CANCEL(single.id), () => {
+        shows({ ...two, invoice: { ...two.invoice, status: 'partially_paid' } });
+        return problem('ORDER_PAID');
+      });
+      await click('Cancel order');
+      expect(await screen.findByText(/Ask Finance to void the payment first/)).toBeTruthy();
+      await click('Keep it');
+      await screen.findByText('Partially paid');
+      expect(screen.queryByRole('button', { name: /^Cancel / })).toBeNull();
+    });
+
+    it('leaves a visit with nothing on it: no labels, no "Order confirmed"', async () => {
+      inLabAs('lab_technician');
+      shows({ ...after, orders: [{ ...pkg, cancelled: gone }], invoice: { ...visit.invoice, status: 'cancelled', total: '0.00' } }); // prettier-ignore
+      open(`/visits/${VISIT}`);
+      expect(await screen.findByText('0 tests')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Download tube labels' })).toBeNull();
+    });
+
+    it.each([
+      ['the front desk', 'receptionist', 'active', 1440],
+      ['Finance', 'finance_officer', 'active', 1440],
+      ['a lab that is suspended', 'lab_technician', 'suspended', 1440],
+      ['a phone', 'lab_technician', 'active', 400],
+    ] as const)('is not for %s', async (_, role, status, width) => {
+      inLabAs(role, status);
+      screenOf(width);
+      shows(two);
+      open(`/visits/${VISIT}`);
+      expect(await screen.findByText('What was ordered')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: /^Cancel / })).toBeNull();
+    });
   });
 
   it("is in the patient's visits, with a way to order more", async () => {

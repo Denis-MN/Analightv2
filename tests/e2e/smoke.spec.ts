@@ -600,6 +600,15 @@ test('the admin orders the booked test, billed to who usually pays', async () =>
   await adminPage.getByRole('button', { name: 'Close' }).click();
   await expect(form).toHaveCount(0);
 
+  await adminPage.getByRole('button', { name: 'Cancel Synthetic test' }).click();
+  const why = adminPage.getByRole('dialog', { name: 'Cancel Synthetic test?' });
+  await expect(why.getByText(/so the invoice is cancelled too/)).toBeVisible();
+  await why.getByLabel('Reason').fill('Synthetic reason');
+  await why.getByRole('button', { name: 'Cancel order' }).click();
+  await expect(adminPage.getByText(/by Test Admin: Synthetic reason$/)).toBeVisible();
+  await expect(adminPage.getByText('0 tests')).toBeVisible();
+  await fitsPhones();
+
   await adminPage.getByRole('link', { name: 'Back to patient' }).click();
   await expect(adminPage.getByText(/^VIS-\d{4}-0001$/)).toBeVisible();
   await expect(adminPage.getByText('5 Jan 2099, 10:15')).toBeVisible();
