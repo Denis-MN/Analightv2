@@ -138,6 +138,7 @@ describe('docker-compose.prod.yml', () => {
     expect(holders('DATABASE_OWNER_URL').sort()).toEqual(['migrate', 'platform-owners']);
     expect(holders('S3_SECRET_KEY').sort()).toEqual(['api', 'storage-setup']);
     expect(holders('SWEEP_SECRET_KEY').sort()).toEqual(['storage-setup', 'worker']);
+    expect(holders('ERASE_SECRET_KEY').sort()).toEqual(['storage-setup', 'worker']);
     expect(holders('ANCHOR_SECRET_KEY').sort()).toEqual(['storage-setup', 'worker']);
     // Every one comes from .prod/, never from this file.
     for (const [, s] of all) {

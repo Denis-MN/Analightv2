@@ -17,6 +17,7 @@ import { Badge, Card, ErrorNote, textLink, WarnNote } from '../../shared/ui/surf
 import { toast } from '../../shared/ui/toast.js';
 import { CancelOrderDialog } from './cancel-order.js';
 import { countOf } from './cart.js';
+import { PastForms } from './erase-form.js';
 import { VisitRequestForm } from './request-form.js';
 
 declare module '@tanstack/react-router' {
@@ -52,6 +53,8 @@ export function VisitPage({
         mayAttach={lab.status === 'active' && permissions.includes('orders.create')}
         seesForm={permissions.includes('orders.create') || permissions.includes('results.read')}
         seesBookings={permissions.includes('bookings.read')}
+        seesPastForms={permissions.includes('orders.erase_form')}
+        active={lab.status === 'active'}
       />
     );
   }
@@ -89,6 +92,8 @@ function Confirmed({
   mayCancel,
   mayAttach,
   seesForm,
+  seesPastForms,
+  active,
   seesBookings,
 }: {
   readonly labId: string;
@@ -98,6 +103,9 @@ function Confirmed({
   readonly mayAttach: boolean;
   /** A form can hold clinical notes, so not Finance. */
   readonly seesForm: boolean;
+  /** A Lab Admin (D-116). */
+  readonly seesPastForms: boolean;
+  readonly active: boolean;
   readonly seesBookings: boolean;
 }) {
   const wide = useWide();
@@ -274,13 +282,14 @@ function Confirmed({
             )}
           </dd>
           <dt className="text-muted">Request form</dt>
-          <dd className="min-w-0">
+          <dd className="flex min-w-0 flex-col gap-2">
             <VisitRequestForm
               labId={labId}
               visit={v}
               maySee={seesForm}
               mayChange={mayAttach && wide}
             />
+            {seesPastForms && <PastForms labId={labId} visitId={v.id} mayErase={active && wide} />}
           </dd>
         </dl>
         {v.billTo?.keepFromRequester && v.requester && (

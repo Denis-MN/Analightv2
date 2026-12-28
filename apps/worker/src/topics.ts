@@ -16,6 +16,7 @@ export const UPKEEP_TOPICS = [
   'upkeep.partitions',
   'upkeep.anchor',
   'upkeep.sweep',
+  'upkeep.erase',
 ] as const;
 export const PLATFORM_TOPICS = [IDENTITY_TOPIC, ...UPKEEP_TOPICS] as const;
 

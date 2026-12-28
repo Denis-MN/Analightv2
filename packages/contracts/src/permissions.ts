@@ -12,6 +12,8 @@ export const PERMISSIONS = [
   'orders.read',
   'orders.create',
   'orders.cancel',
+  // Erases a photo of another patient's request form for good (D-116). Lab Admin only.
+  'orders.erase_form',
   'results.read',
   'results.enter',
   'results.check',
