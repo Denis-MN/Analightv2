@@ -220,6 +220,11 @@ const RECORDS: Readonly<Record<string, (lab: string, route: string) => Promise<s
     expect(r.statusCode, r.body).toBe(201);
     return r.json<{ id: string }>().id;
   },
+  orderId: async (lab) => {
+    const visit = await addVisit(lab);
+    const [order] = await asOwner(lab, sql`SELECT id FROM app.orders WHERE visit_id = ${visit}`);
+    return String(order?.['id']);
+  },
   visitId: async (lab, route) => {
     const visit = await addVisit(lab);
     if (route.endsWith('RequestForm')) {
@@ -264,6 +269,7 @@ const BODIES: Record<string, object> = {
   updateBooking: { ...BOOKED, version: 1, notes: 'Synthetic note' },
   arriveBooking: {},
   cancelBooking: { reason: 'Synthetic reason' },
+  cancelOrder: { reason: 'Synthetic reason' },
   setCatalogPrice: { version: 1, price: '1' },
   deactivateCatalogItem: {},
   reactivateCatalogItem: {},

@@ -3,7 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link, useRouterState } from '@tanstack/react-router';
 import { CircleCheck } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { dayTitle, nextBooking, patientBookingsQuery } from '../../shared/data/bookings.js';
 import { priceLabel, type ActiveLab } from '../../shared/data/catalogue.js';
 import { INVOICE_STATUS, visitQuery, type Visit } from '../../shared/data/visits.js';
@@ -12,9 +12,10 @@ import { useCleared, useTitle, useWide } from '../../shared/lib/hooks.js';
 import { downloadLabels } from '../../shared/lib/label.js';
 import { dayOf } from '../../shared/lib/labels.js';
 import { actionError } from '../../shared/lib/step-up.js';
-import { Button, buttonClass } from '../../shared/ui/button.js';
+import { Button, buttonClass, LinkButton } from '../../shared/ui/button.js';
 import { Badge, Card, ErrorNote, textLink, WarnNote } from '../../shared/ui/surface.js';
 import { toast } from '../../shared/ui/toast.js';
+import { CancelOrderDialog } from './cancel-order.js';
 import { countOf } from './cart.js';
 import { VisitRequestForm } from './request-form.js';
 
@@ -47,6 +48,7 @@ export function VisitPage({
         labId={lab.id}
         labSlug={lab.slug}
         visit={visit}
+        mayCancel={lab.status === 'active' && permissions.includes('orders.cancel')}
         mayAttach={lab.status === 'active' && permissions.includes('orders.create')}
         seesForm={permissions.includes('orders.create') || permissions.includes('results.read')}
         seesBookings={permissions.includes('bookings.read')}
@@ -84,6 +86,7 @@ function Confirmed({
   labId,
   labSlug,
   visit: v,
+  mayCancel,
   mayAttach,
   seesForm,
   seesBookings,
@@ -91,15 +94,21 @@ function Confirmed({
   readonly labId: string;
   readonly labSlug: string;
   readonly visit: Visit;
+  readonly mayCancel: boolean;
   readonly mayAttach: boolean;
   /** A form can hold clinical notes, so not Finance. */
   readonly seesForm: boolean;
   readonly seesBookings: boolean;
 }) {
   const wide = useWide();
-  const confirmed = useRouterState({ select: (s) => s.location.state.confirmed === true });
+  const live = v.orders.filter((o) => o.cancelled === null);
+  const [cancelling, setCancelling] = useState<Visit['orders'][number] | null>(null);
+  // Only the server knows for sure. This hides what it would refuse (D-114).
+  const paid = v.invoice.status === 'paid' || v.invoice.status === 'partially_paid';
+  const justNow = useRouterState({ select: (s) => s.location.state.confirmed === true });
+  const confirmed = justNow && live.length > 0;
   const formFailed = useRouterState({ select: (s) => s.location.state.formFailed === true });
-  const tests = v.orders.flatMap((o) => o.tests);
+  const tests = live.flatMap((o) => o.tests);
   const status = INVOICE_STATUS[v.invoice.status];
   const bookings = useQuery({
     ...patientBookingsQuery(labId, v.patient.id),
@@ -178,11 +187,11 @@ function Confirmed({
         </Tile>
         <Tile title="Sent to the bench">
           <span className="text-h3">{countOf(tests.length, 'test')}</span>
-          <span className="text-muted">From {countOf(v.orders.length, 'cart item')}</span>
+          <span className="text-muted">From {countOf(live.length, 'cart item')}</span>
         </Tile>
       </dl>
       <div className="flex flex-wrap gap-2">
-        {wide && <Button onClick={labels}>Download tube labels</Button>}
+        {wide && live.length > 0 && <Button onClick={labels}>Download tube labels</Button>}
         <Link
           to="/l/$labSlug/patients/$patientId"
           params={place}
@@ -209,8 +218,15 @@ function Confirmed({
               <div className="min-w-0">
                 <p className="font-medium break-words">
                   <span className="font-mono">{o.code}</span> {o.name}{' '}
-                  {o.isPackage && <Badge tone="violet">Package</Badge>}
+                  {o.isPackage && <Badge tone="violet">Package</Badge>}{' '}
+                  {o.cancelled && <Badge tone="neutral">Cancelled</Badge>}
                 </p>
+                {o.cancelled && (
+                  <p className="break-words">
+                    Cancelled {moment.format(Date.parse(o.cancelled.at))}
+                    {o.cancelled.by !== null && ` by ${o.cancelled.by}`}: {o.cancelled.reason}
+                  </p>
+                )}
                 {o.tests.map((t) => (
                   <p key={t.id} className="break-words text-muted">
                     {o.isPackage && `${t.name} · `}
@@ -218,7 +234,22 @@ function Confirmed({
                   </p>
                 ))}
               </div>
-              <span className="shrink-0 font-mono">{priceLabel(o.price)}</span>
+              <div className="flex shrink-0 flex-col items-end gap-1">
+                <span className={`font-mono ${o.cancelled ? 'text-muted line-through' : ''}`}>
+                  {priceLabel(o.price)}
+                </span>
+                {mayCancel && wide && !paid && !o.cancelled && (
+                  <LinkButton
+                    danger
+                    aria-label={`Cancel ${o.name}`}
+                    onClick={() => {
+                      setCancelling(o);
+                    }}
+                  >
+                    Cancel order
+                  </LinkButton>
+                )}
+              </div>
             </li>
           ))}
         </ul>
@@ -256,6 +287,16 @@ function Confirmed({
           <p>The patient asked not to share results with {v.requester.name}.</p>
         )}
       </Card>
+      {cancelling && (
+        <CancelOrderDialog
+          labId={labId}
+          order={cancelling}
+          last={live.length === 1}
+          onClose={() => {
+            setCancelling(null);
+          }}
+        />
+      )}
     </>
   );
 }

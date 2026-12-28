@@ -517,6 +517,152 @@ describe('looking at visits', () => {
   });
 });
 
+describe('cancelling an order (REQ-ORD-06, D-114)', () => {
+  const reason = 'Synthetic reason';
+  const cancel = (lab: string, user: string, id: string | undefined, why = reason) =>
+    call(user, 'POST', `/labs/${lab}/orders/${id ?? ''}/cancel`, { reason: why });
+  /** A package of two tests for 2000.00, and a test for 1500.50. */
+  const withOrders = async () => {
+    const lab = await setUp();
+    const [a, b] = [await lab.addTest('TST-2'), await lab.addTest('TST-3')];
+    const pack = await lab.addTest('PKG-1', '2000.00', { tests: [a, b] });
+    const items = [lab.line(pack, a, b), lab.line(lab.itemId)];
+    const visit = await lab.add({ items, expectedTotal: '3500.50' });
+    const technician = await join(lab.lab, 'lab_technician');
+    return { ...lab, visit, technician, ids: visit.orders.map((o) => o.id) };
+  };
+
+  it('takes it off the invoice and keeps it on the visit. The last cancels the invoice', async () => {
+    const { lab, visit, technician, ids, get } = await withOrders();
+    expect(visit.orders.map((o) => o.cancelled)).toEqual([null, null]);
+    expect((await cancel(lab, technician, ids[0])).statusCode).toBe(204);
+    const one = await get(visit.id);
+    expect(one.orders[0]).toEqual({
+      ...visit.orders[0],
+      cancelled: { at: expect.any(String) as string, by: 'Test User 1', reason },
+    });
+    expect(one.orders[1]).toEqual(visit.orders[1]);
+    expect(one.invoice).toEqual({ ...visit.invoice, total: '1500.50' });
+    const again = await cancel(lab, technician, ids[0]);
+    expect([again.statusCode, code(again)]).toEqual([409, 'ORDER_STATE_CONFLICT']);
+    expect((await cancel(lab, technician, ids[1], 'Another reason')).statusCode).toBe(204);
+    const none = await get(visit.id);
+    expect(none.invoice).toEqual({ ...visit.invoice, status: 'cancelled', total: '0.00' });
+    expect((await get(visit.id)).orders).toHaveLength(2);
+    const [invoice] = await asOwner(lab, sql`SELECT cancel_reason, cancelled_by FROM app.invoices`);
+    expect(invoice).toEqual({ cancel_reason: 'Another reason', cancelled_by: technician });
+    const kept = await asOwner(
+      lab,
+      sql`SELECT DISTINCT entity_type, actor_user_id FROM audit.audit_events
+           WHERE entity_type LIKE '%order%' OR entity_type LIKE '%invoice%'`,
+    );
+    expect(JSON.stringify(kept)).toContain(technician);
+  });
+
+  it('keeps the total right when both are cancelled at the same moment', async () => {
+    const { lab, visit, technician, ids, get } = await withOrders();
+    const both = await Promise.all(ids.map((id) => cancel(lab, technician, id)));
+    expect(both.map((r) => r.statusCode)).toEqual([204, 204]);
+    expect((await get(visit.id)).invoice).toMatchObject({ status: 'cancelled', total: '0.00' });
+    const same = await withOrders();
+    const twice = await Promise.all([0, 0].map((i) => cancel(same.lab, same.technician, same.ids[i]))); // prettier-ignore
+    expect(twice.map((r) => r.statusCode).sort()).toEqual([204, 409]);
+    expect((await same.get(same.visit.id)).invoice.total).toBe('1500.50');
+  });
+
+  it('is refused once anything is paid. An invoice that is sent or overdue is fine', async () => {
+    const { lab, technician, visit } = await withOrders();
+    // Payments come with P1-12, so the owner writes an invoice in that state.
+    const inState = async (status: string): Promise<string> => {
+      const [v, o, n] = [randomUUID(), randomUUID(), randomUUID()];
+      await asOwner(
+        lab,
+        sql`INSERT INTO app.visits (id, tenant_id, visit_number, patient_id, opened_by, collected_at,
+              payment_mode) SELECT ${v}, tenant_id, ${v}, patient_id, opened_by, collected_at, 'cash'
+              FROM app.visits WHERE id = ${visit.id}`,
+      );
+      await asOwner(
+        lab,
+        sql`INSERT INTO app.orders (id, tenant_id, visit_id, catalog_item_id, code, name, is_package,
+              sort_order) SELECT ${o}, tenant_id, ${v}, catalog_item_id, code, name, is_package, 1
+              FROM app.orders WHERE visit_id = ${visit.id} AND NOT is_package`,
+      );
+      await asOwner(
+        lab,
+        sql`INSERT INTO app.invoices (id, tenant_id, invoice_number, visit_id, payment_mode, status,
+              issue_date, due_date, total, created_by)
+            VALUES (${n}, ${lab}, ${n}, ${v}, 'cash', ${status}, '2026-01-02', '2026-01-09', 10,
+              ${technician})`,
+      );
+      await asOwner(
+        lab,
+        sql`INSERT INTO app.invoice_lines (tenant_id, invoice_id, order_id, code, description,
+              list_price, price, sort_order) VALUES (${lab}, ${n}, ${o}, 'TST-1', 'x', 10, 10, 1)`,
+      );
+      return o;
+    };
+    for (const status of ['partially_paid', 'paid']) {
+      const r = await cancel(lab, technician, await inState(status));
+      expect([r.statusCode, code(r)], status).toEqual([409, 'ORDER_PAID']);
+    }
+    for (const status of ['sent', 'overdue']) {
+      expect((await cancel(lab, technician, await inState(status))).statusCode, status).toBe(204);
+    }
+    const left = await asOwner(
+      lab,
+      sql`SELECT status, total::text AS total FROM app.invoices WHERE visit_id <> ${visit.id}
+           ORDER BY status`,
+    );
+    expect(left.map((r) => [r['status'], r['total']])).toEqual([
+      ['cancelled', '0.00'],
+      ['cancelled', '0.00'],
+      ['paid', '10.00'],
+      ['partially_paid', '10.00'],
+    ]);
+  });
+
+  it('needs orders.cancel, a reason, and an order. A test in a package is not one', async () => {
+    const { lab, desk, visit, technician, ids, get } = await withOrders();
+    const finance = await join(lab, 'finance_officer');
+    for (const as of [desk, finance]) {
+      expect((await cancel(lab, as, ids[0])).statusCode).toBe(403);
+    }
+    for (const why of ['', '  x  ', 'x'.repeat(201)]) {
+      expect((await cancel(lab, technician, ids[0], why)).statusCode).toBe(400);
+    }
+    for (const id of [randomUUID(), visit.orders[0]?.tests[0]?.id]) {
+      expect((await cancel(lab, technician, id)).statusCode).toBe(404);
+    }
+    expect(await get(visit.id)).toEqual(visit);
+  });
+
+  it('is held to it by the database, whatever the API does', async () => {
+    const { lab, ids, technician } = await withOrders();
+    const as = (query: SQL) =>
+      db.withTenant({ tenantId: lab, userId: technician, requestId: 'test-app' }, (tx) =>
+        tx.execute(query),
+      );
+    const gone = sql`cancelled_at = now(), cancelled_by = app.current_user_id(), cancel_reason = 'Synthetic'`; // prettier-ignore
+    const refuses = (query: SQL, constraint: string) =>
+      expect(as(query), constraint).rejects.toMatchObject({ cause: { constraint } });
+    // An order alone, without its invoice.
+    await expect(
+      as(sql`UPDATE app.orders SET ${gone} WHERE id = ${ids[0] ?? ''}`),
+    ).rejects.toThrow();
+    expect((await asOwner(lab, sql`SELECT 1 FROM app.orders WHERE cancelled_at IS NOT NULL`))).toEqual([]); // prettier-ignore
+    await refuses(sql`UPDATE app.orders SET cancelled_at = now()`, 'orders_cancelled');
+    await refuses(sql`UPDATE app.orders SET cancel_reason = NULL`, 'orders_step');
+    await refuses(sql`UPDATE app.invoices SET total = 1`, 'invoices_total_of_lines');
+    await refuses(sql`UPDATE app.invoices SET status = 'paid'`, 'invoices_step');
+    await refuses(sql`UPDATE app.invoices SET status = 'cancelled'`, 'invoices_cancelled');
+    expect((await cancel(lab, technician, ids[0])).statusCode).toBe(204);
+    expect((await cancel(lab, technician, ids[1])).statusCode).toBe(204);
+    // Never back.
+    await refuses(sql`UPDATE app.orders SET cancelled_at = NULL, cancelled_by = NULL, cancel_reason = NULL`, 'orders_step'); // prettier-ignore
+    await refuses(sql`UPDATE app.invoices SET cancel_reason = 'Another'`, 'invoices_step');
+  });
+});
+
 describe('the photo of a request form (D-105, SEC-B-33)', () => {
   /** A drawn page. Never a real form (D-45). */
   const photo = async (ink = '#101018'): Promise<string> => {

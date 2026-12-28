@@ -109,6 +109,10 @@ const visit = z.strictObject({
       name: z.string(),
       isPackage: z.boolean(),
       price: money,
+      /** Off the invoice and not for the bench. null: it still counts (D-114). */
+      cancelled: z
+        .strictObject({ at: z.iso.datetime(), by: z.string().nullable(), reason: z.string() })
+        .nullable(),
       /** What goes to the bench. */
       tests: z.array(
         z.strictObject({ id: z.uuid(), code: z.string(), name: z.string(), specimen: z.string() }),
@@ -122,6 +126,7 @@ const visit = z.strictObject({
     issueDate: z.iso.date(),
     /** null: on credit. The provider's own invoice has the date. */
     dueDate: z.iso.date().nullable(),
+    /** Of the orders that aren't cancelled. */
     total: money,
   }),
 });
@@ -161,6 +166,18 @@ export const listPatientVisits = defineRoute({
   access: read,
   recordsView: true,
   response: z.strictObject({ data: z.array(visit) }),
+});
+
+export const cancelOrder = defineRoute({
+  id: 'cancelOrder',
+  method: 'POST',
+  path: '/labs/:labId/orders/:orderId/cancel',
+  summary:
+    'Cancels a pending order: a test or a whole package, with a short reason (REQ-ORD-06). It comes off the invoice, and stays on the visit as cancelled. The last one cancels the invoice too. ORDER_PAID when anything is paid (D-114).',
+  access: { kind: 'lab', permission: 'orders.cancel' },
+  body: z.strictObject({ reason: line(200).pipe(z.string().min(3)) }),
+  status: 204,
+  response: z.null(),
 });
 
 const requestFormPath = '/labs/:labId/visits/:visitId/request-form';
@@ -204,6 +221,7 @@ export const VISIT_ROUTES = [
   createVisit,
   getVisit,
   listPatientVisits,
+  cancelOrder,
   getRequestForm,
   setRequestForm,
   removeRequestForm,
