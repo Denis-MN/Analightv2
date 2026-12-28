@@ -1,7 +1,7 @@
 // The two pages an email change sends people to (A-01, EmailChangeLinks).
 // REQ-ACC-08, SEC-C-60. Both wait for a click: mail scanners open links, and
 // each link works once.
-import { cancelEmailChange, confirmEmailChange } from '@labflow/contracts';
+import { cancelEmailChange, confirmEmailChange, PRODUCT_NAME } from '@labflow/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CircleCheck } from 'lucide-react';
 import { useState } from 'react';
@@ -109,7 +109,8 @@ export function CancelEmailChangePage({ token }: { readonly token: string | null
         <div>
           <h1 className="text-h1">This link no longer works</h1>
           <p className="text-muted">
-            It lasts 7 days and works once. If your account was taken, contact LabFlow support.
+            It lasts 7 days and works once. If your account was taken, contact {PRODUCT_NAME}{' '}
+            support.
           </p>
         </div>
         <ButtonLink to="/login" variant="secondary">

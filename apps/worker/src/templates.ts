@@ -6,11 +6,8 @@
 // Fixed text. The only words that come from a person are names of labs and
 // people. They never reach a header, and quiet() stops a mail program from
 // turning them into a link. No patient data, ever.
-import { PATIENTS_SHOWN_PER_HOUR, ROLE_LABELS } from '@labflow/contracts';
+import { PATIENTS_SHOWN_PER_HOUR, PRODUCT_NAME, ROLE_LABELS } from '@labflow/contracts';
 import type { Email } from '@labflow/db/worker';
-
-/** Changes in one place when the platform gets its name (D-90). */
-export const PRODUCT_NAME = 'LabFlow';
 
 export interface Message {
   readonly subject: string;
@@ -117,7 +114,7 @@ function words(email: Email): { subject: string; body: string[] } {
         body: [
           `Codes for your ${PRODUCT_NAME} account now come from a different authenticator app. The old one and your old backup codes no longer work.`,
           when(email.at),
-          "If this wasn't you, set a new password now, then contact LabFlow support:",
+          `If this wasn't you, set a new password now, then contact ${PRODUCT_NAME} support:`,
           email.resetLink,
         ],
       };

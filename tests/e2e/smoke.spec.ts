@@ -108,6 +108,17 @@ test.afterAll(async () => {
   await admin.close();
 });
 
+test('the sign in page has our name, logo and icon (D-90)', async ({ page }) => {
+  watch(page);
+  await page.goto('/login');
+  await expect(page).toHaveTitle('Sign in · Laki Health');
+  const logo = page.getByRole('img', { name: 'Laki Health' });
+  await expect(logo).toHaveJSProperty('complete', true);
+  await expect(logo).not.toHaveJSProperty('naturalWidth', 0);
+  const icon = await page.locator('link[rel=icon]').first().getAttribute('href');
+  expect((await page.request.get(icon ?? '')).headers()['content-type']).toBe('image/x-icon');
+});
+
 test('a wrong password gets the same words as an unknown email', async ({ page }) => {
   watch(page);
   await signIn(page, { ...world.technician, password: 'not-the-password' });

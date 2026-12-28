@@ -1,4 +1,5 @@
 // S-01, Phase 0 dashboard: no clinical data yet.
+import { PRODUCT_NAME } from '@labflow/contracts';
 import { useTitle } from '../../shared/lib/hooks.js';
 
 export function DashboardPage({ labName }: { readonly labName: string }) {
@@ -13,7 +14,7 @@ export function DashboardPage({ labName }: { readonly labName: string }) {
         </p>
       </div>
       <p className="rounded-lg border border-line bg-surface p-12 text-center text-muted shadow-sm">
-        Your lab is set up on LabFlow. Patients, tests and billing arrive in the next release.
+        Your lab is set up on {PRODUCT_NAME}. Use the menu for patients, bookings and the workbench.
       </p>
     </>
   );

@@ -24,7 +24,7 @@ export function Captcha({ onSolved }: { readonly onSolved: (answer: string) => v
       onSolved(await solveCaptcha());
       setState('done');
     } catch (e) {
-      // Says so when LabFlow can't be reached, instead of blaming the tick.
+      // Says so when Laki Health can't be reached, instead of blaming the tick.
       setProblem(isApiError(e) ? e.message : "That didn't work. Tick the box to try again.");
       setState('failed');
     }

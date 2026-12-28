@@ -12,7 +12,7 @@ import { ApiError, call, handleSessionProblems, setCsrfToken } from '../src/shar
 import { clock, idlePhase, keepAliveMs } from '../src/shared/lib/idle.js';
 import { initials, roleNames } from '../src/shared/lib/labels.js';
 import { safeReturnTo } from '../src/shared/lib/return-to.js';
-import { lock } from '@labflow/contracts';
+import { lock, PRODUCT_NAME } from '@labflow/contracts';
 import { FakeApi, meAs, problem } from './fake-api.js';
 
 let api: FakeApi;
@@ -157,6 +157,34 @@ describe('labels', () => {
     expect(initials('Test Middle User')).toBe('TU');
     expect(initials('Test')).toBe('T');
     expect(initials('  ')).toBe('');
+  });
+});
+
+describe('the name and the icons (D-90)', () => {
+  const web = new URL('../', import.meta.url);
+  const read = (path: string) => readFileSync(new URL(path, web), 'utf8');
+  const files = readdirSync(new URL('public/brand/', web));
+
+  it('says the same name everywhere it can not be read from the code', () => {
+    const manifest = JSON.parse(read('public/brand/manifest.json')) as {
+      name: string;
+      icons: { src: string }[];
+    };
+    expect(manifest.name).toBe(PRODUCT_NAME);
+    expect(read('index.html')).toContain(`<title>${PRODUCT_NAME}</title>`);
+    for (const { src } of manifest.icons) expect(files).toContain(src);
+  });
+
+  it('asks only for pictures that are there, and that run nothing', () => {
+    const pages = ['index.html', 'src/shared/ui/surface.tsx', 'src/features/workspace/shell.tsx'];
+    const asked = pages.flatMap((p) => [...read(p).matchAll(/"\/brand\/([^"]+)"/g)].map((m) => m[1])); // prettier-ignore
+    expect(asked.length).toBeGreaterThan(4);
+    for (const file of asked) expect(files).toContain(file);
+    for (const svg of files.filter((f) => f.endsWith('.svg'))) {
+      expect(read(`public/brand/${svg}`), svg).not.toMatch(
+        /<script|<foreignObject|href=|\son\w+=/i,
+      );
+    }
   });
 });
 

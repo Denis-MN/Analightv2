@@ -6,7 +6,8 @@
 import { createTransport } from 'nodemailer';
 import type { EmailSender } from './email.js';
 import { JobRefused } from './refused.js';
-import { PRODUCT_NAME, renderEmail } from './templates.js';
+import { PRODUCT_NAME } from '@labflow/contracts';
+import { renderEmail } from './templates.js';
 
 export interface MailConfig {
   readonly host: string;

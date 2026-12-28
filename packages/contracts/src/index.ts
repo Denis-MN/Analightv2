@@ -3,6 +3,7 @@
 // builder and redact().
 export * from './api.js';
 export * from './auth.js';
+export * from './brand.js';
 export * from './http.js';
 export * from './openapi.js';
 export * from './permissions.js';
