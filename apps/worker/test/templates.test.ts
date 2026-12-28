@@ -56,6 +56,19 @@ const ALL: Email[] = [
     change,
     fellBack,
   })),
+  ...(
+    [
+      { mode: ['two_step', 'none'], twoPeople: [true, false], amendmentDays: [30, 1] },
+      { amendmentDays: [1, 14] },
+    ] as const
+  ).map((changed) => ({
+    kind: 'approval_settings_changed' as const,
+    to,
+    at: '2026-12-25T07:42:00.000Z',
+    labName: 'Test Lab A',
+    changedBy: 'Test User 2',
+    ...changed,
+  })),
   {
     kind: 'platform_owner_added',
     to,
