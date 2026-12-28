@@ -123,7 +123,7 @@ function EraseDialog({
   return (
     <FormDialog
       title="Erase this photo for good?"
-      description="Only for a photo of another patient's request form. The picture is deleted and can't be brought back. The note that a photo was here, who erased it and why, stays on the visit."
+      description="Only for a photo of another patient's request form. Removed now. Fully deleted within an hour. Backup copies expire within 12 months. The note that a photo was here, who erased it and why, stays on the visit."
       place="small"
       dirty={false}
       busy={busy}
