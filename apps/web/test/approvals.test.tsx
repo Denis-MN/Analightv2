@@ -44,7 +44,7 @@ const base = {
 const range = { sex: null, fromMonths: 0, toMonths: null, veryLow: '2.0', low: '4.0', high: '11.5', veryHigh: '30.0' }; // prettier-ignore
 type Flag = Queue['data'][number]['tests'][number]['flag'];
 /** Test n of the visit: its value, its flag, and what else is so. */
-const result = (n: number, value: string, flag: Flag, over: Partial<BenchTest> = {}, more: object = {}): BenchTest => ({ id: id(900 + n), package: null, code: `TST-${String(n)}`, name: `Synthetic ${String(n)}`, kind: 'number', unit: 'g/L', specimen: 'Serum', range, stage: 'approve', previous: null, ...over, result: { version: 1, value, flag, range, note: null, enteredBy: 'Test User 2', enteredAt: '2030-01-09T05:00:00.000Z', steps: [], ...more } }); // prettier-ignore
+const result = (n: number, value: string, flag: Flag, over: Partial<BenchTest> = {}, more: object = {}): BenchTest => ({ id: id(900 + n), package: null, code: `TST-${String(n)}`, name: `Synthetic ${String(n)}`, kind: 'number', unit: 'g/L', specimen: 'Serum', range, stage: 'approve', previous: null, amends: null, amending: null, ...over, result: { version: 1, value, flag, range, note: null, reason: null, enteredBy: 'Test User 2', enteredAt: '2030-01-09T05:00:00.000Z', steps: [], ...more } }); // prettier-ignore
 const six = [
   result(1, '5.1', 'normal'),
   result(2, '5.2', 'normal'),
@@ -54,7 +54,7 @@ const six = [
   result(6, '5.6', 'normal'),
 ];
 const COUNTS = { check: 0, approve: 1, returned: 0, approved: 0 };
-const queued = (tests: readonly BenchTest[], others: readonly number[] = [], unfinished = 0): Queue['data'][number] => ({ ...base, since: '2030-01-09T05:20:00.000Z', unfinished, tests: tests.map((t) => ({ id: t.id, name: t.name, version: t.result?.version ?? 0, flag: t.result?.flag ?? null, needsOther: others.some((n) => t.id === id(900 + n)) })) }); // prettier-ignore
+const queued = (tests: readonly BenchTest[], others: readonly number[] = [], unfinished = 0): Queue['data'][number] => ({ ...base, since: '2030-01-09T05:20:00.000Z', unfinished, tests: tests.map((t) => ({ id: t.id, name: t.name, version: t.result?.version ?? 0, flag: t.result?.flag ?? null, amends: t.amends !== null, needsOther: others.some((n) => t.id === id(900 + n)) })) }); // prettier-ignore
 
 /** What the list of one kind answers. */
 const list = (status: QueueList, data: Queue['data'], over: Partial<Queue> = {}): void => {

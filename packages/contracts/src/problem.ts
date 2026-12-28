@@ -182,9 +182,21 @@ export const ERRORS = {
   RESULT_RELEASED: {
     status: 409,
     title: 'Conflict',
-    detail: "This result is approved, so it can't be changed here.",
+    detail: "This result is released, so it can't be changed here.",
   },
   /** REQ-SET-09. */
+  RESULT_NOT_RELEASED: {
+    status: 409,
+    title: 'Conflict',
+    detail: "This result isn't released yet, so you can still change it on the workbench.",
+  },
+  /** The lab's time to amend is over (REQ-LAB-11). */
+  AMENDMENTS_CLOSED: {
+    status: 409,
+    title: 'Conflict',
+    detail:
+      'The time to amend this result is over. Only a Lab Admin who is also a Doctor can amend it now.',
+  },
   RESULT_STEP_CONFLICT: {
     status: 409,
     title: 'Conflict',

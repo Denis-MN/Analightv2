@@ -53,6 +53,7 @@ const chip = (test: string, name: string, over: object = {}) => ({
   categoryId: CAT,
   specimen: 'Serum',
   status: 'pending' as const,
+  amending: false,
   sentBack: null,
   ...over,
 });
@@ -75,7 +76,7 @@ const two: BenchVisit = {
   ],
 };
 const range: Range = { sex: null, fromMonths: 144, toMonths: null, veryLow: '2.0', low: '4.0', high: '11.5', veryHigh: '30.0' }; // prettier-ignore
-const test = (testId: string, name: string, kind: BenchTest['kind'], over: Partial<BenchTest> = {}): BenchTest => ({ id: testId, package: null, code: 'TST-1', name, kind, unit: null, specimen: 'Serum', range: null, stage: over.result ? 'approve' : 'pending', result: null, previous: null, ...over }); // prettier-ignore
+const test = (testId: string, name: string, kind: BenchTest['kind'], over: Partial<BenchTest> = {}): BenchTest => ({ id: testId, package: null, code: 'TST-1', name, kind, unit: null, specimen: 'Serum', range: null, stage: over.result ? 'approve' : 'pending', result: null, previous: null, amends: null, amending: null, ...over }); // prettier-ignore
 const bench: VisitResults = {
   ...base,
   doctor: null,
@@ -90,7 +91,7 @@ const bench: VisitResults = {
     test(TXT, 'Synthetic text', 'text'),
   ],
 };
-const entered = (value: string, over: object = {}) => ({ version: 1, value, flag: null, range: null, note: null, enteredBy: 'Test User 2', enteredAt: '2030-01-09T05:00:00.000Z', steps: [], ...over }); // prettier-ignore
+const entered = (value: string, over: object = {}) => ({ version: 1, value, flag: null, range: null, note: null, reason: null, enteredBy: 'Test User 2', enteredAt: '2030-01-09T05:00:00.000Z', steps: [], ...over }); // prettier-ignore
 
 /** Also the bench as it is for one status and one day. */
 const lists = (data: BenchVisit[], query = 'status=pending', over: Partial<Worklist> = {}) =>
