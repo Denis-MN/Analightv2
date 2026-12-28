@@ -45,7 +45,7 @@ export function FormDialog({
   readonly title: string;
   readonly description?: ReactNode;
   /** 'panel': on the page itself, so the list next to it can still be used. */
-  readonly place?: 'small' | 'form' | 'side' | 'panel';
+  readonly place?: 'small' | 'amend' | 'form' | 'side' | 'panel';
   readonly dirty: boolean;
   readonly busy: boolean;
   readonly problem: string | null;

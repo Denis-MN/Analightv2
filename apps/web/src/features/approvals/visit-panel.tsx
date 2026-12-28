@@ -317,7 +317,7 @@ export function VisitPanel({
 }
 
 function ResultRow({
-  test: { result, previous, ...t },
+  test: { result, amends, previous, ...t },
   changed,
   menu,
 }: {
@@ -337,6 +337,14 @@ function ResultRow({
         className={`max-w-[320px] break-words whitespace-pre-line ${t.kind === 'number' ? 'font-mono' : ''} ${CELL}`}
       >
         {valueLabel(result.value, t.kind, t.unit)}
+        {result.reason !== null && (
+          <span className="mt-2 block rounded-sm bg-badge-blue-bg px-3 py-2 font-sans text-badge-blue-fg">
+            {amends
+              ? `Amendment. Released as ${valueLabel(amends.value, t.kind, t.unit)}.`
+              : 'Amended.'}
+            {'\n'}Reason: {result.reason}
+          </span>
+        )}
         {changed && (
           <span
             role="status"

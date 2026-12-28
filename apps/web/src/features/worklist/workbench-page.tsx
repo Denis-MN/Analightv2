@@ -49,7 +49,7 @@ const heading = (day: string, today: string): string =>
   `${day === today ? 'Today · ' : ''}${long.format(Date.parse(`${day}T00:00:00Z`)).replace(',', '')}${day.slice(0, 4) === today.slice(0, 4) ? '' : ` ${day.slice(0, 4)}`}`;
 
 export function WorkbenchPage({
-  active: { lab, permissions },
+  active: { lab, permissions, roleNames },
   filters,
   onFilters,
   cancelDialog,
@@ -64,6 +64,7 @@ export function WorkbenchPage({
   const wide = useWide();
   const cleared = useCleared();
   const enters = lab.status === 'active' && wide && permissions.includes('results.enter');
+  const amends = lab.status === 'active' && wide && permissions.includes('results.amend');
   const cancels = lab.status === 'active' && wide && permissions.includes('orders.cancel');
   const show = filters.show ?? (permissions.includes('results.enter') ? 'pending' : 'all');
   // The lab's own today comes with every answer. Until then nobody has to know it.
@@ -249,6 +250,7 @@ export function WorkbenchPage({
                       oldest={show === 'pending' && v === data?.data[0]}
                       enters={enters}
                       cancels={cancels}
+                      amends={amends}
                       onEnter={() => {
                         setEntering(v.visitId);
                       }}
@@ -277,6 +279,8 @@ export function WorkbenchPage({
         <HistoryDrawer
           labId={lab.id}
           visitId={looking}
+          amends={amends}
+          names={roleNames}
           onClose={() => {
             setLooking(null);
           }}
@@ -358,6 +362,7 @@ function VisitCard({
   oldest,
   enters,
   cancels,
+  amends,
   onEnter,
   onHistory,
   onCancel,
@@ -366,17 +371,23 @@ function VisitCard({
   readonly oldest: boolean;
   readonly enters: boolean;
   readonly cancels: boolean;
+  readonly amends: boolean;
   readonly onEnter: () => void;
   readonly onHistory: () => void;
   readonly onCancel: (orderId: string) => void;
 }) {
   const portal = usePortal();
   const tests = v.orders.flatMap((o) => o.tests);
-  const done = tests.filter((t) => !TO_DO.has(t.status)).length;
-  const returned = tests.filter((t) => t.status === 'returned');
+  const done = tests.filter((t) => t.amending || !TO_DO.has(t.status)).length;
+  const sentBack = tests.filter((t) => t.status === 'returned');
+  // An amendment isn't entered again. Whoever may amend changes or withdraws it (W-10).
+  const returned = sentBack.filter((t) => !t.amending);
+  const amendment = sentBack.length > returned.length;
   const seen = tests.some((t) => t.status !== 'pending');
-  // An approved result can't be changed here (REQ-LAB-10).
-  const open = tests.some((t) => t.status !== 'released');
+  // A released result can't be changed here (REQ-LAB-10).
+  const open = tests.some((t) =>
+    t.amending ? t.status === 'to_release' : t.status !== 'released',
+  );
   const label =
     returned.length > 0
       ? 'Re-enter'
@@ -431,6 +442,15 @@ function VisitCard({
               </span>
             </Button>
           )}
+          {amends && amendment && (
+            <Button
+              variant="secondary"
+              aria-label={`Open amendment of ${name}, ${v.visitNumber}`}
+              onClick={onHistory}
+            >
+              Open amendment
+            </Button>
+          )}
           {(seen || untouched.length > 0) && (
             <DropdownMenu.Root modal={false}>
               <DropdownMenu.Trigger
@@ -471,7 +491,7 @@ function VisitCard({
           )}
         </div>
       </div>
-      {returned.length > 0 && <SentBack tests={returned} />}
+      {sentBack.length > 0 && <SentBack tests={sentBack} />}
       <ul aria-label="Tests" className="flex flex-wrap gap-2 md:pl-14">
         {v.orders.map((o) => (
           <Chip key={o.id} order={o} />
@@ -500,7 +520,9 @@ function SentBack({ tests }: { readonly tests: Order['tests'] }) {
             >
               <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
               <div className="min-w-0 break-words">
-                <p className="font-medium">{of.map((t) => t.name).join(', ')}</p>
+                <p className="font-medium">
+                  {of.map((t) => (t.amending ? `${t.name} (amendment)` : t.name)).join(', ')}
+                </p>
                 <p className="whitespace-pre-line">“{note.comment}”</p>
                 <p>
                   Sent back{note.by !== null && ` by ${note.by}`}, {momentOf(note.at)}
@@ -537,10 +559,20 @@ const STATES = [
   ['released', 'Released', 'bg-badge-green-fg'],
 ] as const satisfies readonly (readonly [BenchStatus, string, string])[];
 
+/** The same for a result that was released before. */
+const AMENDMENT: Readonly<Record<string, string>> = {
+  Returned: 'Amendment sent back',
+  'To release': 'Amendment to release',
+  Entered: 'Amendment waiting',
+  Checked: 'Amendment checked',
+};
+
 function Chip({ order: o }: { readonly order: Order }) {
   const [state, label, dot] =
     STATES.find(([s]) => o.tests.some((t) => t.status === s)) ?? STATES[1];
-  const n = o.tests.filter((t) => t.status === state).length;
+  const same = o.tests.filter((t) => t.status === state);
+  const n = same.length;
+  const words = same.some((t) => t.amending) ? (AMENDMENT[label] ?? label) : label;
   return (
     <li className="flex max-w-full items-center gap-2 rounded-full border border-line px-3 py-1">
       <span aria-hidden className={`size-2 shrink-0 rounded-full ${dot}`} />
@@ -549,7 +581,7 @@ function Chip({ order: o }: { readonly order: Order }) {
         {o.isPackage && ` · ${String(o.tests.length)}`}
       </span>
       <span className="text-small shrink-0 text-muted">
-        {n < o.tests.length ? `${String(n)} ${label.toLowerCase()}` : label}
+        {n < o.tests.length ? `${String(n)} ${words.toLowerCase()}` : words}
       </span>
     </li>
   );
