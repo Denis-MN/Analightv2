@@ -221,12 +221,13 @@ export async function saveRoles(
   }
 }
 
+type Mode = 'none' | 'single' | 'two_step';
 export interface ApprovalValues {
-  readonly mode: 'single' | 'two_step';
+  readonly mode: Mode;
   readonly twoPeople: boolean;
   readonly amendmentDays: number;
   /** What this save changed the mode from. null: it left the mode alone. */
-  readonly modeBefore: 'single' | 'two_step' | null;
+  readonly modeBefore: Mode | null;
 }
 
 const APPROVAL: Page<ApprovalValues> = {
@@ -256,11 +257,15 @@ export async function saveApproval(
   tx: TenantDb,
   values: ApprovalValues,
   version: number,
-): Promise<'saved' | 'conflict' | 'no_lab_manager'> {
+): Promise<'saved' | 'conflict' | 'no_lab_manager' | 'no_doctor'> {
+  // First, the same way round as when a designated Doctor's opt-in ends (0034).
+  await tx.execute(sql`SELECT 1 FROM app.tenants FOR NO KEY UPDATE`);
   try {
     return (await write(tx, APPROVAL, values, version)) ? 'saved' : 'conflict';
   } catch (error) {
-    if (brokenConstraint(error) === 'lab_approval_settings_lab_manager') return 'no_lab_manager';
+    const rule = brokenConstraint(error);
+    if (rule === 'lab_approval_settings_lab_manager') return 'no_lab_manager';
+    if (rule === 'lab_approval_settings_doctor') return 'no_doctor';
     throw error;
   }
 }

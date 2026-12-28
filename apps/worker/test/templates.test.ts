@@ -23,6 +23,39 @@ const ALL: Email[] = [
   },
   { kind: 'reset_password', to, link },
   { kind: 'password_changed', to, at: '2026-12-25T07:42:00.000Z' },
+  ...[false, true].map((reminder) => ({
+    kind: 'designated_doctor_asked' as const,
+    to,
+    labName: 'Test Lab A',
+    askedBy: 'Test User 2',
+    reminder,
+    link: 'https://app.example.test/account/responsibilities',
+  })),
+  {
+    kind: 'designated_doctor_in_use',
+    to,
+    at: '2026-12-25T07:42:00.000Z',
+    labName: 'Test Lab A',
+    changedBy: 'Test User 2',
+    link: 'https://app.example.test/account/responsibilities',
+  },
+  ...(
+    [
+      ['opted_in', false],
+      ['declined', false],
+      ['withdrew', true],
+      ['withdrew', false],
+      ['lost', true],
+    ] as const
+  ).map(([change, fellBack]) => ({
+    kind: 'designated_doctor_changed' as const,
+    to,
+    at: '2026-12-25T07:42:00.000Z',
+    labName: 'Test Lab A',
+    doctorName: 'Test User 3',
+    change,
+    fellBack,
+  })),
   {
     kind: 'platform_owner_added',
     to,

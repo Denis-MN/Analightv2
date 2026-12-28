@@ -8,6 +8,7 @@ import { issueCsrfToken } from '../http/security.js';
 import { registerAuthRoutes, type IdentityDeps } from './auth.js';
 import type { FileStorage } from '../files/storage.js';
 import type { Pictures } from '../pictures/client.js';
+import { registerApprovalPolicyRoutes } from './approval-policy.js';
 import { registerApprovalRoutes } from './approvals.js';
 import { registerBookingRoutes } from './bookings.js';
 import { registerRequestFormRoutes } from './request-forms.js';
@@ -52,6 +53,7 @@ export function registerRoutes(
   registerAuthRoutes(app, deps, identity, add);
   registerTenancyRoutes(app, deps, identity, add);
   registerLabSettingsRoutes(app, deps, storage, pictures, identity.email, add);
+  registerApprovalPolicyRoutes(app, deps, identity, add);
   registerPatientRoutes(app, deps, identity.email, add);
   registerProviderRoutes(app, deps, identity.email, add);
   registerCatalogRoutes(app, deps, identity.email, add);

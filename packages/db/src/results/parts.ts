@@ -65,3 +65,6 @@ export const NEWEST = sql`LATERAL (
   SELECT * FROM app.result_versions x
    WHERE x.tenant_id = t.tenant_id AND x.order_test_id = t.id
    ORDER BY x.version_no DESC LIMIT 1)`;
+
+/** The stage and the step. A value, so no query here looks like transaction control. */
+export const RELEASE = 'release';

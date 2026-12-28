@@ -18,6 +18,7 @@ import { approvalQuery, lastChanged, type ApprovalSettings } from './data.js';
 import { useSave } from './save.js';
 
 const MODES: Readonly<Record<ApprovalMode, string>> = {
+  none: 'No separate approval',
   single: 'One approval',
   two_step: 'Two-step',
 };

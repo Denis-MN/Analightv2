@@ -17,7 +17,7 @@ import {
   type FieldError,
   type ResponseOf,
 } from '@labflow/contracts';
-import { bookings, results } from '@labflow/db';
+import { bookings, designatedDoctor, results } from '@labflow/db';
 import { AppError } from '../http/errors.js';
 import type { addRoute, RouteDeps } from '../http/routes.js';
 import type { EmailQueue } from '../identity/email.js';
@@ -129,8 +129,11 @@ export function registerResultRoutes(
     const tests = await results.visitTests(db, visitId);
     const [first] = tests;
     if (!first) throw new AppError('NOT_FOUND');
+    const doctor = await designatedDoctor.releasesUnder(db);
+    const waits = tests.some((t) => t.stage === 'release');
     return {
       ...visitView(first),
+      doctor: doctor && (doctor.now || waits) ? doctor.name : null,
       tests: tests.map((t) => ({
         id: t.id,
         package: t.package,

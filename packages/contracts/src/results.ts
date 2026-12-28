@@ -61,11 +61,26 @@ const usedRange = z.strictObject({
   veryLow: limit,
   veryHigh: limit,
 });
-/** pending: no result yet. check, approve: waits for that step. returned: sent back. */
-export const TEST_STAGES = ['pending', 'check', 'approve', 'returned', 'released'] as const;
+/** pending: no result yet. check, approve: waits for that step.
+ * release: the Technician still has to release it (REQ-LAB-09). returned: sent back. */
+export const TEST_STAGES = [
+  'pending',
+  'check',
+  'approve',
+  'release',
+  'returned',
+  'released',
+] as const;
 export type TestStage = (typeof TEST_STAGES)[number];
 /** The same for the bench. checked: the first of two steps is done. */
-export const BENCH_STATUSES = ['pending', 'entered', 'checked', 'returned', 'released'] as const;
+export const BENCH_STATUSES = [
+  'pending',
+  'entered',
+  'checked',
+  'to_release',
+  'returned',
+  'released',
+] as const;
 export type BenchStatus = (typeof BENCH_STATUSES)[number];
 
 const patient = z.strictObject({
@@ -98,8 +113,10 @@ const version = z.strictObject({
   /** What happened to this version since, oldest first (REQ-LAB-07, REQ-LAB-15). */
   steps: z.array(
     z.strictObject({
-      step: z.enum(['check', 'approve', 'return']),
+      step: z.enum(['check', 'approve', 'release', 'return']),
       by: z.string().nullable(),
+      /** release only: the designated Doctor whose name the report carries (REQ-LAB-09). */
+      doctor: z.string().nullable(),
       at: z.iso.datetime(),
       /** return only: what the Technician should do. */
       comment: z.string().nullable(),
@@ -177,6 +194,11 @@ export const getVisitResults = defineRoute({
   recordsView: true,
   response: z.strictObject({
     ...visitFields,
+    /**
+     * The designated Doctor whose name results released here would carry (REQ-LAB-09).
+     * null: this lab's results wait for an approval.
+     */
+    doctor: z.string().nullable(),
     tests: z.array(
       z.strictObject({
         id: z.uuid(),

@@ -1,10 +1,11 @@
-// The approval queue (P1-10a). REQ-LAB-07, REQ-LAB-08, REQ-LAB-15, REQ-SET-09. The
+// The approval queue, and releasing without one (P1-10). REQ-LAB-07 to 09, REQ-LAB-15, REQ-SET-09. The
 // lab's choice of steps is in lab-settings.ts.
 import type { FastifyInstance } from 'fastify';
 import {
   approveResults,
   APPROVALS_MOST,
   listApprovals,
+  releaseResults,
   returnResults,
   type ErrorCode,
   type ResponseOf,
@@ -60,6 +61,13 @@ export function registerApprovalRoutes(
   add(app, deps, approveResults, async ({ db, lab, params: { visitId }, body }) =>
     orThrow(await approvals.approve(db, visitId, body.step, body.tests, may(lab))),
   );
+
+  add(app, deps, releaseResults, async ({ db, params: { visitId }, body }) => {
+    const refused = await approvals.release(db, visitId, body.tests);
+    // Not this person's signature: the designated Doctor's.
+    if (refused === 'unsigned') throw new AppError('DOCTOR_NOT_READY');
+    return orThrow(refused);
+  });
 
   add(app, deps, returnResults, async ({ db, lab, params: { visitId }, body }) =>
     orThrow(await approvals.sendBack(db, visitId, body.comment, body.tests, may(lab))),

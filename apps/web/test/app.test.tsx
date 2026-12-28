@@ -405,6 +405,8 @@ describe('lock and idle (S-06, REQ-ACC-18)', () => {
         permissions: ['profile.self'],
         grantableRoles: [],
         idleMinutes: 5,
+        approvalsOff: false,
+        lostDoctor: null,
       },
       `/labs/${LAB_A}/context`,
     );

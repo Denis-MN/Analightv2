@@ -19,7 +19,12 @@ import { SelectField } from '../../shared/ui/field.js';
 import { Badge, ErrorNote } from '../../shared/ui/surface.js';
 import { Flag } from '../../shared/ui/flag.js';
 
-const DONE = { check: 'Checked', approve: 'Approved', return: 'Sent back' } as const;
+const DONE = {
+  check: 'Checked',
+  approve: 'Approved',
+  release: 'Released',
+  return: 'Sent back',
+} as const;
 /** Where a version got to. An older one was replaced, or sent back. */
 function Status({
   version: { steps },
