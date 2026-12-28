@@ -1,5 +1,5 @@
 import type { ResultFlag } from '@labflow/contracts';
-import { FLAGS } from '../../shared/data/results.js';
+import { FLAGS } from '../data/results.js';
 
 export function Flag({ flag }: { readonly flag: ResultFlag }) {
   const { label, className } = FLAGS[flag];

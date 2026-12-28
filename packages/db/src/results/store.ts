@@ -38,7 +38,12 @@ export interface Worklist {
         readonly name: string;
         readonly categoryId: string;
         readonly specimen: string;
-        readonly status: 'pending' | 'entered' | 'returned';
+        readonly status: 'pending' | 'entered' | 'checked' | 'returned' | 'released';
+        readonly sentBack: {
+          readonly by: string | null;
+          readonly at: string;
+          readonly comment: string;
+        } | null;
       }[];
     }[];
   })[];
@@ -125,16 +130,27 @@ export async function worklist(
                              AND o.cancelled_at IS NULL)`;
   const found = await rows(
     tx,
-    sql`SELECT ${VISIT},
+    sql`WITH people AS MATERIALIZED (SELECT * FROM identity.lab_member_profiles())
+        SELECT ${VISIT},
                (SELECT jsonb_agg(jsonb_build_object('id', o.id, 'name', o.name,
                          'isPackage', o.is_package,
                          'tests', (SELECT jsonb_agg(jsonb_build_object('id', t.id,
                                      'name', t.snapshot->>'name',
                                      'categoryId', t.snapshot->>'categoryId',
                                      'specimen', t.specimen,
-                                     'status', CASE WHEN t.stage IN ('pending', 'returned')
-                                       THEN t.stage ELSE 'entered' END) ORDER BY t.sort_order)
+                                     'status', CASE
+                                       WHEN t.stage IN ('pending', 'returned', 'released') THEN t.stage
+                                       WHEN t.stage = 'approve' AND r.approval_mode = 'two_step'
+                                         THEN 'checked'
+                                       ELSE 'entered' END,
+                                     'sentBack', CASE WHEN b.id IS NOT NULL THEN jsonb_build_object(
+                                       'by', w.full_name, 'at', b.returned_at,
+                                       'comment', b.comment) END) ORDER BY t.sort_order)
                                      FROM app.order_tests t
+                                     LEFT JOIN ${NEWEST} r ON t.stage IN ('approve', 'returned')
+                                     LEFT JOIN app.result_returns b ON b.tenant_id = r.tenant_id
+                                       AND b.result_version_id = r.id
+                                     LEFT JOIN people w ON w.user_id = b.returned_by
                                     WHERE t.tenant_id = o.tenant_id AND t.order_id = o.id))
                        ORDER BY o.sort_order)
                   FROM app.orders o

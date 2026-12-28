@@ -81,7 +81,16 @@ export function registerResultRoutes(
       const found = await results.worklist(db, which, WORKLIST_MOST);
       const data = found.visits.slice(0, WORKLIST_MOST).map((v) => ({
         ...visitView(v),
-        orders: v.orders.map((o) => ({ ...o, tests: [...o.tests] })),
+        orders: v.orders.map((o) => ({
+          ...o,
+          tests: o.tests.map((t) => ({
+            ...t,
+            sentBack: t.sentBack && {
+              ...t.sentBack,
+              at: new Date(t.sentBack.at).toISOString(),
+            },
+          })),
+        })),
       }));
       await results.recordWorklist(db, lab.labId, data.length, past);
       const answer: ResponseOf<typeof listWorklist> = {

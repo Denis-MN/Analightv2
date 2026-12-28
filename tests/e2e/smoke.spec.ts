@@ -13,7 +13,7 @@ import {
 } from '@playwright/test';
 import { Secret, TOTP } from 'otpauth';
 import { logs, MAIL } from '../prod/stack.js';
-import { makeWorld, type Person, type World } from './people.js';
+import { makeDoctor, makeWorld, type Person, type World } from './people.js';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -24,6 +24,7 @@ const ASKED = [
   '/settings/branding',
   '/settings/numbering',
   '/settings/roles',
+  '/settings/approval-policy',
   '/settings/payments',
   '/settings/privacy-notice',
   '/patient-form',
@@ -672,6 +673,75 @@ test('the bench enters results with the keyboard, and keeps every version', asyn
   await expect(entry.getByText('<b>Synthetic words</b>')).toBeVisible();
   await entry.getByRole('button', { name: 'Close' }).click();
   await fitsPhones();
+});
+
+test('a Doctor sends a result back, and approves it once it is entered again', async () => {
+  await adminPage.getByRole('link', { name: 'Lab settings' }).click();
+  await adminPage.getByRole('link', { name: 'Result approval' }).click();
+  await expect(adminPage.getByRole('radio', { name: 'One approval' })).toBeChecked();
+  await adminPage.getByLabel('Amendment window (days)').fill('14');
+  await adminPage.getByRole('button', { name: 'Save change' }).click();
+  await expect(adminPage.getByText(/^Last changed .* by Test Admin$/)).toBeVisible();
+  await fitsPhones();
+  // A Lab Admin alone has nothing to approve (REQ-ACC-03).
+  await expect(adminPage.getByRole('link', { name: 'Approvals' })).toHaveCount(0);
+
+  makeDoctor(world);
+  await adminPage.reload();
+  await adminPage.getByRole('link', { name: 'Approvals' }).click();
+  const visit = adminPage.getByRole('listitem', { name: /^Test Patient, VIS-/ });
+  await visit.getByRole('button', { name: /^Test Patient/ }).click();
+  const approve = visit.getByRole('button', { name: 'Approve visit (2 results)' });
+  await expect(approve).toBeDisabled();
+  await visit.getByRole('link', { name: /^Add your signature/ }).click();
+  // A picture of a heading, not anyone's signature (D-45).
+  const ink = await adminPage.getByRole('heading', { name: 'Your account' }).screenshot();
+  await adminPage
+    .getByLabel(`Signature picture for ${world.labA.name}`)
+    .setInputFiles({ name: 'line.png', mimeType: 'image/png', buffer: ink });
+  await expect(adminPage.getByText('In use')).toBeVisible();
+
+  await adminPage.goto(`/l/${world.labA.slug}/approvals`);
+  await visit.getByRole('button', { name: /^Test Patient/ }).click();
+  await expect(approve).toBeEnabled();
+  await fitsPhones();
+  await visit.getByRole('button', { name: 'Send back for correction' }).click();
+  const dialog = adminPage.getByRole('dialog', { name: 'Send back for correction' });
+  await dialog.getByRole('checkbox', { name: 'Synthetic test' }).check();
+  await dialog.getByLabel('Note for the Technician').fill('Synthetic comment');
+  await fitsPhones();
+  await dialog.getByRole('button', { name: 'Send back', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(visit.getByText('1 test still to be entered', { exact: false })).toBeVisible();
+
+  await adminPage.getByRole('link', { name: 'Workbench' }).click();
+  await adminPage.getByRole('button', { name: 'Returned · 1' }).click();
+  await expect(adminPage.getByText('“Synthetic comment”')).toBeVisible();
+  await fitsPhones();
+  await adminPage.getByRole('button', { name: /^Re-enter results/ }).click();
+  const entry = adminPage.getByRole('dialog');
+  await expect(entry.getByText('Synthetic comment')).toBeVisible();
+  // It was right after all: the same value is a new version.
+  await entry.getByLabel('Result', { exact: true }).press('Enter');
+  await expect(entry.getByText(/^They are waiting for approval/)).toBeVisible();
+  await adminPage.keyboard.press('Enter');
+  await expect(adminPage.getByText('Nothing was sent back.')).toBeVisible();
+
+  await adminPage.getByRole('link', { name: 'Approvals' }).click();
+  await visit.getByRole('button', { name: /^Test Patient/ }).click();
+  await approve.click();
+  await expect(adminPage.getByText('Approved. 2 results released.')).toBeVisible();
+  await expect(adminPage.getByText('Nothing waiting. Well done.')).toBeVisible();
+  await adminPage.getByRole('button', { name: 'Approved today · 1' }).click();
+  await visit.getByRole('button', { name: /^Test Patient/ }).click();
+  await expect(visit.getByText(/^Approved .* by Test Admin$/)).toBeVisible();
+  await fitsPhones();
+
+  // Released: nobody changes it at the bench.
+  await adminPage.getByRole('link', { name: 'Workbench' }).click();
+  await adminPage.getByRole('button', { name: 'All', exact: true }).click();
+  await expect(adminPage.getByText('Released').first()).toBeVisible();
+  await expect(adminPage.getByRole('button', { name: /^(Enter|Change|Re-enter) results/ })).toHaveCount(0); // prettier-ignore
 });
 
 test('on a phone, More opens the rest of the pages', async () => {

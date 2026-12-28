@@ -9,6 +9,7 @@ export function SaveRow({
   busy,
   onCancel,
   note,
+  label = 'Save',
 }: {
   readonly dirty: boolean;
   /** What is chosen can't be saved yet, and the page says why. */
@@ -17,6 +18,7 @@ export function SaveRow({
   readonly onCancel: () => void;
   /** At the left, for example who changed the page last. */
   readonly note?: string | null;
+  readonly label?: string;
 }) {
   // A session that ended goes to sign in without a question: nothing can be saved.
   const leaving = useBlocker({
@@ -32,7 +34,7 @@ export function SaveRow({
           Cancel
         </Button>
         <Button type="submit" busy={busy} disabled={!dirty || blocked}>
-          Save
+          {label}
         </Button>
       </div>
       {leaving.status === 'blocked' && (

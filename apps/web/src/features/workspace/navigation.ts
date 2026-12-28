@@ -4,6 +4,7 @@
 import type { Permission } from '@labflow/contracts';
 import {
   CalendarDays,
+  ClipboardCheck,
   ContactRound,
   FlaskConical,
   Handshake,
@@ -57,6 +58,14 @@ export const NAV_ITEMS: readonly NavItem[] = [
     group: 'Laboratory',
     icon: Microscope,
     permission: 'results.read',
+    shipped: true,
+  },
+  {
+    key: 'approvals',
+    label: 'Approvals',
+    group: 'Laboratory',
+    icon: ClipboardCheck,
+    permission: 'results.return',
     shipped: true,
   },
   {

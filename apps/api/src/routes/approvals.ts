@@ -44,6 +44,8 @@ export function registerApprovalRoutes(
     const data = found.visits.slice(0, APPROVALS_MOST);
     await approvals.recordQueue(db, lab.labId, data.length);
     return {
+      mode: found.mode,
+      canSign: found.canSign,
       counts: found.counts,
       more: found.visits.length > APPROVALS_MOST,
       data: data.map((v) => ({

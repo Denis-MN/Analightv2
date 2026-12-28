@@ -64,6 +64,9 @@ const usedRange = z.strictObject({
 /** pending: no result yet. check, approve: waits for that step. returned: sent back. */
 export const TEST_STAGES = ['pending', 'check', 'approve', 'returned', 'released'] as const;
 export type TestStage = (typeof TEST_STAGES)[number];
+/** The same for the bench. checked: the first of two steps is done. */
+export const BENCH_STATUSES = ['pending', 'entered', 'checked', 'returned', 'released'] as const;
+export type BenchStatus = (typeof BENCH_STATUSES)[number];
 
 const patient = z.strictObject({
   id: z.uuid(),
@@ -146,8 +149,15 @@ export const listWorklist = defineRoute({
                 name: z.string(),
                 categoryId: z.uuid(),
                 specimen: z.string(),
-                /** entered: with a result, wherever it is after that. */
-                status: z.enum(['pending', 'entered', 'returned']),
+                status: z.enum(BENCH_STATUSES),
+                /** returned only: who sent it back, when, and what they ask for. */
+                sentBack: z
+                  .strictObject({
+                    by: z.string().nullable(),
+                    at: z.iso.datetime(),
+                    comment: z.string(),
+                  })
+                  .nullable(),
               }),
             ),
           }),

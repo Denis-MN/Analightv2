@@ -75,6 +75,10 @@ export const listApprovals = defineRoute({
   recordsItself: true,
   query: z.strictObject({ status: z.enum([...APPROVAL_STEPS, 'returned', 'approved']) }),
   response: z.strictObject({
+    /** The lab's steps now. A result keeps the ones it was entered under. */
+    mode: z.enum(APPROVAL_MODES),
+    /** This person has the signature, title and registration number approving needs. */
+    canSign: z.boolean(),
     /** Visits in each list, for this person. */
     counts: z.strictObject({
       check: z.number().int(),

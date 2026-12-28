@@ -199,6 +199,23 @@ describe('Two-step (REQ-SET-09)', () => {
     expect(now?.result?.steps.map((s) => s.step)).toEqual(['check', 'approve']);
   });
 
+  it('tells the bench how far each result is, and the queue what this person has', async () => {
+    const t = await start('two_step');
+    const { visit, test } = await t.one();
+    const status = async () => {
+      const list = await t.worklist(`status=all&from=${daysAgo(0)}&to=${daysAgo(0)}`);
+      return list.data[0]?.orders[0]?.tests[0];
+    };
+    expect(await status()).toMatchObject({ status: 'entered', sentBack: null });
+    await t.decide(t.manager, 'check', visit, [test]);
+    expect(await status()).toMatchObject({ status: 'checked' });
+    await t.decide(t.doctor, 'approve', visit, [test]);
+    expect(await status()).toMatchObject({ status: 'released' });
+    expect(await t.queue(t.doctor, 'approve')).toMatchObject({ mode: 'two_step', canSign: true });
+    const other = await join(t.lab, 'pathologist');
+    expect(await t.queue(other, 'approve')).toMatchObject({ canSign: false });
+  });
+
   it('takes three people: nobody does two of the steps, whatever roles they hold', async () => {
     const t = await start('two_step');
     const both = await join(t.lab, 'lab_manager', 'pathologist');
@@ -242,7 +259,10 @@ describe('sending back (REQ-LAB-15)', () => {
     });
     const list = await t.worklist('status=returned');
     expect(list.counts.returned).toBe(1);
-    expect(list.data[0]?.orders[0]?.tests[0]?.status).toBe('returned');
+    expect(list.data[0]?.orders[0]?.tests[0]).toMatchObject({
+      status: 'returned',
+      sentBack: { by: 'Test User 1', comment: 'Synthetic comment' },
+    });
     // Not pending, not finished, and never what the report could show.
     expect((await t.worklist()).data).toEqual([]);
     expect((await t.worklist(`status=completed&from=${daysAgo(0)}&to=${daysAgo(0)}`)).data).toEqual([]); // prettier-ignore
