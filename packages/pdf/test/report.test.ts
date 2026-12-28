@@ -73,6 +73,17 @@ describe('what a report says (W-12)', () => {
     expect(text).toContain('was Positive');
   });
 
+  it('joins the lines of a reason, and is not slowed down by endless tabs', () => {
+    const amended = (reason: string) =>
+      report({
+        amended: { issued: '9 Jan 2030, 09:00', replaces: { version: 1, issued: '8 Jan 2030' }, changes: [{ test: 'Synthetic text', reason }], approvedBy: ['Dr. Test User 2'] }, // prettier-ignore
+      });
+    expect(textOf(amended('First line \n\n  second line'))).toContain('Reason: First line second line.'); // prettier-ignore
+    const start = performance.now();
+    layOutReport(amended(`a${'\t'.repeat(100_000)}b`));
+    expect(performance.now() - start).toBeLessThan(2000);
+  });
+
   it('says so when a Technician released it under the designated Doctor (REQ-LAB-09)', () => {
     const [doctor] = report().approvedBy;
     if (!doctor) throw new Error('no doctor');

@@ -236,7 +236,11 @@ const count = (n: number, one: string): string => `${String(n)} ${one}${n === 1 
 const unique = (all: readonly string[]): string[] => [...new Set(all)];
 /** As the person wrote it, with the full stop it may lack. */
 const sentence = (text: string): string => {
-  const one = text.replace(/\s*\n\s*/g, ' ');
+  const one = text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '')
+    .join(' ');
   return /[.!?]$/.test(one) ? one : `${one}.`;
 };
 
