@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   HEADERS,
   PATIENTS_SHOWN_PER_HOUR,
+  type getVisit,
   type getVisitResults,
   type listResultVersions,
   type listWorklist,
@@ -594,11 +595,19 @@ describe('cancelling and results (REQ-ORD-06)', () => {
   };
 
   it('refuses to cancel an order with a result', async () => {
-    const { lab, technician, addTest, addPackage, order, testsOf, enter } = await setUp();
+    const { lab, technician, addTest, addPackage, order, testsOf, enter, get } = await setUp();
     const [a, b] = [await addTest('TST-2'), await addTest('TST-3')];
     const visit = await order([[await addPackage('PKG-1', [a, b]), a, b]]);
     const [, second] = await testsOf(visit);
+    // The visit says only that something is entered, to whoever may read orders (REQ-ACC-23).
+    const started = async () => {
+      const orders = (await get(`visits/${visit}`)).json<ResponseOf<typeof getVisit>>().orders;
+      expect(JSON.stringify(orders)).not.toMatch(/result|flag|value/i);
+      return orders.map((o) => o.started);
+    };
+    expect(await started()).toEqual([false]);
     await enter(second, '5');
+    expect(await started()).toEqual([true]);
     const r = await cancel(lab, technician, visit);
     expect([r.statusCode, code(r)]).toEqual([409, 'ORDER_HAS_RESULTS']);
   });
