@@ -402,8 +402,10 @@ describe('partitions (SEC-C-23)', () => {
 
 describe('the clock', () => {
   it('queues a due job once, even with two workers, and sets the next time', async () => {
+    // Only this one is due. The hourly job is too, when the hour turned since the reset.
     await owner.query(
-      "UPDATE jobs.upkeep SET next_due = now() - interval '3 days' WHERE topic = 'upkeep.partitions'",
+      `UPDATE jobs.upkeep SET next_due = now()
+         + CASE topic WHEN 'upkeep.partitions' THEN interval '-3 days' ELSE interval '1 hour' END`,
     );
     const counts = await Promise.all([upkeep.due(), upkeep.due()]);
     expect(counts.sort()).toEqual([0, 1]);
