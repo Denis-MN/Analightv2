@@ -55,6 +55,7 @@ export interface Visit {
   readonly requester: NewVisit['requester'];
   readonly billTo:
     (NonNullable<NewVisit['billTo']> & { readonly name: string; readonly kind: string }) | null;
+  readonly requestForm: { readonly addedAt: Date; readonly addedBy: string | null } | null;
   readonly orders: readonly {
     readonly id: string;
     readonly code: string;
@@ -176,6 +177,7 @@ async function select(tx: TenantDb, which: SQL): Promise<Visit[]> {
   const found = await rows(
     tx,
     sql`SELECT v.*, p.patient_number, p.full_name, by.full_name AS opened_by_name,
+               f.created_at AS form_at, form_by.full_name AS form_by_name,
                to_char(v.collected_at AT TIME ZONE ${ZONE}, 'YYYY-MM-DD') AS collected_day,
                to_char(v.collected_at AT TIME ZONE ${ZONE}, 'HH24:MI') AS collected_time,
                b.name AS bill_to_name, b.kind AS bill_to_kind,
@@ -197,6 +199,9 @@ async function select(tx: TenantDb, which: SQL): Promise<Visit[]> {
           JOIN app.invoices n ON n.tenant_id = v.tenant_id AND n.visit_id = v.id
           LEFT JOIN app.providers b ON b.tenant_id = v.tenant_id AND b.id = v.bill_to_provider_id
           LEFT JOIN identity.lab_member_profiles() by ON by.user_id = v.opened_by
+          LEFT JOIN app.visit_request_forms f
+            ON f.tenant_id = v.tenant_id AND f.visit_id = v.id AND f.ended_at IS NULL
+          LEFT JOIN identity.lab_member_profiles() form_by ON form_by.user_id = f.added_by
          ${which}`,
   );
   return found.map((r) => {
@@ -234,6 +239,13 @@ async function select(tx: TenantDb, which: SQL): Promise<Visit[]> {
               memberNumber: maybe('provider_member_number'),
               keepFromRequester: r['withhold_from_provider'] === true,
             },
+      requestForm:
+        r['form_at'] === null
+          ? null
+          : {
+              addedAt: new Date(r['form_at'] as string | Date),
+              addedBy: maybe('form_by_name'),
+            },
       orders: r['orders'] as Visit['orders'],
       invoice: {
         id: text('invoice_id'),
@@ -253,3 +265,5 @@ export async function getVisit(tx: TenantDb, id: string): Promise<Visit | null> 
 
 export const patientVisits = (tx: TenantDb, patientId: string, most: number): Promise<Visit[]> =>
   select(tx, sql`WHERE v.patient_id = ${patientId} ORDER BY v.opened_at DESC, v.id LIMIT ${most}`);
+
+export * from './request-form.js';

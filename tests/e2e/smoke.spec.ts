@@ -542,6 +542,30 @@ test('the admin orders the booked test, billed to who usually pays', async () =>
   await adminPage.getByRole('button', { name: 'Pick Test Provider 1' }).click();
   await adminPage.getByLabel("Don't share results with Test Provider 1").check();
   await cart.getByLabel('Specimen for Synthetic test').selectOption({ index: 1 });
+  // As big as a phone makes them: several MB, so the browser has to make it smaller (D-105).
+  const drawn = await adminPage.evaluate<string>(`(async () => {
+    const canvas = new OffscreenCanvas(4000, 3000);
+    const pen = canvas.getContext('2d');
+    pen.fillStyle = '#ffffff';
+    pen.fillRect(0, 0, 4000, 3000);
+    for (let i = 0; i < 60000; i += 1) {
+      pen.fillStyle = 'hsl(' + (i * 47) % 360 + ' 50% 50%)';
+      pen.fillRect((i * 7919) % 4000, 200 + ((i * 104729) % 2600), 9, 5);
+    }
+    const file = await canvas.convertToBlob({ type: 'image/jpeg', quality: 1 });
+    return new Promise((done) => {
+      const reader = new FileReader();
+      reader.onload = () => done(reader.result.split(',')[1]);
+      reader.readAsDataURL(file);
+    });
+  })()`);
+  const buffer = Buffer.from(drawn, 'base64');
+  expect(buffer.length).toBeGreaterThan(2_000_000);
+  await adminPage
+    .getByLabel('Photo of the request form')
+    .setInputFiles({ name: 'form.jpg', mimeType: 'image/jpeg', buffer });
+  await expect(adminPage.getByText('form.jpg')).toBeVisible();
+
   // Three layouts: a note for phones, the cart below, the cart beside.
   await adminPage.setViewportSize({ width: 375, height: 760 });
   await expect(adminPage.getByText(/^Ordering tests needs a bigger screen/)).toBeVisible();
@@ -564,6 +588,17 @@ test('the admin orders the booked test, billed to who usually pays', async () =>
   const saving = adminPage.waitForEvent('download');
   await adminPage.getByRole('button', { name: 'Download tube labels' }).click();
   expect((await saving).suggestedFilename()).toMatch(/^[A-Z]+-0001-label\.png$/);
+
+  // It went with the order, and comes back as the picture service made it.
+  const form = adminPage.getByAltText('The paper request');
+  await adminPage.getByRole('button', { name: 'View request form' }).click();
+  await expect(form).toHaveJSProperty('naturalWidth', 2000);
+  await fitsPhones();
+  await adminPage.getByRole('button', { name: 'Zoom in' }).click();
+  expect((await form.boundingBox())?.width).toBe(2000);
+  await fitsPhones();
+  await adminPage.getByRole('button', { name: 'Close' }).click();
+  await expect(form).toHaveCount(0);
 
   await adminPage.getByRole('link', { name: 'Back to patient' }).click();
   await expect(adminPage.getByText(/^VIS-\d{4}-0001$/)).toBeVisible();

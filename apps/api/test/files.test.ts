@@ -122,11 +122,12 @@ describe('who may download', () => {
     }
   });
 
-  it('gives no direct link to signatures, certificates or exports', () => {
+  it('gives no direct link to signatures, certificates, exports or request forms', () => {
     expect(FILE_KINDS.filter((k) => FILE_DOWNLOAD_PERMISSION[k] === null)).toEqual([
       'signature',
       'licence_certificate',
       'export',
+      'request_form',
     ]);
   });
 });

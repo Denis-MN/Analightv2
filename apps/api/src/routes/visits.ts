@@ -25,6 +25,10 @@ const view = (v: visits.Visit): View => ({
   ...v,
   openedAt: v.openedAt.toISOString(),
   billTo: v.billTo && { ...v.billTo, kind: v.billTo.kind as ProviderKind },
+  requestForm: v.requestForm && {
+    ...v.requestForm,
+    addedAt: v.requestForm.addedAt.toISOString(),
+  },
   orders: v.orders.map((o) => ({ ...o, tests: [...o.tests] })),
   invoice: { ...v.invoice, status: v.invoice.status as View['invoice']['status'] },
 });

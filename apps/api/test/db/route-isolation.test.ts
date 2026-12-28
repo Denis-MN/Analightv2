@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { sql, type SQL } from 'drizzle-orm';
+import sharp from 'sharp';
 import { API_ROUTES, HEADERS, type RoleKey, type RouteContract } from '@labflow/contracts';
 import { createDatabase, type Database } from '@labflow/db';
 import { buildApp } from '../../src/app.js';
@@ -219,7 +220,20 @@ const RECORDS: Readonly<Record<string, (lab: string, route: string) => Promise<s
     expect(r.statusCode, r.body).toBe(201);
     return r.json<{ id: string }>().id;
   },
-  visitId: (lab) => addVisit(lab),
+  visitId: async (lab, route) => {
+    const visit = await addVisit(lab);
+    if (route.endsWith('RequestForm')) {
+      const ink = sharp({ create: { width: 90, height: 30, channels: 3, background: '#111111' } });
+      const page = sharp({ create: { width: 600, height: 400, channels: 3, background: '#fff' } })
+        .composite([{ input: await ink.png().toBuffer(), left: 40, top: 40 }])
+        .jpeg();
+      const body = { image: (await page.toBuffer()).toString('base64') };
+      BODIES['setRequestForm'] = body;
+      const r = await ask('PUT', `/labs/${lab}/visits/${visit}/request-form`, body);
+      expect(r.statusCode, r.body).toBe(204);
+    }
+    return visit;
+  },
   categoryId: (lab) => addCategory(lab),
   subcategoryId: async (lab) => {
     const category = await addCategory(lab);
@@ -258,6 +272,8 @@ const BODIES: Record<string, object> = {
   renameSubcategory: { name: 'Synthetic new name' },
   // Filled in with the test's own category when the test is made.
   updateCatalogItem: {},
+  // Filled in with a drawn page when the visit is made.
+  setRequestForm: {},
 };
 
 const recordParams = (route: RouteContract): string[] =>
@@ -298,6 +314,7 @@ async function everythingIn(lab: string): Promise<unknown> {
     'app.order_tests',
     'app.invoices',
     'app.invoice_lines',
+    'app.visit_request_forms',
     'audit.audit_events',
   ]) {
     const [name, relation] = table.split('.') as [string, string];

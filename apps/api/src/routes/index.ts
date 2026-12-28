@@ -9,6 +9,7 @@ import { registerAuthRoutes, type IdentityDeps } from './auth.js';
 import type { FileStorage } from '../files/storage.js';
 import type { Pictures } from '../pictures/client.js';
 import { registerBookingRoutes } from './bookings.js';
+import { registerRequestFormRoutes } from './request-forms.js';
 import { registerVisitRoutes } from './visits.js';
 import { registerCatalogRoutes } from './catalog.js';
 import { registerFileRoutes } from './files.js';
@@ -54,6 +55,7 @@ export function registerRoutes(
   registerCatalogRoutes(app, deps, identity.email, add);
   registerBookingRoutes(app, deps, identity.email, add);
   registerVisitRoutes(app, deps, add);
+  registerRequestFormRoutes(app, deps, storage, pictures, add);
   registerFileRoutes(app, deps, storage, pictures, identity.email, add);
 
   const missing = API_ROUTES.filter((r) => !served.includes(r)).map((r) => r.id);
