@@ -7,6 +7,8 @@
 // and topic are bound in, so a sealed value moved to another row won't open.
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto';
 
+type ApprovalMode = 'single' | 'two_step' | 'none';
+
 export type IdentityEmail =
   | { kind: 'verify_email'; to: string; link: string }
   | { kind: 'account_exists'; to: string; signInLink: string; resetLink: string }
@@ -111,6 +113,18 @@ export type IdentityEmail =
       change: 'opted_in' | 'declined' | 'withdrew' | 'lost';
       /** The lab released under them, and is back on One approval. */
       fellBack: boolean;
+    }
+  /** To every Lab Admin, and to the Doctor whose name the lab releases under (SEC-C-80). */
+  | {
+      kind: 'approval_settings_changed';
+      to: string;
+      at: string;
+      labName: string;
+      changedBy: string;
+      /** Only what changed: before, then after. */
+      mode?: readonly [ApprovalMode, ApprovalMode];
+      twoPeople?: readonly [boolean, boolean];
+      amendmentDays?: readonly [number, number];
     }
   /** To each of the first two platform owners (P1-01d). */
   | { kind: 'platform_owner_added'; to: string; resetLink: string }

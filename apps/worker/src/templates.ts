@@ -49,6 +49,13 @@ const when = (at: string): string => `When: ${clock.format(new Date(at))} (East 
 
 const NOT_YOU = `If this wasn't you, open ${PRODUCT_NAME}, choose "Forgot password" and set a new one now.`;
 
+/** As the settings page calls them (W-36). */
+const MODES = {
+  single: 'One approval',
+  two_step: 'Two-step',
+  none: 'No separate approval',
+} as const;
+
 function words(email: Email): { subject: string; body: string[] } {
   switch (email.kind) {
     case 'verify_email':
@@ -263,6 +270,31 @@ function words(email: Email): { subject: string; body: string[] } {
             ? 'You can now choose "No separate approval" in Lab settings, then Result approval. Nothing changes until you do.'
             : 'To use "No separate approval", choose a designated Doctor in Lab settings, then Result approval.',
           'Every Lab Admin gets this email.',
+        ],
+      };
+    }
+    case 'approval_settings_changed': {
+      const rule = (on: boolean): string => (on ? 'on' : 'off');
+      const days = (n: number): string => `${String(n)} ${n === 1 ? 'day' : 'days'}`;
+      return {
+        subject: 'How your lab approves results was changed',
+        body: [
+          `${quiet(email.changedBy)} changed the Result approval settings of ${quiet(email.labName)}.`,
+          when(email.at),
+          ...(email.mode
+            ? [`Approval steps: ${MODES[email.mode[0]]} before, ${MODES[email.mode[1]]} now.`]
+            : []),
+          ...(email.twoPeople
+            ? [
+                `The person who entered a result can't approve it: ${rule(email.twoPeople[0])} before, ${rule(email.twoPeople[1])} now.`,
+              ]
+            : []),
+          ...(email.amendmentDays
+            ? [
+                `Time to amend a released result: ${days(email.amendmentDays[0])} before, ${days(email.amendmentDays[1])} now.`,
+              ]
+            : []),
+          "If you did not expect this, talk to the person who did it. A Lab Admin can change it back in Lab settings, then Result approval. If that person didn't make the change, they should set a new password at once.",
         ],
       };
     }

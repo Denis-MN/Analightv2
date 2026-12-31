@@ -414,6 +414,27 @@ describe('when it ends (REQ-LAB-09)', () => {
     expect(used).toHaveLength(1);
   });
 
+  it('tells Lab Admins, and the Doctor it releases under, when the settings change (SEC-C-80)', async () => {
+    const t = await start();
+    const told = () => t.mail().filter((m) => m.kind === 'approval_settings_changed');
+    await t.turnOn();
+    // The Doctor has their own email for the start of it, so only the Lab Admin gets this.
+    const start_ = told();
+    expect(start_).toHaveLength(1);
+    expect(start_[0]).toMatchObject({ mode: ['single', 'none'], labName: 'Test Lab A' });
+    expect(start_[0]).not.toHaveProperty('amendmentDays');
+    const { amendmentDays } = await t.policy();
+    await t.save('none', { amendmentDays: 10 });
+    const both = told().slice(1);
+    expect(new Set(both.map((m) => m.to)).size).toBe(2);
+    expect(both).toMatchObject([1, 2].map(() => ({ amendmentDays: [amendmentDays, 10] })));
+    // The same again changes nothing, so nobody hears.
+    await t.save('none', { amendmentDays: 10 });
+    expect(told()).toHaveLength(3);
+    await t.save('single', { amendmentDays: 10 });
+    expect(told().slice(3).map((m) => ('mode' in m ? m.mode : null))).toEqual([['none', 'single'], ['none', 'single']]); // prettier-ignore
+  });
+
   it('withdrawing and releasing at once: one waits for the other', async () => {
     const t = await start();
     await t.turnOn();

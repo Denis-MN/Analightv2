@@ -22,6 +22,46 @@ This is an automatic email. Nobody reads replies to it.
 "
 `;
 
+exports[`renderEmail() > approval_settings_changed 1`] = `
+"Subject: How your lab approves results was changed
+
+Hello,
+
+Test User 2 changed the Result approval settings of Test Lab A.
+
+When: 25 Dec 2026, 10:42 (East Africa Time)
+
+Approval steps: Two-step before, No separate approval now.
+
+The person who entered a result can't approve it: on before, off now.
+
+Time to amend a released result: 30 days before, 1 day now.
+
+If you did not expect this, talk to the person who did it. A Lab Admin can change it back in Lab settings, then Result approval. If that person didn't make the change, they should set a new password at once.
+
+Laki Health, built by Analight
+This is an automatic email. Nobody reads replies to it.
+"
+`;
+
+exports[`renderEmail() > approval_settings_changed 2`] = `
+"Subject: How your lab approves results was changed
+
+Hello,
+
+Test User 2 changed the Result approval settings of Test Lab A.
+
+When: 25 Dec 2026, 10:42 (East Africa Time)
+
+Time to amend a released result: 1 day before, 14 days now.
+
+If you did not expect this, talk to the person who did it. A Lab Admin can change it back in Lab settings, then Result approval. If that person didn't make the change, they should set a new password at once.
+
+Laki Health, built by Analight
+This is an automatic email. Nobody reads replies to it.
+"
+`;
+
 exports[`renderEmail() > backup_codes_replaced 1`] = `
 "Subject: You have new backup codes
 
