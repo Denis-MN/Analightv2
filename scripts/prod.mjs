@@ -112,6 +112,12 @@ export function makeLoginKeys(now = Math.floor(Date.now() / 1000)) {
   return { keys: JSON.stringify([jwk]), adminToken: `${text}.${signed.toString('base64url')}` };
 }
 
+// P1-11b: the worker's key for report PDFs, and the key for the code in their QR.
+const reportKeys = () => ({
+  REPORTS_ACCESS_KEY: `reports-${randomBytes(4).toString('hex')}`,
+  REPORTS_SECRET_KEY: randomBytes(24).toString('hex'),
+  REPORT_CHECK_KEY: randomBytes(24).toString('hex'),
+});
 const eraseKey = () => ({
   ERASE_ACCESS_KEY: `erase-${randomBytes(4).toString('hex')}`,
   ERASE_SECRET_KEY: randomBytes(24).toString('hex'),
@@ -131,11 +137,11 @@ function keepsSettings() {
     throw error;
   }
   try {
-    // A folder made before D-116 gets the new key, and keeps the rest. Read first, so
-    // the key goes at the end.
-    if (!/^ERASE_ACCESS_KEY=/m.test(readFileSync(file, 'utf8'))) {
-      writeSync(file, asLines(eraseKey()));
-    }
+    // An older folder gets the keys it lacks, and keeps the rest. Read first, so they
+    // go at the end.
+    const has = readFileSync(file, 'utf8');
+    if (!/^ERASE_ACCESS_KEY=/m.test(has)) writeSync(file, asLines(eraseKey()));
+    if (!/^REPORTS_ACCESS_KEY=/m.test(has)) writeSync(file, asLines(reportKeys()));
   } finally {
     closeSync(file);
   }
@@ -170,6 +176,7 @@ function setup() {
     SWEEP_ACCESS_KEY: `sweep-${randomBytes(4).toString('hex')}`,
     SWEEP_SECRET_KEY: secret(),
     ...eraseKey(),
+    ...reportKeys(),
     ANCHOR_ACCESS_KEY: `anchor-${randomBytes(4).toString('hex')}`,
     ANCHOR_SECRET_KEY: secret(),
     SMTP_USER: 'labflow-worker',

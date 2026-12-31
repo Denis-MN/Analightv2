@@ -3,13 +3,14 @@
 // Platform topics are the only ones that may run without a lab, and this list
 // is the only place to add one.
 import { z } from 'zod';
-import { IDENTITY_TOPIC, INVITATION_TOPIC } from '@labflow/db/worker';
+import { IDENTITY_TOPIC, INVITATION_TOPIC, REPORT_TOPIC } from '@labflow/db/worker';
 
 export const EMAIL_QUEUE = 'email';
+export const REPORT_QUEUE = 'reports';
 export const DEAD_QUEUE = 'dead';
 export const MAINTENANCE_QUEUE = 'maintenance';
 
-export const LAB_TOPICS = [INVITATION_TOPIC] as const;
+export const LAB_TOPICS = [INVITATION_TOPIC, REPORT_TOPIC] as const;
 /** Upkeep (P0-10b). When each runs is in jobs.upkeep, not here. */
 export const UPKEEP_TOPICS = [
   'upkeep.tidy',
@@ -42,6 +43,7 @@ export function parsePayload(data: unknown): JobPayload | null {
 const QUEUES: Readonly<Record<string, string>> = {
   [INVITATION_TOPIC]: EMAIL_QUEUE,
   [IDENTITY_TOPIC]: EMAIL_QUEUE,
+  [REPORT_TOPIC]: REPORT_QUEUE,
 };
 
 /** The queue for a topic, or null when the worker doesn't know it. */

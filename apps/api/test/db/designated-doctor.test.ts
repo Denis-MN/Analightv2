@@ -180,6 +180,29 @@ describe('the opt-in is the Doctor’s own (REQ-LAB-09, D-33)', () => {
 });
 
 describe('releasing (REQ-LAB-09)', () => {
+  it('issues the report in the Doctor’s name, with who released it (REQ-REP-03)', async () => {
+    const t = await start();
+    await t.turnOn();
+    const { visit, test } = await t.one();
+    expect(answer(await t.release(visit, [test]))).toEqual(DONE);
+    const [version] = await asOwner(t.lab, sql`SELECT v.snapshot FROM app.report_versions v`);
+    expect(version?.['snapshot']).toMatchObject({
+      tests: [
+        {
+          enteredBy: { id: t.technician },
+          approvedBy: {
+            step: 'released',
+            name: 'Test User 1',
+            title: 'Synthetic title',
+            registrationNumber: 'TST-0001',
+            signatureFileId: expect.any(String) as string,
+            checkedBy: null,
+          },
+        },
+      ],
+    });
+  });
+
   it('the Technician releases, and the Doctor is kept as they were then', async () => {
     const t = await start();
     await t.turnOn();

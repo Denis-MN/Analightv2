@@ -30,7 +30,7 @@ describe('no lab, no job (REQ-TEN-06)', () => {
     ['a null lab', { ...GOOD, tenantId: null }],
     ['a malformed lab', { ...GOOD, tenantId: 'lab-1' }],
     ['a malformed outbox id', { ...GOOD, outboxId: '1' }],
-    ['a topic nobody knows', { ...GOOD, topic: 'report.render' }],
+    ['a topic nobody knows', { ...GOOD, topic: 'report.unknown' }],
     ['a platform topic with a lab', { ...GOOD, topic: 'email.identity' }],
     ['an extra field', { ...GOOD, to: 'someone@example.test' }],
     ['no payload', null],
@@ -117,7 +117,7 @@ describe('the relay loop', () => {
 
   it('knows no queue for an unknown topic, not even an inherited name', () => {
     expect(queueFor('email.invitation')).toBe('email');
-    expect(queueFor('report.render')).toBeNull();
+    expect(queueFor('report.render')).toBe('reports');
     expect(queueFor('constructor')).toBeNull();
   });
 });

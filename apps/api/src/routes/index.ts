@@ -11,6 +11,7 @@ import type { Pictures } from '../pictures/client.js';
 import { registerApprovalPolicyRoutes } from './approval-policy.js';
 import { registerApprovalRoutes } from './approvals.js';
 import { registerBookingRoutes } from './bookings.js';
+import { registerReportRoutes } from './reports.js';
 import { registerRequestFormRoutes } from './request-forms.js';
 import { registerResultRoutes } from './results.js';
 import { registerVisitRoutes } from './visits.js';
@@ -58,9 +59,10 @@ export function registerRoutes(
   registerProviderRoutes(app, deps, identity.email, add);
   registerCatalogRoutes(app, deps, identity.email, add);
   registerBookingRoutes(app, deps, identity.email, add);
-  registerVisitRoutes(app, deps, add);
+  registerVisitRoutes(app, deps, identity.checkCodes, add);
   registerResultRoutes(app, deps, identity.email, add);
-  registerApprovalRoutes(app, deps, add);
+  registerApprovalRoutes(app, deps, identity.checkCodes, add);
+  registerReportRoutes(app, deps, identity, storage, add);
   registerRequestFormRoutes(app, deps, storage, pictures, add);
   registerFileRoutes(app, deps, storage, pictures, identity.email, add);
 

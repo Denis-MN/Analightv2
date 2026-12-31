@@ -26,6 +26,8 @@ describe('the app image', () => {
       '/app/apps/api/assets/breached-passwords.bin',
       '/app/apps/worker/dist/main.js',
       '/app/apps/worker/dist/healthcheck.js',
+      '/app/packages/pdf/dist/index.js',
+      '/app/packages/pdf/fonts/inter-signs-400-normal.woff',
       '/app/apps/api/dist/platform/first-owners-cli.js',
       '/app/packages/db/dist/client/migrate-cli.js',
       '/app/packages/db/migrations/0000_foundations.sql',

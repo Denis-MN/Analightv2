@@ -82,6 +82,16 @@ interface Opens {
   openImage(bytes: Buffer): object;
 }
 
+/** The size of a PNG or JPEG, in its own pixels. Throws when it is neither. */
+export function pictureSize(bytes: Uint8Array): {
+  readonly width: number;
+  readonly height: number;
+} {
+  const doc = new PDFDocument({ autoFirstPage: false }) as unknown as Opens;
+  const { width, height } = doc.openImage(Buffer.from(bytes)) as { width: number; height: number };
+  return { width, height };
+}
+
 export async function drawPdf(pages: readonly Page[], options: PdfOptions): Promise<Buffer> {
   const doc = new PDFDocument({
     autoFirstPage: false,

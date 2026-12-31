@@ -80,6 +80,7 @@ async function start(): Promise<void> {
     anchorStorage: null,
     sweepStorage: null,
     eraseStorage: null,
+    reports: null,
     sender,
     log: createLogger((line) => lines.push(line)),
     pollSeconds: 0.5,

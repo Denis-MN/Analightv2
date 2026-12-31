@@ -1,5 +1,6 @@
 // Starts the relay and the queue workers (P0-10a, ADR-012, architecture/23).
 import { PgBoss } from 'pg-boss';
+import { createCheckCodes } from '@labflow/db';
 import {
   createEmailOpener,
   createQueueConnection,
@@ -9,10 +10,11 @@ import {
 import { s3AnchorStore } from './anchor.js';
 import type { WorkerConfig } from './config.js';
 import { giveUpEmail, sendEmail, type EmailSender } from './email.js';
+import { giveUpReport, renderReport } from './report.js';
 import type { Logger } from './log.js';
 import { relayOnce, startRelay } from './relay.js';
 import { runJob, type JobHandler } from './run-job.js';
-import { EMAIL_QUEUE, MAINTENANCE_QUEUE, type UpkeepTopic } from './topics.js';
+import { EMAIL_QUEUE, MAINTENANCE_QUEUE, REPORT_QUEUE, type UpkeepTopic } from './topics.js';
 import { upkeepClock, upkeepHandler } from './upkeep.js';
 
 /**
@@ -48,6 +50,9 @@ export interface RunningWorker {
 
 const EMAIL_WORKERS = 5;
 const EMAIL_WORKERS_PER_LAB = 2;
+/** Drawing holds the processor, so a few at a time, and one lab can't take them all. */
+const REPORT_WORKERS = 2;
+const REPORT_WORKERS_PER_LAB = 1;
 const STOP_MS = 30_000;
 /** Upkeep needs a look every 30 seconds, not every 2. */
 const CLOCK_EVERY = 15;
@@ -87,6 +92,21 @@ export async function startWorker(options: WorkerOptions): Promise<RunningWorker
     giveUp: (job, jobId) => giveUpEmail(deps, job, jobId),
   };
 
+  const { reports } = options;
+  const report: JobHandler | null = reports && {
+    run: (job, jobId) =>
+      renderReport(
+        {
+          labs,
+          storage: reports.storage,
+          codes: createCheckCodes(reports.checkKey, reports.webUrl),
+        },
+        job,
+        jobId,
+      ),
+    giveUp: (job, jobId) => giveUpReport({ labs }, job, jobId),
+  };
+
   const upkeep = createUpkeep(queue);
   const maintenance = upkeepHandler({
     upkeep,
@@ -116,6 +136,19 @@ export async function startWorker(options: WorkerOptions): Promise<RunningWorker
       },
       (jobs) => Promise.all(jobs.map((job) => runJob(email, log, job))),
     );
+    if (report) {
+      await boss.work(
+        REPORT_QUEUE,
+        {
+          includeMetadata: true,
+          perJobResults: true,
+          pollingIntervalSeconds: pollSeconds,
+          localConcurrency: REPORT_WORKERS,
+          groupConcurrency: REPORT_WORKERS_PER_LAB,
+        },
+        (jobs) => Promise.all(jobs.map((job) => runJob(report, log, job))),
+      );
+    }
     await boss.work(
       MAINTENANCE_QUEUE,
       { includeMetadata: true, perJobResults: true, pollingIntervalSeconds: pollSeconds },

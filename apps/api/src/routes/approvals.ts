@@ -10,7 +10,7 @@ import {
   type ErrorCode,
   type ResponseOf,
 } from '@labflow/contracts';
-import { approvals } from '@labflow/db';
+import { approvals, reports, type CheckCodes } from '@labflow/db';
 import { AppError } from '../http/errors.js';
 import type { addRoute, LabContext, RouteDeps } from '../http/routes.js';
 import { visitView } from './results.js';
@@ -38,6 +38,7 @@ const orThrow = (refused: approvals.Refused | null): null => {
 export function registerApprovalRoutes(
   app: FastifyInstance,
   deps: RouteDeps,
+  codes: CheckCodes,
   add: typeof addRoute,
 ): void {
   add(app, deps, listApprovals, async ({ db, lab, query }) => {
@@ -58,15 +59,20 @@ export function registerApprovalRoutes(
     };
   });
 
-  add(app, deps, approveResults, async ({ db, lab, params: { visitId }, body }) =>
-    orThrow(await approvals.approve(db, visitId, body.step, body.tests, may(lab))),
-  );
+  add(app, deps, approveResults, async ({ db, lab, params: { visitId }, body }) => {
+    orThrow(await approvals.approve(db, visitId, body.step, body.tests, may(lab)));
+    // The results and the report that carries them go out together, or neither does.
+    if (body.step === 'approve') await reports.issueReport(db, visitId, codes);
+    return null;
+  });
 
   add(app, deps, releaseResults, async ({ db, params: { visitId }, body }) => {
     const refused = await approvals.release(db, visitId, body.tests);
     // Not this person's signature: the designated Doctor's.
     if (refused === 'unsigned') throw new AppError('DOCTOR_NOT_READY');
-    return orThrow(refused);
+    orThrow(refused);
+    await reports.issueReport(db, visitId, codes);
+    return null;
   });
 
   add(app, deps, returnResults, async ({ db, lab, params: { visitId }, body }) =>

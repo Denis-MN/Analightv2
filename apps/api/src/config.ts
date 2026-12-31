@@ -19,6 +19,8 @@ export interface ApiConfig {
   readonly authSecret: string;
   /** Seals emails for the worker, which holds only this one (SEC-C-45). */
   readonly outboxSecret: string;
+  /** Makes the code in a report's QR, and nothing else (security/49). */
+  readonly reportCheckKey: string;
   /** TOTP secret encryption keys, "id:secret,...", newest first. */
   readonly mfaKeys: string;
   readonly goTrueUrl: string;
@@ -91,6 +93,7 @@ const Env = z.object({
   LOG_LEVEL: z.enum(LEVELS).default('info'),
   AUTH_SECRET: z.string().min(32),
   OUTBOX_SECRET: z.string().min(32),
+  REPORT_CHECK_KEY: z.string().min(32),
   MFA_KEYS: z.string().min(34),
   GOTRUE_URL: z.url().default('http://localhost:9999'),
   GOTRUE_ADMIN_TOKEN: z.string().min(20),
@@ -115,6 +118,9 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): A
   if (e.OUTBOX_SECRET === e.AUTH_SECRET) {
     throw new Error('API settings invalid: OUTBOX_SECRET must not be AUTH_SECRET');
   }
+  if ([e.AUTH_SECRET, e.OUTBOX_SECRET].includes(e.REPORT_CHECK_KEY)) {
+    throw new Error('API settings invalid: REPORT_CHECK_KEY needs a value of its own');
+  }
   return {
     host: e.API_HOST,
     port: e.API_PORT,
@@ -124,6 +130,7 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): A
     logLevel: e.LOG_LEVEL,
     authSecret: e.AUTH_SECRET,
     outboxSecret: e.OUTBOX_SECRET,
+    reportCheckKey: e.REPORT_CHECK_KEY,
     mfaKeys: e.MFA_KEYS,
     goTrueUrl: e.GOTRUE_URL,
     goTrueAdminToken: e.GOTRUE_ADMIN_TOKEN,

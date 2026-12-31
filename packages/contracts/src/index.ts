@@ -20,6 +20,7 @@ export * from './bookings.js';
 export * from './visits.js';
 export * from './results.js';
 export * from './approvals.js';
+export * from './reports.js';
 export { hidesDirection, personName } from './text.js';
 export * from './files.js';
 export * from './lab-settings.js';

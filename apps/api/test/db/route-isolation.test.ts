@@ -5,7 +5,7 @@
 // The list comes from the route table. A new route with a record id fails here
 // until it has an entry below. The caller has every role in BOTH labs, so only the
 // lab in the address can stop them, not a missing permission.
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { sql, type SQL } from 'drizzle-orm';
@@ -279,6 +279,29 @@ const RECORDS: Readonly<Record<string, (lab: string, route: string) => Promise<s
     }
     return id;
   },
+  reportVersionId: async (lab) => {
+    // A released result, and the report of its visit.
+    const test = await RECORDS['orderTestId']?.(lab, 'amendResult');
+    const id = randomUUID();
+    await asOwner(
+      lab,
+      sql`WITH report AS (
+            INSERT INTO app.reports (tenant_id, visit_id, report_number)
+              SELECT ${lab}, o.visit_id, ${`RPT-${id}`} FROM app.order_tests t
+                JOIN app.orders o ON o.id = t.order_id WHERE t.id = ${test}
+              RETURNING id)
+          SELECT 1 FROM report`,
+    );
+    const ctx = { tenantId: lab, userId: caller, requestId: 'test-setup' };
+    await ownerDb.withTenant(ctx, (tx) =>
+      tx.execute(sql`INSERT INTO app.report_versions (id, tenant_id, report_id, version_no, interim,
+                            amended, snapshot, check_hash, issued_by)
+                     SELECT ${id}, ${lab}, r.id, 1, false, false, '{}',
+                            ${randomBytes(32).toString('hex')}, ${caller}
+                       FROM app.reports r WHERE r.report_number = ${`RPT-${id}`}`),
+    );
+    return id;
+  },
   visitId: async (lab, route) => {
     const visit = await addVisit(lab);
     if (route.endsWith('RequestForm')) {
@@ -421,6 +444,8 @@ async function everythingIn(lab: string): Promise<unknown> {
     'app.result_approvals',
     'app.result_returns',
     'app.result_withdrawals',
+    'app.reports',
+    'app.report_versions',
     'audit.audit_events',
   ]) {
     const [name, relation] = table.split('.') as [string, string];

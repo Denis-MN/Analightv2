@@ -233,6 +233,8 @@ services:
       SWEEP_SECRET_KEY: ${SWEEP_SECRET_KEY:?run pnpm prod:up}
       ERASE_ACCESS_KEY: ${ERASE_ACCESS_KEY:?run pnpm prod:up}
       ERASE_SECRET_KEY: ${ERASE_SECRET_KEY:?run pnpm prod:up}
+      REPORTS_ACCESS_KEY: ${REPORTS_ACCESS_KEY:?run pnpm prod:up}
+      REPORTS_SECRET_KEY: ${REPORTS_SECRET_KEY:?run pnpm prod:up}
       ANCHOR_ACCESS_KEY: ${ANCHOR_ACCESS_KEY:?run pnpm prod:up}
       ANCHOR_SECRET_KEY: ${ANCHOR_SECRET_KEY:?run pnpm prod:up}
 
@@ -261,6 +263,7 @@ services:
       GOTRUE_ADMIN_TOKEN: ${GOTRUE_ADMIN_TOKEN:?run pnpm prod:up}
       AUTH_SECRET: ${AUTH_SECRET:?run pnpm prod:up}
       OUTBOX_SECRET: ${OUTBOX_SECRET:?run pnpm prod:up}
+      REPORT_CHECK_KEY: ${REPORT_CHECK_KEY:?run pnpm prod:up}
       MFA_KEYS: ${MFA_KEYS:?run pnpm prod:up}
       S3_ENDPOINT: https://objectstore:9000
       S3_REGION: ke-local-1
@@ -327,6 +330,11 @@ services:
       SWEEP_SECRET_KEY: ${SWEEP_SECRET_KEY}
       ERASE_ACCESS_KEY: ${ERASE_ACCESS_KEY}
       ERASE_SECRET_KEY: ${ERASE_SECRET_KEY}
+      REPORTS_ACCESS_KEY: ${REPORTS_ACCESS_KEY}
+      REPORTS_SECRET_KEY: ${REPORTS_SECRET_KEY}
+      REPORT_CHECK_KEY: ${REPORT_CHECK_KEY}
+      # For the address in a report's QR.
+      WEB_ORIGINS: http://localhost:8080
       ANCHOR_ENDPOINT: https://objectstore:9000
       ANCHOR_REGION: ke-local-1
       ANCHOR_BUCKET: labflow-anchors
