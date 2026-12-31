@@ -12,54 +12,29 @@ const WEIGHTS = {
 } as const;
 export type Weight = keyof typeof WEIGHTS;
 /** The first one that has the letter draws it. */
-const SETS = ['latin', 'latin-ext', 'greek', 'vietnamese', 'cyrillic'] as const;
+const SETS = ['latin', 'latin-ext', 'greek', 'vietnamese', 'cyrillic', 'signs'] as const;
 
 const files = new URL('files/', import.meta.resolve('@fontsource/inter/package.json'));
+/** Our own cut of Inter, for what those files leave out: ≥, ≤ and 10⁹ (fonts/README.md). */
+const ours = new URL('../fonts/', import.meta.url);
 const bytes = new Map<string, Buffer>();
 /** `name` is a weight and a set, "bold/greek". */
 export function fontFile(name: string): Buffer {
   let file = bytes.get(name);
   if (!file) {
     const [weight, set] = name.split('/') as [Weight, string];
-    file = readFileSync(new URL(`inter-${set}-${WEIGHTS[weight]}.woff`, files)); // prettier-ignore
+    file = readFileSync(new URL(`inter-${set}-${WEIGHTS[weight]}.woff`, set === 'signs' ? ours : files)); // prettier-ignore
     bytes.set(name, file);
   }
   return file;
 }
 
-// Inter's files have none of these. Said in other words, never left out: "< 5" where
-// the lab wrote "≤ 5" would be another result.
-const RAISED = '⁰¹²³⁴⁵⁶⁷⁸⁹';
-const LOWERED = '₀₁₂₃₄₅₆₇₈₉';
-const OTHER_WORDS: Readonly<Record<string, string>> = {
-  '≥': '>=',
-  '≤': '<=',
-  '≠': '!=',
-  '≈': '~',
-  '→': '->',
-  '←': '<-',
-  '−': '-',
-  '‑': '-',
-  '\t': ' ',
-  '✓': 'Yes',
-};
 /** Printed for a letter no file has, so a gap is seen. */
 const UNKNOWN = '\uFFFD';
 
 /** What will be printed for this text. */
 export function printable(text: string): string {
-  return (
-    text
-      .normalize('NFC')
-      // 10⁹ is 10^9. A single ¹, ² or ³, as in m², is in the files.
-      .replace(/⁻?[⁰¹²³⁴⁵⁶⁷⁸⁹]+/gu, (s) =>
-        /^[¹²³]$/u.test(s)
-          ? s
-          : `^${Array.from(s, (c) => (c === '⁻' ? '-' : String(RAISED.indexOf(c)))).join('')}`,
-      )
-      .replace(/[₀-₉]/gu, (c) => String(LOWERED.indexOf(c)))
-      .replace(/[≥≤≠≈→←−‑\t✓]/gu, (c) => OTHER_WORDS[c] ?? c)
-  );
+  return text.normalize('NFC').replaceAll('\t', ' ');
 }
 
 export interface Piece {
