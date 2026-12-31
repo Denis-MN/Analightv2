@@ -1,19 +1,22 @@
 // One patient's visits, on their page (W-04). REQ-PAT-03, SEC-C-51.
-// Reports and how far each visit is come with results (P1-09 to P1-11).
+// Each visit opens its own page, where its report is.
 import { useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { priceLabel } from '../../shared/data/catalogue.js';
 import { INVOICE_STATUS, patientVisitsQuery } from '../../shared/data/visits.js';
 import { useCleared } from '../../shared/lib/hooks.js';
 import { dayOf } from '../../shared/lib/labels.js';
 import { actionError } from '../../shared/lib/step-up.js';
 import { LinkButton } from '../../shared/ui/button.js';
-import { Badge, Card, ErrorNote } from '../../shared/ui/surface.js';
+import { Badge, Card, ErrorNote, textLink } from '../../shared/ui/surface.js';
 
 export function PatientVisits({
   labId,
+  labSlug,
   patientId,
 }: {
   readonly labId: string;
+  readonly labSlug: string;
   readonly patientId: string;
 }) {
   const cleared = useCleared();
@@ -39,8 +42,14 @@ export function PatientVisits({
                       <span className="font-mono">{v.collected.time}</span>
                     </span>
                     <span className="text-small text-muted">
-                      <span className="font-mono">{v.visitNumber}</span> ·{' '}
-                      <span className="font-mono">{v.invoice.invoiceNumber}</span>
+                      <Link
+                        to="/l/$labSlug/visits/$visitId"
+                        params={{ labSlug, visitId: v.id }}
+                        className={`font-mono ${textLink}`}
+                      >
+                        {v.visitNumber}
+                      </Link>{' '}
+                      · <span className="font-mono">{v.invoice.invoiceNumber}</span>
                     </span>
                     <ul aria-label="Tests" className="flex flex-wrap gap-1">
                       {v.orders.map((o) => (

@@ -444,6 +444,14 @@ const ApprovalsPage = lazyRouteComponent(
   () => import('../features/approvals/approvals-page.js'),
   'ApprovalsPage',
 );
+const VisitReport = lazyRouteComponent(
+  () => import('../features/reports/visit-report.js'),
+  'VisitReport',
+);
+const CheckPage = lazyRouteComponent(
+  () => import('../features/reports/check-page.js'),
+  'CheckPage',
+);
 const VisitPage = lazyRouteComponent(() => import('../features/orders/visit-page.js'), 'VisitPage');
 const CataloguePage = lazyRouteComponent(
   () => import('../features/catalogue/catalogue-page.js'),
@@ -495,7 +503,13 @@ const patientRoute = createRoute({
         patientId={patientId}
         below={
           <Later>
-            {can('orders.read') && <PatientVisits labId={active.lab.id} patientId={patientId} />}
+            {can('orders.read') && (
+              <PatientVisits
+                labId={active.lab.id}
+                labSlug={active.lab.slug}
+                patientId={patientId}
+              />
+            )}
             {can('bookings.read') && (
               <PatientBookings labId={active.lab.id} patientId={patientId} />
             )}
@@ -569,12 +583,31 @@ const visitRoute = createRoute({
   component: function OneVisit() {
     const active = useLab();
     const { visitId } = visitRoute.useParams();
-    return useCan()('orders.read') ? (
+    const can = useCan();
+    return can('orders.read') ? (
       <Later>
-        <VisitPage key={visitId} active={active} visitId={visitId} />
+        <VisitPage
+          key={visitId}
+          active={active}
+          visitId={visitId}
+          report={can('reports.read') && <VisitReport active={active} visitId={visitId} />}
+        />
       </Later>
     ) : (
       <NoAccess />
+    );
+  },
+});
+// The address in a report's QR (P-10, REQ-REP-06). For anyone, signed in or not.
+const checkRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/r/$code',
+  component: function Check() {
+    const { code } = checkRoute.useParams();
+    return (
+      <Suspense fallback={null}>
+        <CheckPage key={code} code={code} />
+      </Suspense>
     );
   },
 });
@@ -790,6 +823,7 @@ const routeTree = rootRoute.addChildren([
   inviteRoute,
   confirmEmailRoute,
   cancelEmailRoute,
+  checkRoute,
   signedInRoute.addChildren([
     labsRoute,
     mfaRoute,
