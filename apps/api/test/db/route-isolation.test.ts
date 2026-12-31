@@ -192,6 +192,14 @@ async function optInDoctor(lab: string): Promise<string> {
   return user;
 }
 
+const PAID = {
+  amount: '10',
+  method: 'cash',
+  reference: null,
+  // Yesterday in UTC, so never later than today in the lab.
+  paidOn: new Date(Date.now() - 86_400_000).toISOString().slice(0, 10),
+};
+
 /** Makes a real record of the lab for each kind of id a path can hold. */
 const RECORDS: Readonly<Record<string, (lab: string, route: string) => Promise<string>>> = {
   membershipId: async (lab, route) => {
@@ -248,6 +256,28 @@ const RECORDS: Readonly<Record<string, (lab: string, route: string) => Promise<s
     const visit = await addVisit(lab);
     const [order] = await asOwner(lab, sql`SELECT id FROM app.orders WHERE visit_id = ${visit}`);
     return String(order?.['id']);
+  },
+  invoiceId: async (lab) => {
+    const visit = await addVisit(lab);
+    const [invoice] = await asOwner(
+      lab,
+      sql`SELECT id FROM app.invoices WHERE visit_id = ${visit}`,
+    );
+    return String(invoice?.['id']);
+  },
+  // Of the invoice made just before it, which is the lab's newest.
+  lineId: async (lab) => {
+    const [newest] = await asOwner(
+      lab,
+      sql`SELECT id FROM app.invoice_lines ORDER BY created_at DESC LIMIT 1`,
+    );
+    return String(newest?.['id']);
+  },
+  paymentId: async (lab) => {
+    const invoice = (await RECORDS['invoiceId']?.(lab, 'voidPayment')) ?? '';
+    const paid = await ask('POST', `/labs/${lab}/invoices/${invoice}/payments`, PAID, true);
+    expect(paid.statusCode, paid.body).toBe(201);
+    return paid.json<{ id: string }>().id;
   },
   orderTestId: async (lab, route) => {
     const visit = await addVisit(lab);
@@ -379,6 +409,11 @@ const BODIES: Record<string, object> = {
   arriveBooking: {},
   cancelBooking: { reason: 'Synthetic reason' },
   cancelOrder: { reason: 'Synthetic reason' },
+  setLinePrice: { price: '50', reason: 'Synthetic reason' },
+  setDiscount: { discount: { kind: 'percent', value: '5', label: 'Synthetic' } },
+  recordPayment: PAID,
+  voidPayment: { reason: 'Synthetic reason' },
+  cancelInvoice: { reason: 'Synthetic reason' },
   eraseRequestForm: { reason: 'Synthetic reason' },
   setResult: { version: 0, value: '5', note: null, confirmed: false },
   amendResult: { version: 1, value: '6', note: null, reason: 'Synthetic', confirmed: false },
@@ -439,6 +474,8 @@ async function everythingIn(lab: string): Promise<unknown> {
     'app.order_tests',
     'app.invoices',
     'app.invoice_lines',
+    'app.invoice_adjustments',
+    'app.payments',
     'app.visit_request_forms',
     'app.result_versions',
     'app.result_approvals',

@@ -202,6 +202,25 @@ const SAMPLES: Readonly<Record<string, () => readonly Sample[]>> = {
   ],
   getVisit: () => [{ params: { visitId } }],
   listPatientVisits: () => [{ params: { patientId } }],
+  getInvoice: () => [{ params: { invoiceId } }],
+  // The next role is asked the same things, so the invoice stays open.
+  setLinePrice: () => [
+    { params: { invoiceId, lineId: randomUUID() }, body: { price: '1', reason: 'Synthetic' }, status: 404 },
+  ], // prettier-ignore
+  setDiscount: () => [{ params: { invoiceId }, body: { discount: null } }],
+  recordPayment: () => [
+    {
+      params: { invoiceId },
+      body: { amount: '9999', method: 'cash', reference: null, paidOn: '2026-01-02' },
+      status: 400,
+    },
+  ],
+  voidPayment: () => [
+    { params: { paymentId: randomUUID() }, body: { reason: 'Synthetic reason' }, status: 404 },
+  ],
+  cancelInvoice: () => [
+    { params: { invoiceId: randomUUID() }, body: { reason: 'Synthetic reason' }, status: 404 },
+  ],
   // Tested with a form on the visit in visits.test.ts. It holds no result.
   getRequestForm: () => [{ params: { visitId }, status: 404 }],
   setRequestForm: () => [{ params: { visitId }, body: { image: 'AAAA' }, status: 400 }],
@@ -249,6 +268,7 @@ let itemId = '';
 let providerId = '';
 let bookingId = '';
 let visitId = '';
+let invoiceId = '';
 let reportFile = '';
 let invoiceFile = '';
 
@@ -386,6 +406,8 @@ beforeAll(async () => {
   });
   expect(ordered.statusCode, ordered.body).toBe(201);
   visitId = ordered.json<{ id: string }>().id;
+  const [n] = await asOwner(sql`SELECT id FROM app.invoices WHERE visit_id = ${visitId}`);
+  invoiceId = String(n?.['id']);
   for (const seed of Object.values(RESULT_TABLES)) await seed(lab);
 });
 afterAll(async () => {

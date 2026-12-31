@@ -10,6 +10,7 @@ import type { FileStorage } from '../files/storage.js';
 import type { Pictures } from '../pictures/client.js';
 import { registerApprovalPolicyRoutes } from './approval-policy.js';
 import { registerApprovalRoutes } from './approvals.js';
+import { registerBillingRoutes } from './billing.js';
 import { registerBookingRoutes } from './bookings.js';
 import { registerReportRoutes } from './reports.js';
 import { registerRequestFormRoutes } from './request-forms.js';
@@ -60,6 +61,7 @@ export function registerRoutes(
   registerCatalogRoutes(app, deps, identity.email, add);
   registerBookingRoutes(app, deps, identity.email, add);
   registerVisitRoutes(app, deps, identity.checkCodes, add);
+  registerBillingRoutes(app, deps, add);
   registerResultRoutes(app, deps, identity.email, add);
   registerApprovalRoutes(app, deps, identity.checkCodes, add);
   registerReportRoutes(app, deps, identity, storage, add);

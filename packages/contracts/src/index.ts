@@ -18,6 +18,7 @@ export * from './catalog-import.js';
 export * from './catalog.js';
 export * from './bookings.js';
 export * from './visits.js';
+export * from './billing.js';
 export * from './results.js';
 export * from './approvals.js';
 export * from './reports.js';

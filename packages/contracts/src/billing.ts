@@ -1,0 +1,197 @@
+// One patient invoice: prices, discount, payments, void and cancel (P1-12a).
+// REQ-FIN-02, REQ-FIN-04 to 07, REQ-PRV-04. Screen: W-15.
+//
+// Everyone with billing.read sees these answers. They hold test names and prices, and
+// never a result (REQ-ACC-23). The server works out every sum.
+import { z } from 'zod';
+import { PROVIDER_KINDS } from './providers.js';
+import { defineRoute } from './routes.js';
+import { line } from './text.js';
+import { INVOICE_STATUSES } from './visits.js';
+
+export const PAYMENT_METHODS = ['cash', 'mpesa', 'card', 'bank'] as const;
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+/** A payment may be dated up to this many days before its invoice: paid ahead. */
+export const PAID_AHEAD_DAYS = 31;
+
+const money = z.string().regex(/^\d{1,12}\.\d{2}$/);
+/** What a person types: whole shillings, or with one or two decimals. */
+const typedMoney = z.string().regex(/^\d{1,8}(\.\d{1,2})?$/);
+const moreThanZero = typedMoney.refine((s) => Number(s) > 0, 'more than zero');
+const why = line(200).pipe(z.string().min(3));
+const stamp = { at: z.iso.datetime(), by: z.string().nullable(), reason: z.string() };
+
+const invoice = z.strictObject({
+  id: z.uuid(),
+  invoiceNumber: z.string(),
+  /** Overdue from the day after the due date, for as long as anything is owed. */
+  status: z.enum(INVOICE_STATUSES),
+  visit: z.strictObject({ id: z.uuid(), visitNumber: z.string() }),
+  patient: z.strictObject({ id: z.uuid(), patientNumber: z.string(), fullName: z.string() }),
+  /** null: the patient pays. */
+  billTo: z
+    .strictObject({
+      providerId: z.uuid(),
+      name: z.string(),
+      kind: z.enum(PROVIDER_KINDS),
+      memberNumber: z.string().nullable(),
+    })
+    .nullable(),
+  issueDate: z.iso.date(),
+  /** null: on credit. */
+  dueDate: z.iso.date().nullable(),
+  lines: z.array(
+    z.strictObject({
+      id: z.uuid(),
+      /** The catalogue's category, to group by. */
+      category: z.string(),
+      code: z.string(),
+      name: z.string(),
+      isPackage: z.boolean(),
+      /** The catalogue's price on the day it was ordered. */
+      listPrice: money,
+      price: money,
+      /** Who agreed another price for this invoice, and why (REQ-FIN-04). */
+      changed: z.strictObject(stamp).nullable(),
+      /** Its order is cancelled, so it doesn't count (D-114). */
+      cancelled: z.boolean(),
+    }),
+  ),
+  subtotal: money,
+  discount: z
+    .strictObject({
+      kind: z.enum(['percent', 'amount']),
+      value: money,
+      label: z.string(),
+      at: z.iso.datetime(),
+      by: z.string().nullable(),
+      /** What comes off. Never more than the subtotal. */
+      amount: money,
+    })
+    .nullable(),
+  total: money,
+  paid: money,
+  balance: money,
+  /** Oldest first, voided ones too (REQ-FIN-06). */
+  payments: z.array(
+    z.strictObject({
+      id: z.uuid(),
+      amount: money,
+      method: z.enum(PAYMENT_METHODS),
+      reference: z.string().nullable(),
+      paidOn: z.iso.date(),
+      recordedAt: z.iso.datetime(),
+      recordedBy: z.string().nullable(),
+      voided: z.strictObject(stamp).nullable(),
+    }),
+  ),
+  cancelled: z.strictObject(stamp).nullable(),
+});
+
+const INVOICE = '/labs/:labId/invoices/:invoiceId';
+const adjusts = { kind: 'lab', permission: 'billing.adjust' } as const;
+
+export const getInvoice = defineRoute({
+  id: 'getInvoice',
+  method: 'GET',
+  path: INVOICE,
+  summary:
+    'One patient invoice: lines, discount, payments and what is still owed. Never a result. Every look is recorded (SEC-B-15).',
+  access: { kind: 'lab', permission: 'billing.read' },
+  recordsView: true,
+  response: invoice,
+});
+
+export const setLinePrice = defineRoute({
+  id: 'setLinePrice',
+  method: 'PUT',
+  path: `${INVOICE}/lines/:lineId/price`,
+  summary:
+    'Another price for one line of this invoice, with a reason. The catalogue never changes (REQ-FIN-04, REQ-PRV-04). INVOICE_PAID once anything is paid, INVOICE_STATE_CONFLICT when the invoice or the order is cancelled.',
+  access: adjusts,
+  body: z.strictObject({ price: typedMoney, reason: why }),
+  status: 204,
+  response: z.null(),
+});
+
+export const setDiscount = defineRoute({
+  id: 'setDiscount',
+  method: 'PUT',
+  path: `${INVOICE}/discount`,
+  summary:
+    'The discount on this invoice, as a percentage or an amount, with its name. null takes it off. It never makes the total less than 0 (REQ-FIN-04). Refused as for a price.',
+  access: adjusts,
+  body: z.strictObject({
+    discount: z
+      .discriminatedUnion('kind', [
+        z.strictObject({
+          kind: z.literal('percent'),
+          value: moreThanZero.refine((s) => Number(s) <= 100, 'at most 100'),
+          label: why,
+        }),
+        z.strictObject({ kind: z.literal('amount'), value: moreThanZero, label: why }),
+      ])
+      .nullable(),
+  }),
+  status: 204,
+  response: z.null(),
+});
+
+export const recordPayment = defineRoute({
+  id: 'recordPayment',
+  method: 'POST',
+  path: `${INVOICE}/payments`,
+  summary:
+    'Writes down what the patient paid, all of it or a part (REQ-FIN-05). An M-Pesa payment needs its code, and a code pays once in a lab. Never more than is owed. INVOICE_ON_CREDIT when a provider pays. The Idempotency-Key stops a double.',
+  access: { kind: 'lab', permission: 'billing.payments.record' },
+  idempotent: true,
+  body: z
+    .strictObject({
+      amount: moreThanZero,
+      method: z.enum(PAYMENT_METHODS),
+      /** The M-Pesa code, or the number on the slip or receipt. */
+      reference: line(60).nullable(),
+      /** In the lab's time zone. Not later than today. */
+      paidOn: z.iso.date(),
+    })
+    .refine((p) => p.method !== 'mpesa' || /^[A-Za-z0-9]{8,12}$/.test(p.reference ?? ''), {
+      path: ['reference'],
+      error: 'an M-Pesa code',
+    }),
+  status: 201,
+  response: z.strictObject({ id: z.uuid() }),
+});
+
+export const voidPayment = defineRoute({
+  id: 'voidPayment',
+  method: 'POST',
+  path: '/labs/:labId/payments/:paymentId/void',
+  summary:
+    'Voids a payment, with a reason. It stays in the history, and the invoice owes it again (REQ-FIN-06). PAYMENT_VOIDED when someone already did. Fresh MFA (REQ-ACC-16).',
+  access: { kind: 'lab', permission: 'billing.payments.void' },
+  stepUp: true,
+  body: z.strictObject({ reason: why }),
+  status: 204,
+  response: z.null(),
+});
+
+export const cancelInvoice = defineRoute({
+  id: 'cancelInvoice',
+  method: 'POST',
+  path: `${INVOICE}/cancel`,
+  summary:
+    'Cancels an invoice nothing is paid on, for good, with a reason. The orders stay on the visit (REQ-FIN-07). INVOICE_PAID when anything is paid.',
+  access: { kind: 'lab', permission: 'billing.cancel' },
+  body: z.strictObject({ reason: why }),
+  status: 204,
+  response: z.null(),
+});
+
+export const BILLING_ROUTES = [
+  getInvoice,
+  setLinePrice,
+  setDiscount,
+  recordPayment,
+  voidPayment,
+  cancelInvoice,
+] as const;

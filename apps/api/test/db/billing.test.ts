@@ -1,0 +1,440 @@
+// One patient invoice against Postgres (P1-12a). REQ-FIN-02, REQ-FIN-04 to 07,
+// REQ-PRV-04, REQ-ACC-16, SEC-B-15. Synthetic people only (D-45, D-73).
+import { randomUUID } from 'node:crypto';
+import type { LightMyRequestResponse } from 'fastify';
+import { sql, type SQL } from 'drizzle-orm';
+import { describe, expect, it } from 'vitest';
+import type { getInvoice, getVisit, ResponseOf } from '@labflow/contracts';
+import { asOwner, call, code, daysAgo, db, join, pointers, setUp, useBench } from './bench.js';
+
+useBench();
+
+type Invoice = ResponseOf<typeof getInvoice>;
+const reason = 'Synthetic reason';
+const key = (): string => `test-key-${randomUUID()}`;
+
+/** A visit of two tests for 100.00 each, and Finance. */
+async function billed(mode: 'cash' | 'credit' = 'cash') {
+  const lab = await setUp();
+  const finance = await join(lab.lab, 'finance_officer');
+  const second = await lab.addTest('TST-2');
+  const [provider] = await asOwner(
+    lab.lab,
+    sql`INSERT INTO app.providers (tenant_id, name, kind, terms_days, created_by)
+        VALUES (${lab.lab}, 'Test Provider 1', 'clinic', 30, ${finance}) RETURNING id`,
+  );
+  const providerId = String(provider?.['id']);
+  let visitId = '';
+  if (mode === 'cash') visitId = await lab.order([lab.itemId, second]);
+  else {
+    const body = {
+      patientId: lab.patientId,
+      bookingId: null,
+      requester: { kind: 'self' },
+      collected: { date: '2026-01-02', time: '08:15' },
+      payment: { mode, providerId, memberNumber: 'TST-0001', keepFromRequester: false },
+      items: [lab.itemId, second].map((itemId) => ({
+        itemId,
+        specimens: [{ testId: itemId, specimen: 'Serum' }],
+      })),
+      expectedTotal: '200.00',
+    };
+    const r = await call(lab.desk, 'POST', `/labs/${lab.lab}/visits`, body, key());
+    expect(r.statusCode, r.body).toBe(201);
+    visitId = r.json<{ id: string }>().id;
+  }
+  const visit = async () =>
+    (await lab.get(`visits/${visitId}`)).json<ResponseOf<typeof getVisit>>();
+  const { invoice, orders } = await visit();
+  const url = `/labs/${lab.lab}/invoices/${invoice.id}`;
+  const get = async (as = finance): Promise<Invoice> => {
+    const r = await call(as, 'GET', url);
+    expect(r.statusCode, r.body).toBe(200);
+    return r.json<Invoice>();
+  };
+  const lines = (await get()).lines.map((l) => l.id);
+  const price = (line: number, to: string, as = finance) =>
+    call(as, 'PUT', `${url}/lines/${lines[line] ?? ''}/price`, { price: to, reason });
+  const discount = (to: object | null, as = finance) =>
+    call(as, 'PUT', `${url}/discount`, { discount: to });
+  const pay = (amount: string, more: object = {}, as = lab.desk, sent = key()) =>
+    call(as, 'POST', `${url}/payments`, { amount, method: 'cash', reference: null, paidOn: daysAgo(0), ...more }, sent); // prettier-ignore
+  const paid = async (amount: string, more: object = {}): Promise<string> => {
+    const r = await pay(amount, more);
+    expect(r.statusCode, r.body).toBe(201);
+    return r.json<{ id: string }>().id;
+  };
+  const voids = (id: string, as = finance, mfaAge = 0) =>
+    call(as, 'POST', `/labs/${lab.lab}/payments/${id}/void`, { reason }, undefined, mfaAge);
+  const cancel = (as = finance, why = reason) => call(as, 'POST', `${url}/cancel`, { reason: why });
+  const cancelOrder = (order: number) =>
+    call(lab.technician, 'POST', `/labs/${lab.lab}/orders/${orders[order]?.id ?? ''}/cancel`, { reason }); // prettier-ignore
+  /** As the API's own role. */
+  const as = (query: SQL) =>
+    db.withTenant({ tenantId: lab.lab, userId: finance, requestId: 'test-app' }, (tx) =>
+      tx.execute(query),
+    );
+  /** Moves the invoice back, as if it was made that many days ago. */
+  const age = (days: number) =>
+    asOwner(
+      lab.lab,
+      sql`UPDATE app.invoices SET issue_date = issue_date - ${days}::int,
+                 due_date = due_date - ${days}::int WHERE id = ${invoice.id}`,
+    );
+  // prettier-ignore
+  return { ...lab, finance, providerId, visitId, visit, invoice, url, get, price, discount, pay, paid, voids, cancel, cancelOrder, as, age };
+}
+const answer = (r: LightMyRequestResponse) => [r.statusCode, code(r)];
+
+describe('an invoice (REQ-FIN-02)', () => {
+  it('says what was ordered, by category, and what is owed. Every look is recorded', async () => {
+    const { lab, finance, get, visitId, patientId, invoice } = await billed();
+    const n = await get();
+    expect(n).toMatchObject({
+      id: invoice.id,
+      invoiceNumber: invoice.invoiceNumber,
+      status: 'pending',
+      visit: { id: visitId },
+      patient: { id: patientId, patientNumber: 'TST-0001' },
+      billTo: null,
+      issueDate: daysAgo(0),
+      dueDate: daysAgo(-7),
+      subtotal: '200.00',
+      discount: null,
+      total: '200.00',
+      paid: '0.00',
+      balance: '200.00',
+      payments: [],
+      cancelled: null,
+    });
+    expect(n.lines).toEqual(
+      ['TST-1', 'TST-2'].map((c) => ({
+        id: expect.any(String) as string,
+        category: 'Synthetic',
+        code: c,
+        name: `Synthetic ${c}`,
+        isPackage: false,
+        listPrice: '100.00',
+        price: '100.00',
+        changed: null,
+        cancelled: false,
+      })),
+    );
+    const [look] = await asOwner(
+      lab,
+      sql`SELECT entity_type, entity_id, actor_user_id FROM audit.audit_events
+           WHERE action = 'read.get_invoice' ORDER BY seq LIMIT 1`,
+    );
+    expect(look).toEqual({
+      entity_type: 'invoice',
+      entity_id: invoice.id,
+      actor_user_id: finance,
+    });
+  });
+
+  it('names the provider that pays a credit visit, which has no due date here', async () => {
+    const { get, providerId } = await billed('credit');
+    expect(await get()).toMatchObject({
+      billTo: {
+        providerId,
+        name: 'Test Provider 1',
+        kind: 'clinic',
+        memberNumber: 'TST-0001',
+      },
+      dueDate: null,
+      status: 'pending',
+    });
+  });
+
+  it('is overdue the day after its due date, until all of it is paid', async () => {
+    const { get, visit, age, paid } = await billed();
+    await age(7);
+    expect(await get()).toMatchObject({ status: 'pending', dueDate: daysAgo(0) });
+    await age(1);
+    expect((await get()).status).toBe('overdue');
+    expect((await visit()).invoice.status).toBe('overdue');
+    await paid('50');
+    expect((await get()).status).toBe('overdue');
+    await paid('150');
+    expect((await get()).status).toBe('paid');
+  });
+});
+
+describe('prices and discounts (REQ-FIN-04, REQ-PRV-04)', () => {
+  it('change this invoice only, and say who and why', async () => {
+    const { lab, finance, itemId, get, price, discount } = await billed('credit');
+    expect((await price(0, '80.5')).statusCode).toBe(204);
+    const one = await get();
+    expect(one).toMatchObject({ subtotal: '180.50', total: '180.50', balance: '180.50' });
+    expect(one.lines[0]).toMatchObject({
+      listPrice: '100.00',
+      price: '80.50',
+      changed: { by: 'Test User 1', reason },
+    });
+    expect(one.lines[1]?.changed).toBeNull();
+    const prices = await asOwner(
+      lab,
+      sql`SELECT amount::text AS amount FROM app.catalog_prices WHERE catalog_item_id = ${itemId}`,
+    );
+    expect(prices).toEqual([{ amount: '100.00' }]);
+
+    const five = { kind: 'percent', value: '5', label: 'Synthetic loyalty' };
+    expect((await discount(five)).statusCode).toBe(204);
+    // 9.025, to the cent.
+    expect(await get()).toMatchObject({
+      subtotal: '180.50',
+      discount: { ...five, value: '5.00', amount: '9.03', by: 'Test User 1' },
+      total: '171.47',
+    });
+    // It follows the price.
+    await price(0, '100');
+    expect(await get()).toMatchObject({ discount: { amount: '10.00' }, total: '190.00' });
+    expect((await get()).lines[0]?.changed).toBeNull();
+    await discount(null);
+    expect(await get()).toMatchObject({ discount: null, total: '200.00' });
+
+    // Before and after, in the activity log.
+    const [log] = await asOwner(
+      lab,
+      sql`SELECT changes->'price' AS price, actor_user_id FROM audit.audit_events
+           WHERE entity_type = 'invoice_lines' AND action = 'update' ORDER BY seq LIMIT 1`,
+    );
+    expect(log).toEqual({ price: [100, 80.5], actor_user_id: finance });
+  });
+
+  it('never make the total less than 0. Nothing owed is paid', async () => {
+    const { get, discount, price, cancelOrder } = await billed();
+    await discount({ kind: 'amount', value: '500', label: 'Synthetic gift' });
+    expect(await get()).toMatchObject({
+      discount: { value: '500.00', amount: '200.00' },
+      total: '0.00',
+      status: 'paid',
+    });
+    // Nothing was paid, so an order can still go.
+    expect((await cancelOrder(0)).statusCode).toBe(204);
+    expect(await get()).toMatchObject({ subtotal: '100.00', total: '0.00' });
+    expect(answer(await price(0, '1'))).toEqual([409, 'INVOICE_STATE_CONFLICT']);
+    await discount(null);
+    expect((await price(1, '0')).statusCode).toBe(204);
+    expect(await get()).toMatchObject({ total: '0.00', discount: null });
+  });
+
+  it('refuse what makes no sense, and anyone who may not', async () => {
+    const { lab, desk, technician, get, price, discount, url } = await billed();
+    const before = await get();
+    for (const to of ['-1', '1.234', '', 'x', '123456789']) {
+      expect((await price(0, to)).statusCode, to).toBe(400);
+    }
+    for (const to of [
+      { kind: 'percent', value: '101', label: 'Synthetic' },
+      { kind: 'percent', value: '0', label: 'Synthetic' },
+      { kind: 'amount', value: '0.00', label: 'Synthetic' },
+      { kind: 'amount', value: '5', label: ' ' },
+    ]) {
+      expect((await discount(to)).statusCode, JSON.stringify(to)).toBe(400);
+    }
+    const manager = await join(lab, 'lab_manager');
+    for (const as of [desk, technician, manager]) {
+      expect((await price(0, '1', as)).statusCode).toBe(403);
+      expect((await discount(null, as)).statusCode).toBe(403);
+    }
+    // A line of another invoice.
+    const other = await billed();
+    const theirs = (await other.get()).lines[0]?.id ?? '';
+    const finance = await join(lab, 'finance_officer');
+    const crossed = await call(finance, 'PUT', `${url}/lines/${theirs}/price`, { price: '1', reason }); // prettier-ignore
+    expect(crossed.statusCode).toBe(404);
+    expect(await get()).toEqual(before);
+  });
+});
+
+describe('payments (REQ-FIN-05)', () => {
+  it('two parts make it paid. An order or a price can no longer change', async () => {
+    const { get, visit, paid, price, discount, cancelOrder, cancel } = await billed();
+    await paid('50');
+    expect(await get()).toMatchObject({ status: 'partially_paid', paid: '50.00', balance: '150.00' }); // prettier-ignore
+    expect((await visit()).invoice).toMatchObject({ status: 'partially_paid', paid: '50.00' });
+    expect(answer(await price(0, '1'))).toEqual([409, 'INVOICE_PAID']);
+    expect(answer(await discount(null))).toEqual([409, 'INVOICE_PAID']);
+    expect(answer(await cancel())).toEqual([409, 'INVOICE_PAID']);
+    expect(answer(await cancelOrder(0))).toEqual([409, 'ORDER_PAID']);
+    await paid('150.00', { method: 'mpesa', reference: 'tst0000001', paidOn: daysAgo(1) });
+    const n = await get();
+    expect(n).toMatchObject({ status: 'paid', paid: '200.00', balance: '0.00' });
+    expect(n.payments[1]).toEqual({
+      id: expect.any(String) as string,
+      amount: '150.00',
+      method: 'mpesa',
+      reference: 'TST0000001',
+      paidOn: daysAgo(1),
+      recordedAt: expect.any(String) as string,
+      recordedBy: 'Test User 1',
+      voided: null,
+    });
+  });
+
+  it('never take more than is owed, also from two people at once', async () => {
+    const { get, pay } = await billed();
+    const more = await pay('200.01');
+    expect([more.statusCode, pointers(more)]).toEqual([400, [['/body/amount', 'over_balance']]]);
+    const both = await Promise.all([pay('200'), pay('200')]);
+    expect(both.map((r) => r.statusCode).sort()).toEqual([201, 400]);
+    expect(await get()).toMatchObject({ paid: '200.00', balance: '0.00' });
+  });
+
+  it('are saved once, however often the same one is sent', async () => {
+    const { get, pay, desk } = await billed();
+    const same = key();
+    const [one, two] = [await pay('20', {}, desk, same), await pay('20', {}, desk, same)];
+    expect(two.json()).toEqual(one.json());
+    expect((await get()).payments).toHaveLength(1);
+  });
+
+  it('take an M-Pesa code once in a lab. Voided, it is free again', async () => {
+    const { lab, desk, get, pay, paid, voids, order, visit, url, invoice } = await billed();
+    const mpesa = { method: 'mpesa', reference: 'TST0000001' };
+    const first = await paid('10', mpesa);
+    const onOther = async () => {
+      const { id } = (await call(desk, 'GET', `/labs/${lab}/visits/${await order()}`)).json<
+        ResponseOf<typeof getVisit>
+      >().invoice;
+      return call(desk, 'POST', `${url.replace(invoice.id, id)}/payments`, { amount: '10', ...mpesa, reference: 'tst0000001', paidOn: daysAgo(0) }, key()); // prettier-ignore
+    };
+    for (const r of [await pay('10', mpesa), await onOther()]) {
+      expect([r.statusCode, pointers(r)]).toEqual([400, [['/body/reference', 'used']]]);
+    }
+    // Another method may have the same number, and another lab the same code.
+    await paid('10', { method: 'card', reference: 'TST0000001' });
+    await (await billed()).paid('10', mpesa);
+    expect((await voids(first)).statusCode).toBe(204);
+    expect((await onOther()).statusCode).toBe(201);
+    expect((await get()).paid).toBe('10.00');
+    expect((await visit()).invoice.paid).toBe('10.00');
+  });
+
+  it('refuse a wrong day, a missing code, and anyone who may not', async () => {
+    const { lab, technician, get, pay } = await billed();
+    for (const paidOn of [daysAgo(-1), daysAgo(32)]) {
+      const r = await pay('10', { paidOn });
+      expect([r.statusCode, pointers(r)], paidOn).toEqual([400, [['/body/paidOn', 'not_that_day']]]); // prettier-ignore
+    }
+    for (const more of [
+      { method: 'mpesa' },
+      { method: 'mpesa', reference: 'short' },
+      { method: 'insurance' },
+      { reference: 'x'.repeat(61) },
+    ]) {
+      expect((await pay('10', more)).statusCode, JSON.stringify(more)).toBe(400);
+    }
+    for (const amount of ['0', '0.00', '-5']) {
+      expect((await pay(amount)).statusCode, amount).toBe(400);
+    }
+    for (const as of [technician, await join(lab, 'lab_manager'), await join(lab, 'auditor')]) {
+      expect((await pay('10', {}, as)).statusCode).toBe(403);
+    }
+    expect((await get()).payments).toEqual([]);
+  });
+
+  it('are not for a credit visit or a cancelled invoice', async () => {
+    const credit = await billed('credit');
+    expect(answer(await credit.pay('10'))).toEqual([409, 'INVOICE_ON_CREDIT']);
+    const cash = await billed();
+    await cash.cancel();
+    expect(answer(await cash.pay('10'))).toEqual([409, 'INVOICE_STATE_CONFLICT']);
+  });
+});
+
+describe('voiding a payment (REQ-FIN-06)', () => {
+  it('keeps it in the history, and the invoice owes it again. Once', async () => {
+    const { get, paid, voids, price } = await billed();
+    const id = await paid('200');
+    const both = await Promise.all([voids(id), voids(id)]);
+    expect(both.map((r) => r.statusCode).sort()).toEqual([204, 409]);
+    expect(answer(await voids(id))).toEqual([409, 'PAYMENT_VOIDED']);
+    const n = await get();
+    expect(n).toMatchObject({ status: 'pending', paid: '0.00', balance: '200.00' });
+    expect(n.payments).toMatchObject([
+      { id, amount: '200.00', voided: { by: 'Test User 1', reason } },
+    ]);
+    expect((await price(0, '1')).statusCode).toBe(204);
+  });
+
+  it('needs a fresh code, a reason and the permission', async () => {
+    const { lab, desk, finance, get, paid, voids } = await billed();
+    const id = await paid('200');
+    expect(answer(await voids(id, finance, 16 * 60))).toEqual([401, 'MFA_REQUIRED']);
+    expect((await voids(id, desk)).statusCode).toBe(403);
+    const short = await call(finance, 'POST', `/labs/${lab}/payments/${id}/void`, { reason: 'x' });
+    expect(short.statusCode).toBe(400);
+    expect((await voids(randomUUID())).statusCode).toBe(404);
+    expect((await get()).status).toBe('paid');
+  });
+});
+
+describe('cancelling an invoice (REQ-FIN-07)', () => {
+  it('needs a reason, keeps the orders, and is for good', async () => {
+    const { lab, desk, get, visit, cancel, price, discount, cancelOrder } = await billed();
+    expect((await cancel(undefined, ' ')).statusCode).toBe(400);
+    expect((await cancel(desk)).statusCode).toBe(403);
+    expect((await cancel()).statusCode).toBe(204);
+    const n = await get();
+    expect(n).toMatchObject({
+      status: 'cancelled',
+      total: '200.00',
+      cancelled: { by: 'Test User 1', reason },
+    });
+    expect((await visit()).orders.map((o) => o.cancelled)).toEqual([null, null]);
+    for (const r of [await cancel(), await price(0, '1'), await discount(null)]) {
+      expect(answer(r)).toEqual([409, 'INVOICE_STATE_CONFLICT']);
+    }
+    // The bench can still cancel an order. The invoice stays as Finance left it.
+    expect((await cancelOrder(0)).statusCode).toBe(204);
+    expect((await visit()).orders[0]?.cancelled).toMatchObject({ reason });
+    const after = await get();
+    expect(after).toEqual({
+      ...n,
+      lines: n.lines.map((l, i) => ({ ...l, cancelled: i === 0 })),
+    });
+    expect((await asOwner(lab, sql`SELECT 1 FROM app.invoices WHERE cancelled_at IS NULL`))).toEqual([]); // prettier-ignore
+  });
+});
+
+describe('the database, whatever the API does', () => {
+  it('works every sum out itself', async () => {
+    const { get, as, paid, invoice, order } = await billed();
+    const before = await get();
+    await order();
+    await as(sql`UPDATE app.invoices SET total = 1`);
+    await as(sql`UPDATE app.invoice_lines SET price = 1`);
+    expect(await get()).toEqual(before);
+    const refuses = (query: SQL, constraint: string) =>
+      expect(as(query), constraint).rejects.toMatchObject({ cause: { constraint } });
+    // The line of one invoice, on the other.
+    await refuses(sql`INSERT INTO app.invoice_adjustments (tenant_id, invoice_id, invoice_line_id, number, kind, value, reason, made_by)
+      SELECT tenant_id, ${invoice.id}, id, 9, 'price', 1, 'Synthetic', app.current_user_id()
+        FROM app.invoice_lines WHERE invoice_id <> ${invoice.id}`, 'invoice_adjustments_own_line'); // prettier-ignore
+    await paid('50');
+    for (const change of [
+      sql`UPDATE app.invoices SET amount_paid = 200`,
+      sql`UPDATE app.invoices SET discount = 200`,
+      sql`UPDATE app.invoices SET sent_at = now()`,
+      sql`UPDATE app.invoice_lines SET list_price = 1`,
+      sql`UPDATE app.payments SET amount = 200`,
+      sql`UPDATE app.invoice_adjustments SET value = 1`,
+      sql`DELETE FROM app.payments`,
+      sql`DELETE FROM app.invoice_adjustments`,
+    ]) {
+      await expect(as(change)).rejects.toMatchObject({ cause: { code: '42501' } });
+    }
+    await refuses(sql`INSERT INTO app.invoice_adjustments (tenant_id, invoice_id, number, kind, value, reason, made_by)
+      VALUES (app.current_tenant_id(), ${invoice.id}, 9, 'discount_amount', 10, 'Synthetic', app.current_user_id())`, 'invoices_paid_total'); // prettier-ignore
+    await refuses(sql`UPDATE app.invoices SET cancelled_at = now(), cancelled_by = app.current_user_id(), cancel_reason = 'Synthetic'`, 'invoices_cancelled_unpaid'); // prettier-ignore
+    const gone = sql`UPDATE app.payments SET voided_at = '2020-01-01', voided_by = ${randomUUID()}, void_reason = 'Synthetic'`; // prettier-ignore
+    await as(gone);
+    // Who and when come from the database.
+    expect((await get()).payments[0]?.voided).toMatchObject({ by: 'Test User 1' });
+    expect((await get()).payments[0]?.voided?.at.slice(0, 4)).not.toBe('2020');
+    await refuses(gone, 'payments_step');
+    await refuses(sql`UPDATE app.payments SET voided_at = NULL, voided_by = NULL, void_reason = NULL`, 'payments_step'); // prettier-ignore
+  });
+});

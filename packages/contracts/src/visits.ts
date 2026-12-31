@@ -128,8 +128,10 @@ const visit = z.strictObject({
     issueDate: z.iso.date(),
     /** null: on credit. The provider's own invoice has the date. */
     dueDate: z.iso.date().nullable(),
-    /** Of the orders that aren't cancelled. */
+    /** Of the orders that aren't cancelled, less any discount. */
     total: money,
+    /** Once it is more than 0, no order can be cancelled (D-114). */
+    paid: money,
   }),
 });
 

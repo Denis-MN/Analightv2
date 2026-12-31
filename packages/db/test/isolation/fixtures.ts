@@ -229,6 +229,25 @@ export const FIXTURES: Readonly<Record<string, FixtureEntry>> = {
     price: '100.00',
     sort_order: 1,
   }),
+  // P1-12a. A price of the line above, and a payment. The invoice is on credit, which the
+  // owner with nobody at work may pay. Voided, because the suite may pay before the
+  // invoice has its line, when nothing is owed.
+  'app.invoice_adjustments': () => ({
+    number: 1,
+    kind: 'price',
+    value: '90.00',
+    reason: 'Synthetic reason',
+    made_by: '00000000-0000-4000-8000-000000000001',
+  }),
+  'app.payments': () => ({
+    amount: '1.00',
+    method: 'cash',
+    paid_on: '2026-01-02',
+    recorded_by: '00000000-0000-4000-8000-000000000001',
+    voided_at: new Date().toISOString(),
+    voided_by: '00000000-0000-4000-8000-000000000001',
+    void_reason: 'Synthetic reason',
+  }),
   // P1-08c. The visit comes from the lab's own row above. The file must be a request
   // form (D-116), and the one above is a logo. Ended, so a second row of the visit is
   // turned away by the keys and not by the rule of one at a time.
