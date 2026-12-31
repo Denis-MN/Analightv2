@@ -41,7 +41,7 @@ import {
   verifyEmail,
   type FieldError,
 } from '@labflow/contracts';
-import { tenancy, type IdentityStore } from '@labflow/db';
+import { tenancy, type CheckCodes, type IdentityStore } from '@labflow/db';
 import { AppError } from '../http/errors.js';
 import { isMfaFresh, labAccess, type Session } from '../http/guards.js';
 import type { addRoute, RouteDeps } from '../http/routes.js';
@@ -88,6 +88,8 @@ export interface IdentityDeps {
   readonly sessions: SessionManager;
   /** The web app's origin, for links in emails. */
   readonly webUrl: string;
+  /** The code in a report's QR. Its key is used for nothing else (security/49). */
+  readonly checkCodes: CheckCodes;
   /** Sign-in style answers take at least this long (security/15 C3). */
   readonly minResponseMs: number;
 }

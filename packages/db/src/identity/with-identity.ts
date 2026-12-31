@@ -211,6 +211,8 @@ export interface IdentityStore {
   labsOfUser(userId: string): Promise<string[]>;
   /** What an invitation link shows before sign in (P0-08). */
   peekInvitation(tokenHash: string): Promise<InvitationPreview | null>;
+  /** What the public check page may show for the code in a report's QR (D-40). */
+  checkReport(checkHash: string): Promise<ReportCheck | null>;
 
   throttleHit(key: string, policy: ThrottlePolicy): Promise<ThrottleResult>;
   throttleStatus(key: string, windowSeconds: number): Promise<ThrottleStatus>;
@@ -221,6 +223,19 @@ export interface IdentityStore {
 
   /** Asks the worker for an email, in this transaction (P0-10a). sealed is opaque here. */
   queueEmail(email: { id: string; sealed: string; ttlSeconds: number }): Promise<void>;
+}
+
+/** Never anything about the patient (REQ-REP-06). */
+export interface ReportCheck {
+  readonly labName: string;
+  readonly labVerified: boolean;
+  readonly licenceNumber: string | null;
+  readonly reportNumber: string;
+  /** YYYY-MM-DD, in the lab's own time. */
+  readonly reportDate: string;
+  /** amended: a newer version exists. */
+  readonly status: 'valid' | 'amended';
+  readonly interim: boolean;
 }
 
 export interface InvitationPreview {
@@ -266,12 +281,16 @@ type Column =
   | 'failures'
   | 'full_name'
   | 'id'
+  | 'interim'
   | 'ip'
   | 'key_id'
+  | 'lab_name'
+  | 'lab_verified'
   | 'last_activity_at'
   | 'last_lab_id'
   | 'idle_minutes'
   | 'last_step'
+  | 'licence_number'
   | 'matched_previous'
   | 'mfa_enabled'
   | 'mfa_enabled_at'
@@ -283,6 +302,8 @@ type Column =
   | 'ok'
   | 'old_email'
   | 'phone'
+  | 'report_date'
+  | 'report_number'
   | 'rotated_at'
   | 'secret_enc'
   | 'session_id'
@@ -588,6 +609,20 @@ function storeFor(client: PoolClient): IdentityStore {
         details: r.details,
         expiresAt: date(r.expires_at),
         state: r.state as InvitationPreview['state'],
+      };
+    },
+
+    async checkReport(hash) {
+      const r = await one('SELECT * FROM identity.report_check($1)', [digest(hash)]);
+      if (!r) return null;
+      return {
+        labName: text(r.lab_name),
+        labVerified: r.lab_verified === true,
+        licenceNumber: r.licence_number === null ? null : text(r.licence_number),
+        reportNumber: text(r.report_number),
+        reportDate: text(r.report_date),
+        status: r.status as ReportCheck['status'],
+        interim: r.interim === true,
       };
     },
 

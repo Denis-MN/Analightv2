@@ -1,9 +1,10 @@
-// Makes the buckets and the four keys in the production-like stack (P0-13). On a
+// Makes the buckets and the five keys in the production-like stack (P0-13). On a
 // server the provider's console does this by hand (architecture/20, staging step 7).
 // Here it proves the app works with keys that can do no more than they need:
 //   files    API: read and write under tenants/. No list, no delete.
 //   sweep    worker: list and delete in the files bucket. No read, no write.
 //   erase    worker: list and delete versions of request forms. Nothing else.
+//   reports  worker: read signatures and logos, write report PDFs. Nothing else.
 //   anchors  worker: read, write and list in the anchor bucket. No delete.
 // scripts/prod.mjs feeds this to node inside the app image. It is not part of it.
 import { s3Request } from '@labflow/storage';
@@ -72,6 +73,19 @@ const KEYS = [
     ],
   },
   {
+    // Draws report PDFs (P1-11b). It can't read one back, or a request form.
+    policy: 'labflow-reports',
+    user: need('REPORTS_ACCESS_KEY'),
+    secret: need('REPORTS_SECRET_KEY'),
+    rules: [
+      allow(
+        ['s3:GetObject'],
+        [arn(`${files}/tenants/*/signature/*`), arn(`${files}/tenants/*/logo/*`)],
+      ),
+      allow(['s3:PutObject'], [arn(`${files}/tenants/*/report_pdf/*`)]),
+    ],
+  },
+  {
     policy: 'labflow-anchors',
     user: need('ANCHOR_ACCESS_KEY'),
     secret: need('ANCHOR_SECRET_KEY'),
@@ -98,4 +112,4 @@ for (const { policy, user, secret, rules } of KEYS) {
     isGroup: 'false',
   });
 }
-process.stdout.write('Storage: 2 buckets and 4 limited keys are ready.\n');
+process.stdout.write('Storage: 2 buckets and 5 limited keys are ready.\n');

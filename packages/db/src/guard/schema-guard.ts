@@ -89,6 +89,8 @@ export const IDENTITY_FUNCTIONS: ReadonlySet<string> = new Set([
   'identity.recovery_code_use(uuid,text)',
   'identity.recovery_codes_replace(uuid,text[])',
   'identity.register_user(uuid,text,text,text)',
+  // P1-11b: the public check of one report. Only what D-40 lists comes out.
+  'identity.report_check(text)',
   'identity.session_by_token(text)',
   'identity.session_create(uuid,text,boolean,boolean,interval,text,inet)',
   'identity.session_failure(uuid,text,integer)',

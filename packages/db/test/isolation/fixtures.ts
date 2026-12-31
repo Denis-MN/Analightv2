@@ -204,6 +204,17 @@ export const FIXTURES: Readonly<Record<string, FixtureEntry>> = {
   }),
   // P1-10e. Of the same version. The owner with nobody at work may do that.
   'app.result_withdrawals': () => ({ withdrawn_by: '00000000-0000-4000-8000-000000000001' }),
+  // P1-11b. One for each visit, and its first version. As the owner with nobody at work,
+  // so what it says is what is here.
+  'app.reports': () => ({ report_number: `RPT-${randomUUID()}` }),
+  'app.report_versions': () => ({
+    version_no: 1,
+    interim: false,
+    amended: false,
+    snapshot: '{}',
+    check_hash: randomBytes(32).toString('hex'),
+    issued_by: '00000000-0000-4000-8000-000000000001',
+  }),
   'app.invoices': () => ({
     invoice_number: `INV-${randomUUID()}`,
     payment_mode: 'credit',

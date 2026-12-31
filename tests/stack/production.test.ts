@@ -139,11 +139,14 @@ describe('docker-compose.prod.yml', () => {
     expect(holders('S3_SECRET_KEY').sort()).toEqual(['api', 'storage-setup']);
     expect(holders('SWEEP_SECRET_KEY').sort()).toEqual(['storage-setup', 'worker']);
     expect(holders('ERASE_SECRET_KEY').sort()).toEqual(['storage-setup', 'worker']);
+    expect(holders('REPORTS_SECRET_KEY').sort()).toEqual(['storage-setup', 'worker']);
+    // One makes the QR, the other copies the link (security/49).
+    expect(holders('REPORT_CHECK_KEY').sort()).toEqual(['api', 'worker']);
     expect(holders('ANCHOR_SECRET_KEY').sort()).toEqual(['storage-setup', 'worker']);
     // Every one comes from .prod/, never from this file.
     for (const [, s] of all) {
       for (const [key, value] of Object.entries(s.environment ?? {})) {
-        if (/PASSWORD$|SECRET|TOKEN$|JWT_KEYS$|MFA_KEYS$|ACCESS_KEY$/.test(key)) {
+        if (/PASSWORD$|SECRET|TOKEN$|JWT_KEYS$|MFA_KEYS$|ACCESS_KEY$|CHECK_KEY$/.test(key)) {
           expect(String(value), key).toMatch(/^\$\{\w+(:\?[^}]*)?\}$/);
         }
       }

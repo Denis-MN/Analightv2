@@ -12,7 +12,16 @@ import {
   type ProviderKind,
   type ResponseOf,
 } from '@labflow/contracts';
-import { bookings, catalog, patients, providers, visits, type TenantDb } from '@labflow/db';
+import {
+  bookings,
+  catalog,
+  patients,
+  providers,
+  reports,
+  visits,
+  type CheckCodes,
+  type TenantDb,
+} from '@labflow/db';
 import { AppError } from '../http/errors.js';
 import type { addRoute, RouteDeps } from '../http/routes.js';
 import { specimenList } from './catalog.js';
@@ -156,6 +165,7 @@ async function cart(db: TenantDb, body: Body, errors: FieldError[]) {
 export function registerVisitRoutes(
   app: FastifyInstance,
   deps: RouteDeps,
+  codes: CheckCodes,
   add: typeof addRoute,
 ): void {
   add(app, deps, createVisit, async ({ db, body }) => {
@@ -207,6 +217,8 @@ export function registerVisitRoutes(
     if (answer === 'paid') throw new AppError('ORDER_PAID');
     if (answer === 'has_results') throw new AppError('ORDER_HAS_RESULTS');
     if (answer === 'conflict') throw new AppError('ORDER_STATE_CONFLICT');
+    // Its report may have waited for this order alone (D-119).
+    await reports.finishReport(db, orderId, codes);
     return null;
   });
 

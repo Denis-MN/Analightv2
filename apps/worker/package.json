@@ -21,6 +21,7 @@
   "dependencies": {
     "@labflow/contracts": "workspace:*",
     "@labflow/db": "workspace:*",
+    "@labflow/pdf": "workspace:*",
     "@labflow/storage": "workspace:*",
     "nodemailer": "10.6.7",
     "pg-boss": "12.43.0",

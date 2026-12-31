@@ -15,6 +15,7 @@ export {
   type DeviceSession,
   type IdentityStore,
   type InvitationPreview,
+  type ReportCheck,
   type LoginRecord,
   type MfaFactor,
   type NewSession,
@@ -78,6 +79,8 @@ export * as approvals from './results/approvals.js';
 export * as catalog from './catalog/store.js';
 export * as patients from './patients/store.js';
 export * as providers from './providers/store.js';
+export * as reports from './reports/store.js';
+export { checkHash, createCheckCodes, type CheckCodes } from './reports/check-code.js';
 export * as files from './files/store.js';
 export type { FileRecord } from './files/store.js';
 export { queueIdentityEmail, queueInvitationEmail } from './outbox/store.js';

@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, InjectOptions, LightMyRequestResponse } from 'fastify';
 import { PERMISSIONS, type Permission, type RoleKey, type TenantStatus } from '@labflow/contracts';
 import {
+  createCheckCodes,
   createEmailSealer,
   type Database,
   type Email,
@@ -148,6 +149,7 @@ export function testIdentity(
     email,
     sessions: sessionManager({ database, keys: TEST_KEYS, email, webUrl: WEB_ORIGIN }),
     webUrl: WEB_ORIGIN,
+    checkCodes: createCheckCodes('not-a-real-key-only-for-report-tests', WEB_ORIGIN),
     minResponseMs: 0,
     ...overrides,
   } as IdentityDeps & { idp: FakeIdp; email: RecordingQueue };

@@ -82,11 +82,14 @@ export const call = (
   payload?: object,
   key?: string,
   mfaAge = 0,
+  /** The address they come from. */
+  remoteAddress?: string,
 ): Promise<LightMyRequestResponse> =>
   send(app, {
     method,
     url: `/api/v1${url}`,
     user,
+    ...(remoteAddress ? { remoteAddress } : {}),
     ...(payload ? { payload } : {}),
     headers: {
       [MFA_AGE_HEADER]: String(mfaAge),
@@ -221,11 +224,15 @@ export async function setUp() {
   /** Gives the visit. Each item is a test, or a package and its tests. */
   const order = async (
     items: readonly (string | readonly [string, ...string[]])[] = [itemId],
-    { patient = patientId, date = '2026-01-02' } = {},
+    {
+      patient = patientId,
+      date = '2026-01-02',
+      bookingId = null,
+    }: { patient?: string; date?: string; bookingId?: string | null } = {},
   ): Promise<string> => {
     const body = {
       patientId: patient,
-      bookingId: null,
+      bookingId,
       requester: { kind: 'self' },
       collected: { date, time: '08:15' },
       payment: { mode: 'cash' },

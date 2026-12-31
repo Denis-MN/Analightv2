@@ -25,6 +25,10 @@ const STORAGE = {
   SWEEP_SECRET_KEY: 'synthetic-sweep-secret',
   ERASE_ACCESS_KEY: 'synthetic-erase',
   ERASE_SECRET_KEY: 'synthetic-erase-secret',
+  REPORTS_ACCESS_KEY: 'synthetic-reports',
+  REPORTS_SECRET_KEY: 'synthetic-reports-secret',
+  REPORT_CHECK_KEY: 'worker-test-check-key-not-for-real',
+  WEB_ORIGINS: 'https://app.example.test,https://other.example.test',
 };
 const MAIL = { SMTP_HOST: 'mail.example.test', SMTP_PORT: '587' };
 const STAGING = {
@@ -46,6 +50,7 @@ describe('loadConfig', () => {
       anchorStorage: null,
       sweepStorage: null,
       eraseStorage: null,
+      reports: null,
     });
   });
 
@@ -98,6 +103,47 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ ...STAGING, SWEEP_SECRET_KEY: undefined })).toThrow(
       /SWEEP_SECRET_KEY/,
     );
+  });
+
+  it('needs a key of its own for report PDFs, and one for the code in their QR', () => {
+    expect(loadConfig(STAGING).reports).toEqual({
+      storage: {
+        endpoint: STORAGE.S3_ENDPOINT,
+        region: STORAGE.S3_REGION,
+        bucket: STORAGE.S3_BUCKET,
+        accessKey: STORAGE.REPORTS_ACCESS_KEY,
+        secretKey: STORAGE.REPORTS_SECRET_KEY,
+      },
+      checkKey: STORAGE.REPORT_CHECK_KEY,
+      webUrl: 'https://app.example.test',
+    });
+    for (const name of ['REPORTS_ACCESS_KEY', 'REPORT_CHECK_KEY', 'WEB_ORIGINS']) {
+      expect(() => loadConfig({ ...STAGING, [name]: undefined })).toThrow(name);
+    }
+    expect(() => loadConfig({ ...STAGING, WEB_ORIGINS: 'http://app.example.test' })).toThrow(
+      /WEB_ORIGINS/,
+    );
+    for (const key of [STORAGE.SWEEP_ACCESS_KEY, STORAGE.ERASE_ACCESS_KEY]) {
+      expect(() => loadConfig({ ...STAGING, REPORTS_ACCESS_KEY: key })).toThrow('storage key');
+    }
+    expect(() => loadConfig({ ...STAGING, REPORT_CHECK_KEY: GOOD.OUTBOX_SECRET })).toThrow(
+      'value of its own',
+    );
+  });
+
+  it("makes reports on a laptop with the laptop's one storage key", () => {
+    const laptop = {
+      S3_ENDPOINT: 'http://localhost:9000',
+      S3_REGION: 'ke-local-1',
+      S3_BUCKET: 'labflow-local',
+      S3_ACCESS_KEY: 'labflow-local',
+      S3_SECRET_KEY: 'synthetic-local-key',
+      REPORT_CHECK_KEY: STORAGE.REPORT_CHECK_KEY,
+    };
+    expect(loadConfig({ ...GOOD, ...laptop }).reports).toMatchObject({
+      storage: { accessKey: 'labflow-local' },
+      webUrl: 'http://localhost:5173',
+    });
   });
 
   it('refuses half of the settings, even on a laptop', () => {

@@ -1,5 +1,5 @@
 // Starts the API (P0-06, P0-07, P0-08). `pnpm --filter @labflow/api dev` locally.
-import { createDatabase, createEmailSealer } from '@labflow/db';
+import { createCheckCodes, createDatabase, createEmailSealer } from '@labflow/db';
 import { buildApp } from './app.js';
 import { loadConfig } from './config.js';
 import { s3Storage } from './files/storage.js';
@@ -41,6 +41,7 @@ const app = buildApp({
     email,
     sessions: sessionManager({ database, keys, email, webUrl }),
     webUrl,
+    checkCodes: createCheckCodes(config.reportCheckKey, webUrl),
     minResponseMs: config.authMinResponseMs,
   },
 });

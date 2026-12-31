@@ -72,6 +72,15 @@ export const IP_SIGNUP: ThrottlePolicy = {
   notifyAt: 0,
 };
 
+/** Public report checks per address: a waiting room can share one (REQ-REP-06). */
+export const IP_REPORT_CHECK: ThrottlePolicy = {
+  windowSeconds: 600,
+  free: 60,
+  baseDelaySeconds: 60,
+  maxDelaySeconds: 600,
+  notifyAt: 0,
+};
+
 export interface ThrottleKeys {
   accountLogin(email: string): string;
   ipLogin(ip: string): string;
@@ -79,6 +88,7 @@ export interface ThrottleKeys {
   accountForgot(email: string): string;
   accountEmailChange(userId: string): string;
   ipSignup(ip: string): string;
+  ipReportCheck(ip: string): string;
 }
 
 export function throttleKeys(keys: IdentityKeys): ThrottleKeys {
@@ -90,6 +100,7 @@ export function throttleKeys(keys: IdentityKeys): ThrottleKeys {
     accountForgot: (email) => k('forgot-account', normaliseEmail(email)),
     accountEmailChange: (userId) => k('email-change-account', userId),
     ipSignup: (ip) => k('signup-ip', ip),
+    ipReportCheck: (ip) => k('report-check-ip', ip),
   };
 }
 

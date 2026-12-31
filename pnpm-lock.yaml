@@ -339,6 +339,9 @@ importers:
       '@labflow/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@labflow/pdf':
+        specifier: workspace:*
+        version: link:../../packages/pdf
       '@labflow/storage':
         specifier: workspace:*
         version: link:../../packages/storage

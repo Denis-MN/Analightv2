@@ -19,6 +19,17 @@ export interface WorkerConfig {
   readonly sweepStorage: S3Options | null;
   /** The same bucket, with a key that erases request forms and nothing else (SEC-C-78). */
   readonly eraseStorage: S3Options | null;
+  /** Report PDFs (P1-11b). null: a laptop without file storage. */
+  readonly reports: ReportConfig | null;
+}
+
+export interface ReportConfig {
+  /** The files bucket: read signatures and logos, write reports, and nothing else. */
+  readonly storage: S3Options;
+  /** Makes the code in the QR. The API holds it too, to copy the link (security/49). */
+  readonly checkKey: string;
+  /** Where people open the check page. */
+  readonly webUrl: string;
 }
 
 function userOf(value: string): string {
@@ -53,6 +64,25 @@ const StorageEnv = z.object({
   ERASE_SECRET_KEY: z.string().min(16),
 });
 const OWN_SETTINGS = Object.keys(StorageEnv.shape).filter((name) => !name.startsWith('S3_'));
+
+const isWebUrl = (value: string): boolean => {
+  if (!URL.canParse(value)) return false;
+  const { origin, protocol, hostname } = new URL(value);
+  return origin === value && (protocol === 'https:' || hostname === 'localhost');
+};
+const ReportEnv = z.object({
+  S3_ENDPOINT: z.string().refine(isStorageEndpoint),
+  S3_REGION: REGION,
+  S3_BUCKET: BUCKET,
+  REPORTS_ACCESS_KEY: z.string().min(1),
+  REPORTS_SECRET_KEY: z.string().min(16),
+  REPORT_CHECK_KEY: z.string().min(32),
+  // The same list the API has. The first one is where links go.
+  WEB_ORIGINS: z
+    .string()
+    .transform((v) => (v.split(',')[0] ?? '').trim())
+    .refine(isWebUrl),
+});
 
 const fail = (issues: readonly { path: PropertyKey[] }[]): never => {
   const names = [...new Set(issues.map((i) => i.path.join('.')))];
@@ -132,6 +162,51 @@ function loadStorage(
   };
 }
 
+/**
+ * A laptop has one storage key for everything, and may have none. A server needs one
+ * that only makes reports: it can't read a report, a request form or a certificate.
+ */
+function loadReports(
+  env: Readonly<Record<string, string | undefined>>,
+  local: boolean,
+): ReportConfig | null {
+  if (local && !env['S3_ACCESS_KEY']) return null;
+  const parsed = ReportEnv.safeParse(
+    local
+      ? {
+          WEB_ORIGINS: 'http://localhost:5173',
+          ...env,
+          REPORTS_ACCESS_KEY: env['S3_ACCESS_KEY'],
+          REPORTS_SECRET_KEY: env['S3_SECRET_KEY'],
+        }
+      : env,
+  );
+  if (!parsed.success) return fail(parsed.error.issues);
+  const e = parsed.data;
+  if (
+    [env['ANCHOR_ACCESS_KEY'], env['SWEEP_ACCESS_KEY'], env['ERASE_ACCESS_KEY']].includes(
+      e.REPORTS_ACCESS_KEY,
+    )
+  ) {
+    // prettier-ignore
+    throw new Error('Worker settings invalid: reports need their own storage key');
+  }
+  if (e.REPORT_CHECK_KEY === env['OUTBOX_SECRET']) {
+    throw new Error('Worker settings invalid: REPORT_CHECK_KEY needs a value of its own');
+  }
+  return {
+    storage: {
+      endpoint: e.S3_ENDPOINT,
+      region: e.S3_REGION,
+      bucket: e.S3_BUCKET,
+      accessKey: e.REPORTS_ACCESS_KEY,
+      secretKey: e.REPORTS_SECRET_KEY,
+    },
+    checkKey: e.REPORT_CHECK_KEY,
+    webUrl: e.WEB_ORIGINS,
+  };
+}
+
 export function loadConfig(env: Readonly<Record<string, string | undefined>>): WorkerConfig {
   const parsed = Env.safeParse(env);
   if (!parsed.success) return fail(parsed.error.issues);
@@ -146,5 +221,6 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): W
     outboxSecret: parsed.data.OUTBOX_SECRET,
     mail: loadMail(env, local),
     ...loadStorage(env, local),
+    reports: loadReports(env, local),
   };
 }

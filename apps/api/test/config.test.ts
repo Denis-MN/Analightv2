@@ -6,6 +6,7 @@ const DB = {
   DATABASE_URL: 'postgres://labflow_app:x@localhost:5432/labflow',
   AUTH_SECRET: 'config-test-auth-secret-not-for-real',
   OUTBOX_SECRET: 'config-test-outbox-secret-not-for-real',
+  REPORT_CHECK_KEY: 'config-test-check-key-not-for-real',
   MFA_KEYS: 'test:config-test-mfa-key-not-for-real-use',
   GOTRUE_ADMIN_TOKEN: 'config-test-admin-token-value',
   S3_ENDPOINT: 'http://localhost:9000',
@@ -26,6 +27,7 @@ describe('loadConfig', () => {
       logLevel: 'info',
       authSecret: DB.AUTH_SECRET,
       outboxSecret: DB.OUTBOX_SECRET,
+      reportCheckKey: DB.REPORT_CHECK_KEY,
       mfaKeys: DB.MFA_KEYS,
       goTrueUrl: 'http://localhost:9999',
       goTrueAdminToken: DB.GOTRUE_ADMIN_TOKEN,
@@ -80,11 +82,14 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ ...DB, OUTBOX_SECRET: DB.AUTH_SECRET })).toThrow(
       'OUTBOX_SECRET must not be AUTH_SECRET',
     );
+    for (const same of [DB.AUTH_SECRET, DB.OUTBOX_SECRET]) {
+      expect(() => loadConfig({ ...DB, REPORT_CHECK_KEY: same })).toThrow('a value of its own');
+    }
   });
 
   it('names missing settings without printing values', () => {
     expect(() => loadConfig({ API_PORT: 'x' })).toThrow(
-      'API settings missing or invalid: API_PORT, DATABASE_URL, AUTH_SECRET, OUTBOX_SECRET, MFA_KEYS, GOTRUE_ADMIN_TOKEN, S3_ENDPOINT, S3_REGION, S3_BUCKET, S3_ACCESS_KEY, S3_SECRET_KEY',
+      'API settings missing or invalid: API_PORT, DATABASE_URL, AUTH_SECRET, OUTBOX_SECRET, REPORT_CHECK_KEY, MFA_KEYS, GOTRUE_ADMIN_TOKEN, S3_ENDPOINT, S3_REGION, S3_BUCKET, S3_ACCESS_KEY, S3_SECRET_KEY',
     );
   });
 });
