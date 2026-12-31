@@ -76,8 +76,8 @@ export const checkReport = defineRoute({
     reportNumber: z.string(),
     /** In the lab's own time. */
     reportDate: z.iso.date(),
-    /** amended: a newer version exists. */
-    status: z.enum(['valid', 'amended']),
+    /** A newer version exists. amended: it changed a result. replaced: it changed none (D-124). */
+    status: z.enum(['valid', 'amended', 'replaced']),
     interim: z.boolean(),
   }),
 });

@@ -286,9 +286,12 @@ BEGIN
              AND NOT t.licence_review_required,
            t.licence_number, r.report_number,
            to_char(x.issued_at AT TIME ZONE t.timezone, 'YYYY-MM-DD'),
-           CASE WHEN EXISTS (SELECT 1 FROM app.report_versions y
-                              WHERE y.tenant_id = x.tenant_id AND y.report_id = x.report_id
-                                AND y.version_no > x.version_no) THEN 'amended' ELSE 'valid' END,
+           -- D-124. A final report after an interim one changed no result, so it only replaces it.
+           (SELECT CASE WHEN bool_or(y.amended) THEN 'amended'
+                        WHEN count(*) > 0 THEN 'replaced' ELSE 'valid' END
+              FROM app.report_versions y
+             WHERE y.tenant_id = x.tenant_id AND y.report_id = x.report_id
+               AND y.version_no > x.version_no),
            x.interim
       FROM app.report_versions x
       JOIN app.reports r ON r.tenant_id = x.tenant_id AND r.id = x.report_id

@@ -508,6 +508,27 @@ describe('the public check (REQ-REP-06, D-40)', () => {
     expect(await checked(now)).toMatchObject({ status: 'valid' });
   });
 
+  it('says replaced, not amended, when the final report follows an interim one (D-124)', async () => {
+    const t = await start();
+    const second = await t.addTest('TST-2');
+    const visit = await t.order([t.itemId, second]);
+    const [one = '', two = ''] = await t.testsOf(visit);
+    await t.enter(one, '5');
+    await t.enter(two, '6');
+    await t.approve(visit, [[one, 1]]);
+    const interim = (await t.report(visit))?.versions[0]?.id ?? '';
+    expect(await checked(interim)).toMatchObject({ status: 'valid', interim: true });
+    await t.approve(visit, [[two, 1]]);
+    const final = (await t.report(visit))?.versions[0]?.id ?? '';
+    expect(await checked(interim)).toMatchObject({ status: 'replaced', interim: true });
+    expect(await checked(final)).toMatchObject({ status: 'valid', interim: false });
+    // A result did change after both of them.
+    await t.amend(one, '7');
+    await t.approve(visit, [[one, 2]]);
+    expect(await checked(interim)).toMatchObject({ status: 'amended' });
+    expect(await checked(final)).toMatchObject({ status: 'amended' });
+  });
+
   it('says a lab is not verified once its licence needs a new look', async () => {
     const t = await start();
     const { visit } = await t.released();

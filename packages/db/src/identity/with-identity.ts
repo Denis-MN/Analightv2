@@ -234,7 +234,7 @@ export interface ReportCheck {
   /** YYYY-MM-DD, in the lab's own time. */
   readonly reportDate: string;
   /** amended: a newer version exists. */
-  readonly status: 'valid' | 'amended';
+  readonly status: 'valid' | 'amended' | 'replaced';
   readonly interim: boolean;
 }
 
