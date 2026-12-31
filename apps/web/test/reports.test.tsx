@@ -9,6 +9,7 @@ import {
   getVisitReport,
   labContext,
   permissionsOf,
+  searchReports,
   USUAL_NAMES,
   type AnswerOf,
   type RoleKey,
@@ -16,7 +17,7 @@ import {
 } from '@labflow/contracts';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeClient } from '../src/app/client.js';
@@ -114,6 +115,7 @@ beforeAll(async () => {
   await import('../src/features/orders/visit-page.js');
   await import('../src/features/reports/visit-report.js');
   await import('../src/features/reports/check-page.js');
+  await import('../src/features/reports/reports-page.js');
 });
 beforeEach(() => {
   vi.stubGlobal('scrollTo', vi.fn());
@@ -228,6 +230,153 @@ describe('the report of a visit', () => {
     inLabAs('lab_technician', 'pending_review');
     openVisit();
     expect(await screen.findByText("Reports can't be issued until your lab is verified.")).toBeTruthy(); // prettier-ignore
+  });
+});
+
+describe('the reports archive (W-11)', () => {
+  type Row = AnswerOf<typeof searchReports>['data'][number];
+  const SEARCH = `${LAB}/reports/search`;
+  const row = (n: number, over: Partial<Row> = {}): Row => ({
+    visitId: id(800 + n),
+    visitNumber: `VIS-2030-000${String(n)}`,
+    patient: {
+      id: id(10 + n),
+      patientNumber: `TST-000${String(n)}`,
+      fullName: `Test Patient ${String(n)}`,
+    },
+    tests: ['Synthetic TST-1'],
+    status: 'released',
+    report: { number: `RPT-2030-000${String(n)}`, versions: [version({ id: id(n) })] },
+    ...over,
+  });
+  const found = (data: Row[], total = data.length) => {
+    api.on(`POST ${SEARCH}`, ({ body }) => ({
+      body: searchReports.response.parse({ data, total, page: (body as { page: number }).page }),
+    }));
+  };
+  const asked = () => api.calls(`POST ${SEARCH}`).map((c) => c.body);
+  const NOTHING = { term: '', status: null, released: null, payment: null, page: 1 };
+
+  it('lists one row for each visit, and opens every version of it', async () => {
+    inLabAs('lab_technician');
+    found([
+      row(1, {
+        status: 'amended',
+        report: {
+          number: 'RPT-2030-0001',
+          versions: [
+            version({
+              id: TWO,
+              version: 2,
+              amended: true,
+              changes: [{ test: 'Synthetic TST-1', reason: 'Synthetic reason' }],
+            }),
+            version(),
+          ],
+        },
+      }),
+      row(2, { status: 'waiting', report: null }),
+    ]);
+    open('/l/test-lab-a/reports');
+    expect(await screen.findByText('Showing 1 to 2 of 2 visits')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Reports' })).toBeTruthy();
+    expect(screen.getByText('No report yet')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'VIS-2030-0002' })).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: /^Download PDF/ })).toHaveLength(1);
+    expect(screen.queryByText('Replaced')).toBeNull();
+    const versions = screen.getByRole('button', { name: 'Versions of RPT-2030-0001' });
+    await user.click(versions);
+    expect(versions.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByText('Replaced')).toBeTruthy();
+    expect(screen.getByText('Synthetic TST-1 was amended. Reason: Synthetic reason')).toBeTruthy();
+  });
+
+  it('asks with the words in the body, once typing stops, from the first page', async () => {
+    inLabAs('lab_technician');
+    found([row(1)], 60);
+    open('/l/test-lab-a/reports');
+    await user.click(await screen.findByRole('button', { name: 'Next' }));
+    await waitFor(() => {
+      expect(asked()).toEqual([NOTHING, { ...NOTHING, page: 2 }]);
+    });
+    await user.selectOptions(screen.getByLabelText('Status'), 'Amended');
+    await user.type(screen.getByLabelText('Search reports'), 'Test');
+    await waitFor(() => {
+      expect(asked().at(-1)).toEqual({ ...NOTHING, term: 'Test', status: 'amended' });
+    });
+    // Not one for each letter.
+    expect(asked()).toHaveLength(4);
+    await user.selectOptions(screen.getByLabelText('Released'), '7 days');
+    await user.selectOptions(screen.getByLabelText('Payment'), 'Credit');
+    await waitFor(() => {
+      expect(asked().at(-1)).toMatchObject({
+        released: { kind: 'last', days: 7 },
+        payment: 'credit',
+      });
+    });
+  });
+
+  it('waits for both dates', async () => {
+    inLabAs('lab_technician');
+    found([row(1)]);
+    open('/l/test-lab-a/reports');
+    await screen.findByText('Showing 1 to 1 of 1 visit');
+    await user.selectOptions(screen.getByLabelText('Released'), 'Pick dates');
+    expect(screen.getByText('Choose both dates.')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2030-01-05' } });
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: '2030-01-04' } });
+    expect(screen.getByText('Choose a day after From.')).toBeTruthy();
+    expect(asked()).toHaveLength(1);
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: '2030-01-06' } });
+    await waitFor(() => {
+      expect(asked().at(-1)).toMatchObject({
+        released: { kind: 'between', from: '2030-01-05', to: '2030-01-06' },
+      });
+    });
+  });
+
+  it('asks about one visit, not the whole list, while its PDF is made', async () => {
+    inLabAs('lab_technician');
+    found([row(1, { report: { number: 'RPT-2030-0001', versions: [version({ ready: false })] } })]);
+    const ONE_VISIT = `${LAB}/visits/${id(801)}/report`;
+    const say = (ready: boolean) =>
+      api.answer(getVisitReport, { report: { number: 'RPT-2030-0001', versions: [version({ ready })] } }, ONE_VISIT); // prettier-ignore
+    say(false);
+    open('/l/test-lab-a/reports');
+    expect(await screen.findByText('Preparing PDF')).toBeTruthy();
+    say(true);
+    await waitFor(
+      () => {
+        expect(screen.queryByText('Preparing PDF')).toBeNull();
+      },
+      { timeout: 5000 },
+    );
+    expect(asked()).toHaveLength(1);
+  }, 10_000);
+
+  it('leaves the screen while a shared computer is locked (SEC-C-51)', async () => {
+    inLabAs('lab_technician');
+    api.on('GET /me', { body: meAs('active', true) });
+    found([row(1)]);
+    open('/l/test-lab-a/reports');
+    expect(await screen.findByText('Test Patient 1')).toBeTruthy();
+    act(() => {
+      locked.set(true);
+    });
+    await waitFor(() => {
+      expect(document.body.innerHTML).not.toContain('Test Patient 1');
+    });
+  });
+
+  it('is not for the front desk or Finance (D-122)', async () => {
+    for (const role of ['receptionist', 'finance_officer'] as const) {
+      inLabAs(role);
+      open('/l/test-lab-a/reports');
+      expect(await screen.findByText("You don't have access to this page")).toBeTruthy();
+      expect(screen.queryByRole('link', { name: 'Reports' })).toBeNull();
+      cleanup();
+    }
+    expect(asked()).toEqual([]);
   });
 });
 

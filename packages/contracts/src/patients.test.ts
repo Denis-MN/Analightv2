@@ -48,9 +48,14 @@ describe('contracts that read by POST or record a look', () => {
   } as const;
   // SEC-C-70: these run in a suspended lab, so they may write nothing but audit
   // events. A new one needs a Security review first.
-  it('only these two POST routes count as reads', () => {
+  it('only these POST routes count as reads', () => {
     const marked = API_ROUTES.filter((r) => r.reads);
-    expect(marked.map((r) => r.id)).toEqual(['searchPatients', 'findSimilarPatients']);
+    expect(marked.map((r) => r.id)).toEqual([
+      'searchPatients',
+      'findSimilarPatients',
+      // P1-11d, approved by Security before it was built (security/52).
+      'searchReports',
+    ]);
     // Security (39, 40): only these write their own audit event, with counts.
     expect(API_ROUTES.filter((r) => r.recordsItself).map((r) => r.id)).toEqual([
       'searchPatients',
@@ -59,6 +64,7 @@ describe('contracts that read by POST or record a look', () => {
       'listWorklist',
       // P1-10a, asked of Security: the same for the approval queue.
       'listApprovals',
+      'searchReports',
     ]);
   });
 

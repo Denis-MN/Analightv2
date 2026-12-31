@@ -3,7 +3,7 @@
 // transaction. What a version says is written by the database, not here.
 import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
-import { rows, time } from '../results/parts.js';
+import { LIVE, rows, start, time, TODAY } from '../results/parts.js';
 import { nextNumber } from '../settings/numbers.js';
 import type { TenantDb } from '../tenant/with-tenant.js';
 import { checkHash, type CheckCodes } from './check-code.js';
@@ -137,11 +137,15 @@ export interface IssuedReport {
   readonly versions: readonly IssuedVersion[];
 }
 
-/** null: nothing of this visit was reported yet. */
-export async function visitReport(tx: TenantDb, visitId: string): Promise<IssuedReport | null> {
+/** The reports of these visits, by visit. A visit without one is not in it. */
+async function reportsOf(
+  tx: TenantDb,
+  visitIds: readonly string[],
+): Promise<ReadonlyMap<string, IssuedReport>> {
+  if (visitIds.length === 0) return new Map();
   const found = await rows(
     tx,
-    sql`SELECT r.report_number, v.id, v.version_no, v.issued_at, v.interim, v.amended,
+    sql`SELECT r.visit_id, r.report_number, v.id, v.version_no, v.issued_at, v.interim, v.amended,
                v.file_id IS NOT NULL AS ready,
                (SELECT jsonb_agg(DISTINCT t #>> '{approvedBy,name}')
                   FROM jsonb_array_elements(v.snapshot -> 'tests') t) AS approved_by,
@@ -152,14 +156,18 @@ export async function visitReport(tx: TenantDb, visitId: string): Promise<Issued
                   WHERE t.e ->> 'reason' IS NOT NULL) END AS changes
           FROM app.reports r
           JOIN app.report_versions v ON v.tenant_id = r.tenant_id AND v.report_id = r.id
-         WHERE r.visit_id = ${visitId}
-         ORDER BY v.version_no DESC`,
+         WHERE r.visit_id IN (${sql.join(
+           visitIds.map((v) => sql`${v}::uuid`),
+           sql`, `,
+         )})
+         ORDER BY r.visit_id, v.version_no DESC`,
   );
-  const [first] = found;
-  if (!first) return null;
-  return {
-    number: first['report_number'] as string,
-    versions: found.map((r) => ({
+  const reports = new Map<string, { number: string; versions: IssuedVersion[] }>();
+  for (const r of found) {
+    const visitId = r['visit_id'] as string;
+    const report = reports.get(visitId) ?? { number: r['report_number'] as string, versions: [] };
+    reports.set(visitId, report);
+    report.versions.push({
       id: r['id'] as string,
       version: r['version_no'] as number,
       issuedAt: time(r['issued_at']),
@@ -168,6 +176,115 @@ export async function visitReport(tx: TenantDb, visitId: string): Promise<Issued
       ready: r['ready'] === true,
       approvedBy: (r['approved_by'] ?? []) as string[],
       changes: (r['changes'] ?? []) as IssuedVersion['changes'],
+    });
+  }
+  return reports;
+}
+
+/** null: nothing of this visit was reported yet. */
+export const visitReport = async (tx: TenantDb, visitId: string): Promise<IssuedReport | null> =>
+  (await reportsOf(tx, [visitId])).get(visitId) ?? null;
+
+export interface ArchiveSearch {
+  readonly term: string;
+  readonly status: string | null;
+  readonly released:
+    | { readonly kind: 'last'; readonly days: number }
+    | { readonly kind: 'between'; readonly from: string; readonly to: string }
+    | null;
+  readonly payment: string | null;
+  readonly page: number;
+}
+export interface ArchiveRow {
+  readonly visitId: string;
+  readonly visitNumber: string;
+  readonly patient: {
+    readonly id: string;
+    readonly patientNumber: string;
+    readonly fullName: string;
+  };
+  readonly tests: readonly string[];
+  readonly status: string;
+  readonly report: IssuedReport | null;
+}
+
+/** One row for each visit with something ordered, the newest first (REQ-REP-01). No result. */
+export async function searchReports(
+  tx: TenantDb,
+  search: ArchiveSearch,
+  perPage: number,
+): Promise<{ readonly found: readonly ArchiveRow[]; readonly total: number }> {
+  const words = search.term.split(/\s+/).filter(Boolean);
+  const { released } = search;
+  const where = [
+    // Every order cancelled before anything went out: nothing to report.
+    sql`(last.issued_at IS NOT NULL OR t.tests > 0)`,
+  ];
+  if (words.length > 0) {
+    where.push(
+      sql`(${sql.join(
+        words.map((w) => sql`strpos(p.search_name, app.search_text(${w})) > 0`),
+        sql` AND `,
+      )} OR strpos(p.patient_number, upper(${search.term})) > 0
+         OR strpos(r.report_number, upper(${search.term})) > 0)`,
+    );
+  }
+  if (search.payment !== null) where.push(sql`v.payment_mode = ${search.payment}`);
+  if (released?.kind === 'last') {
+    where.push(sql`last.issued_at >= ${start(sql`${TODAY} - ${released.days - 1}::int`)}`);
+  }
+  if (released?.kind === 'between') {
+    where.push(sql`last.issued_at >= ${start(sql`${released.from}::date`)}
+      AND last.issued_at < ${start(sql`${released.to}::date + 1`)}`);
+  }
+  const visits = sql`
+    SELECT v.id, v.visit_number, p.id AS patient_id, p.patient_number, p.full_name,
+           coalesce(last.issued_at, v.opened_at) AS newest,
+           CASE WHEN last.amended THEN 'amended'
+                WHEN last.issued_at IS NOT NULL THEN 'released'
+                WHEN t.returned THEN 'sent_back'
+                WHEN t.waiting THEN 'waiting'
+                ELSE 'not_released' END AS status
+      FROM app.visits v
+      JOIN app.patients p ON p.tenant_id = v.tenant_id AND p.id = v.patient_id
+      LEFT JOIN app.reports r ON r.tenant_id = v.tenant_id AND r.visit_id = v.id
+      LEFT JOIN LATERAL (
+        SELECT max(x.issued_at) AS issued_at, bool_or(x.amended) AS amended
+          FROM app.report_versions x
+         WHERE x.tenant_id = r.tenant_id AND x.report_id = r.id) last ON true
+      LEFT JOIN LATERAL (
+        SELECT count(*) AS tests, bool_or(t.stage = 'returned') AS returned,
+               bool_or(t.stage NOT IN ('pending', 'returned', 'released')) AS waiting
+          FROM ${LIVE} WHERE o.tenant_id = v.tenant_id AND o.visit_id = v.id) t ON true
+     WHERE ${sql.join(where, sql` AND `)}`;
+  const only = search.status === null ? sql`true` : sql`f.status = ${search.status}`;
+  const [count] = await rows(tx, sql`SELECT count(*)::int AS n FROM (${visits}) f WHERE ${only}`);
+  const found = await rows(
+    tx,
+    sql`SELECT f.*,
+               (SELECT jsonb_agg(t.snapshot ->> 'name' ORDER BY o.sort_order, t.sort_order)
+                  FROM ${LIVE} WHERE o.visit_id = f.id) AS tests
+          FROM (${visits}) f WHERE ${only}
+         ORDER BY f.newest DESC, f.id
+         LIMIT ${perPage} OFFSET ${(search.page - 1) * perPage}`,
+  );
+  const reports = await reportsOf(
+    tx,
+    found.map((r) => r['id'] as string),
+  );
+  return {
+    total: (count?.['n'] ?? 0) as number,
+    found: found.map((r) => ({
+      visitId: r['id'] as string,
+      visitNumber: r['visit_number'] as string,
+      patient: {
+        id: r['patient_id'] as string,
+        patientNumber: r['patient_number'] as string,
+        fullName: r['full_name'] as string,
+      },
+      tests: (r['tests'] ?? []) as string[],
+      status: r['status'] as string,
+      report: reports.get(r['id'] as string) ?? null,
     })),
   };
 }

@@ -19,6 +19,12 @@ const ReportVersion = z.strictObject({
   changes: z.array(z.strictObject({ test: z.string(), reason: z.string() })),
 });
 
+export const IssuedReport = z.strictObject({
+  number: z.string(),
+  /** Newest first. */
+  versions: z.array(ReportVersion).min(1),
+});
+
 export const getVisitReport = defineRoute({
   id: 'getVisitReport',
   method: 'GET',
@@ -28,9 +34,66 @@ export const getVisitReport = defineRoute({
   access: { kind: 'lab', permission: 'reports.read' },
   recordsView: true,
   response: z.strictObject({
-    report: z
-      .strictObject({ number: z.string(), versions: z.array(ReportVersion).min(1) })
-      .nullable(),
+    report: IssuedReport.nullable(),
+  }),
+});
+
+export const REPORTS_PER_PAGE = 25;
+/**
+ * How far a visit is. released and amended have a report. waiting: a result waits to be
+ * checked, approved or released. sent_back: one went back to the bench. not_released: the rest.
+ */
+export const REPORT_STATUSES = [
+  'released',
+  'amended',
+  'waiting',
+  'sent_back',
+  'not_released',
+] as const;
+
+export const searchReports = defineRoute({
+  id: 'searchReports',
+  method: 'POST',
+  path: '/labs/:labId/reports/search',
+  summary:
+    'The reports archive (REQ-REP-01), one row for each visit, newest first, 25 a page. The words match a patient name, patient ID or report number. They are in the body, never in an address or a log (SEC-B-06). No result values. Every search is recorded with how many it found, and counts toward the 3,000 patients an hour of the patient search (SEC-C-71, security/52).',
+  access: { kind: 'lab', permission: 'reports.read' },
+  reads: true,
+  recordsItself: true,
+  body: z.strictObject({
+    term: z.string().trim().max(100).default(''),
+    status: z.enum(REPORT_STATUSES).nullable().default(null),
+    /** When the newest version went out, in the lab's own days. */
+    released: z
+      .discriminatedUnion('kind', [
+        z.strictObject({
+          kind: z.literal('last'),
+          days: z.union([z.literal(1), z.literal(7), z.literal(30)]),
+        }),
+        z.strictObject({ kind: z.literal('between'), from: z.iso.date(), to: z.iso.date() }),
+      ])
+      .nullable()
+      .default(null),
+    payment: z.enum(['cash', 'credit']).nullable().default(null),
+    page: z.number().int().min(1).max(10_000).default(1),
+  }),
+  response: z.strictObject({
+    data: z.array(
+      z.strictObject({
+        visitId: z.uuid(),
+        visitNumber: z.string(),
+        patient: z.strictObject({
+          id: z.uuid(),
+          patientNumber: z.string(),
+          fullName: z.string(),
+        }),
+        tests: z.array(z.string()),
+        status: z.enum(REPORT_STATUSES),
+        report: IssuedReport.nullable(),
+      }),
+    ),
+    total: z.number().int(),
+    page: z.number().int(),
   }),
 });
 
@@ -84,6 +147,7 @@ export const checkReport = defineRoute({
 
 export const REPORT_ROUTES = [
   getVisitReport,
+  searchReports,
   downloadReport,
   getReportCheckLink,
   checkReport,

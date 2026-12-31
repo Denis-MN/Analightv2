@@ -6,6 +6,7 @@ import {
   CalendarDays,
   ClipboardCheck,
   ContactRound,
+  FileText,
   FlaskConical,
   Handshake,
   LayoutDashboard,
@@ -66,6 +67,14 @@ export const NAV_ITEMS: readonly NavItem[] = [
     group: 'Laboratory',
     icon: ClipboardCheck,
     permission: 'results.return',
+    shipped: true,
+  },
+  {
+    key: 'reports',
+    label: 'Reports',
+    group: 'Laboratory',
+    icon: FileText,
+    permission: 'reports.read',
     shipped: true,
   },
   {

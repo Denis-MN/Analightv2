@@ -843,6 +843,17 @@ test('the visit has its report, and anyone can check it (REQ-REP-04, REQ-REP-06)
   // The page is still there.
   await expect(report.getByText('Current')).toHaveCount(1);
 
+  // The same report in the archive (W-11).
+  await adminPage.getByRole('link', { name: 'Reports', exact: true }).click();
+  await adminPage.getByLabel('Search reports').fill('test pat');
+  await adminPage.getByLabel('Status').selectOption('Amended');
+  await expect(adminPage.getByText('Showing 1 to 1 of 1 visit')).toBeVisible();
+  await adminPage.getByRole('button', { name: /^Versions of RPT-/ }).click();
+  await expect(adminPage.getByText('Replaced')).toBeVisible();
+  await fitsPhones();
+  expect(adminPage.url()).not.toContain('test');
+  await adminPage.getByRole('link', { name: /^RPT-/ }).click();
+
   const asked = adminPage.waitForResponse((r) => r.url().endsWith('/check-link'));
   await report.getByRole('button', { name: 'Copy check link' }).click();
   const { url } = (await (await asked).json()) as { url: string };
