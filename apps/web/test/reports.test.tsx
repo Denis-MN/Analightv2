@@ -256,15 +256,21 @@ describe('the public report check (P-10)', () => {
     expect(api.calls('GET /me')).toEqual([]);
   });
 
-  it('says when it is interim, amended or not found', async () => {
+  it('says when it is interim, replaced, amended or not found', async () => {
     api.answer(checkReport, { ...answer, interim: true });
     open(`/r/${CODE}`);
     expect(await screen.findByText(/The lab will issue a final report\.$/)).toBeTruthy();
     cleanup();
     api.answer(checkReport, { ...answer, interim: true, status: 'amended' });
     open(`/r/${CODE}`);
-    expect(await screen.findByText(/^A newer version exists/)).toBeTruthy();
+    expect(await screen.findByText(/^A newer version of this/)).toBeTruthy();
+    expect(screen.getByText('Amended')).toBeTruthy();
     expect(screen.queryByText('Interim')).toBeNull();
+    cleanup();
+    api.answer(checkReport, { ...answer, interim: true, status: 'replaced' });
+    open(`/r/${CODE}`);
+    expect(await screen.findByText('Replaced')).toBeTruthy();
+    expect(screen.getByText(/^A newer version of this/)).toBeTruthy();
     cleanup();
     api.on(ASK, problem('NOT_FOUND'));
     open(`/r/${CODE}`);

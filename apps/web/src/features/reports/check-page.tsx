@@ -34,10 +34,7 @@ export function CheckPage({ code }: { readonly code: string }) {
         ) : isApiError(error, 'NOT_FOUND') ? (
           <>
             <Badge tone="red">Not found</Badge>
-            <p>
-              No report matches this code. Scan the QR code on the report again. If you still see
-              this, ask the lab named on the report.
-            </p>
+            <p>Scan the full code again, or ask the lab that gave you the report.</p>
           </>
         ) : error ? (
           <>
@@ -61,16 +58,23 @@ const Line = ({ name, children }: { readonly name: string; readonly children: Re
   </div>
 );
 
+const CHIPS = {
+  valid: { tone: 'green', label: 'Valid' },
+  amended: { tone: 'amber', label: 'Amended' },
+  replaced: { tone: 'neutral', label: 'Replaced' },
+} as const;
+
 function Found({ report: r }: { readonly report: AnswerOf<typeof checkReport> }) {
-  const amended = r.status === 'amended';
+  // A newer version exists. The words say so for both, whichever way it changed (D-124).
+  const old = r.status !== 'valid';
   return (
     <>
       <div className="flex flex-wrap gap-2">
-        {amended ? <Badge tone="amber">Amended</Badge> : <Badge tone="green">Valid</Badge>}
-        {r.interim && !amended && <Badge tone="amber">Interim</Badge>}
+        <Badge tone={CHIPS[r.status].tone}>{CHIPS[r.status].label}</Badge>
+        {r.interim && !old && <Badge tone="amber">Interim</Badge>}
       </div>
-      {amended ? (
-        <p>A newer version exists. Ask the lab for the latest report.</p>
+      {old ? (
+        <p>A newer version of this report exists. Ask the lab for the latest one.</p>
       ) : (
         r.interim && (
           <p>Some tests in this visit aren't approved yet. The lab will issue a final report.</p>
