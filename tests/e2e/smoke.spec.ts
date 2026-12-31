@@ -37,6 +37,9 @@ const ASKED = [
   '/invitations',
 ];
 
+/** Where files are kept in this stack (docker-compose.prod.yml). */
+const STORAGE = 'https://objectstore:9000/';
+
 let world: World;
 let admin: BrowserContext;
 let adminPage: Page;
@@ -52,7 +55,7 @@ function watch(page: Page): Page {
     }
   });
   page.on('request', (r) => {
-    if (!/^(http:\/\/localhost:8080\/|data:|blob:)/.test(r.url())) {
+    if (!/^(http:\/\/localhost:8080\/|data:|blob:)/.test(r.url()) && !r.url().startsWith(STORAGE)) {
       complaints.push(`asked another site: ${new URL(r.url()).host}`);
     }
   });
@@ -804,6 +807,56 @@ test('a released result is amended, approved again, and the history keeps both',
   await expect(drawer.getByText('Released', { exact: true })).toBeVisible();
   await fitsPhones();
   await drawer.getByRole('button', { name: 'Close' }).click();
+});
+
+test('the visit has its report, and anyone can check it (REQ-REP-04, REQ-REP-06)', async ({
+  browser,
+}) => {
+  await adminPage.getByRole('link', { name: 'Patients' }).click();
+  await adminPage.getByRole('link', { name: 'Test Patient', exact: true }).first().click();
+  await adminPage.getByRole('link', { name: /^VIS-/ }).first().click();
+  const report = adminPage.locator('section', {
+    has: adminPage.getByRole('heading', { name: 'Report', exact: true }),
+  });
+  // Every version the worker made, and the oldest is replaced.
+  await expect(report.getByText('Current')).toHaveCount(1);
+  await expect(report.getByText('Replaced').first()).toBeVisible();
+  await expect(report.getByText('Synthetic test was amended. Reason: Synthetic reason')).toBeVisible(); // prettier-ignore
+  const button = report.getByRole('button', { name: /^Download PDF/ }).first();
+  await expect(button).toBeEnabled({ timeout: 40_000 });
+  await fitsPhones();
+  // The browser fetches it from storage. No browser reaches that in this stack, so
+  // the test answers for it. test:storage follows such a link for real.
+  let link = '';
+  await adminPage.route(`${STORAGE}**`, async (route) => {
+    link = route.request().url();
+    await route.fulfill({
+      contentType: 'application/pdf',
+      headers: { 'content-disposition': 'attachment; filename="report.pdf"' },
+      body: '%PDF-synthetic',
+    });
+  });
+  const file = adminPage.waitForEvent('download');
+  await button.click();
+  expect((await file).suggestedFilename()).toBe('report.pdf');
+  expect(link).toMatch(/\/report_pdf\/.*X-Amz-Expires=60/);
+  // The page is still there.
+  await expect(report.getByText('Current')).toHaveCount(1);
+
+  const asked = adminPage.waitForResponse((r) => r.url().endsWith('/check-link'));
+  await report.getByRole('button', { name: 'Copy check link' }).click();
+  const { url } = (await (await asked).json()) as { url: string };
+  // Someone who never signed in, on a phone.
+  const stranger = await browser.newContext({ viewport: { width: 375, height: 760 } });
+  const page = watch(await stranger.newPage());
+  await page.goto(url);
+  await expect(page.getByText('Valid', { exact: true })).toBeVisible();
+  await expect(page.getByText(world.labA.name)).toBeVisible();
+  expect(await page.evaluate<number>('document.documentElement.scrollWidth')).toBe(375);
+  expect(await page.locator('body').innerText()).not.toContain('Test Patient');
+  await page.goto(`${url.slice(0, -4)}AAAA`);
+  await expect(page.getByText('Not found', { exact: true })).toBeVisible();
+  await stranger.close();
 });
 
 test('a lab without a separate approval: the Doctor opts in, results are released, the Doctor withdraws', async () => {

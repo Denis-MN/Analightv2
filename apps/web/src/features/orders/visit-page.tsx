@@ -34,9 +34,12 @@ const moment = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle
 export function VisitPage({
   active: { lab, permissions },
   visitId,
+  report,
 }: {
   readonly active: ActiveLab;
   readonly visitId: string;
+  /** The issued report. The router puts it here: it is another feature. */
+  readonly report: ReactNode;
 }) {
   // Never the name: titles stay in the browser's history.
   useTitle('Visit');
@@ -49,6 +52,7 @@ export function VisitPage({
         labId={lab.id}
         labSlug={lab.slug}
         visit={visit}
+        report={report}
         mayCancel={lab.status === 'active' && permissions.includes('orders.cancel')}
         mayAttach={lab.status === 'active' && permissions.includes('orders.create')}
         seesForm={permissions.includes('orders.create') || permissions.includes('results.read')}
@@ -89,6 +93,7 @@ function Confirmed({
   labId,
   labSlug,
   visit: v,
+  report,
   mayCancel,
   mayAttach,
   seesForm,
@@ -99,6 +104,7 @@ function Confirmed({
   readonly labId: string;
   readonly labSlug: string;
   readonly visit: Visit;
+  readonly report: ReactNode;
   readonly mayCancel: boolean;
   readonly mayAttach: boolean;
   /** A form can hold clinical notes, so not Finance. */
@@ -216,6 +222,7 @@ function Confirmed({
           </Link>
         </p>
       )}
+      {report}
       <Card title="What was ordered">
         <ul className="flex flex-col">
           {v.orders.map((o) => (

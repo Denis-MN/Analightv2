@@ -1,6 +1,6 @@
 // Providers against Postgres (P1-07). REQ-PRV-01, REQ-PRV-02, REQ-PAT-01,
 // security/17 section 4. Synthetic names only (D-45, D-73).
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 import { sql, type SQL } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -341,13 +341,15 @@ describe('who usually pays for a patient (REQ-PRV-02, REQ-PAT-01)', () => {
           VALUES (${lab}, 1, 'x', 'x', 'x', 'Synthetic line about results', 'x', 'x', ${lab},
             now(), ${lab})`,
     );
+    // Unique across labs, so all five letters are drawn.
+    const prefix = Array.from(
+      { length: 5 },
+      () => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'[randomInt(26)],
+    ).join('');
     await asOwner(
       lab,
       sql`INSERT INTO app.lab_numbering_settings (tenant_id, patient_prefix, updated_by)
-          VALUES (${lab}, ${`T${lab
-            .replace(/[^a-f]/g, '')
-            .toUpperCase()
-            .slice(0, 3)}Q`}, ${lab})`,
+          VALUES (${lab}, ${prefix}, ${lab})`,
     );
     const register = (usualPayer: object | null) =>
       call(desk.id, 'POST', `/labs/${lab}/patients`, { ...PERSON, usualPayer });

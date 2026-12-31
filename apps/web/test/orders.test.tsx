@@ -244,6 +244,7 @@ beforeAll(async () => {
   await import('../src/features/orders/order-page.js');
   await import('../src/features/orders/visit-page.js');
   await import('../src/features/orders/patient-visits.js');
+  await import('../src/features/reports/visit-report.js');
 });
 beforeEach(() => {
   vi.stubGlobal('scrollTo', vi.fn());
@@ -255,6 +256,7 @@ beforeEach(() => {
   api = new FakeApi();
   api.on('GET /me', { body: meAs() });
   stock();
+  api.on(`GET ${LAB}/visits/${VISIT}/report`, { body: { report: null } });
   api.answer(getCatalogItem, pack, `${LAB}/catalog/items/${PACK}`);
   bookings([]);
   api.on(`GET ${LAB}/providers`, { body: { data: providers } });
