@@ -2,6 +2,7 @@
 // REQ-ORD-07, D-105, D-119. A made-up lab only (D-45, D-73).
 import { describe, expect, it } from 'vitest';
 import { boxPath, drawPdf, layOutReport, printable, type Page, type Report } from '../src/index.js';
+import { Type } from '../src/type.js';
 import { noise, number, pictures, report, words } from './fixtures.js';
 
 const pdf = (pages: Page[], extra?: ReadonlyMap<string, Uint8Array>) =>
@@ -203,16 +204,21 @@ describe('pages (W-12)', () => {
 
 describe('letters', () => {
   it.each([
-    ['≥ 4', '>= 4'],
-    ['≤5', '<=5'],
-    ['×10⁹/L', '×10^9/L'],
-    ['10⁻³', '10^-3'],
-    ['mL/min/1.73 m²', 'mL/min/1.73 m²'],
-    ['H₂O', 'H2O'],
-    ['µmol, β, é, ŵ, ẽ', 'µmol, β, é, ŵ, ẽ'],
-  ])('%s prints as %s', (text, shown) => {
-    expect(printable(text)).toBe(shown);
-    expect(textOf(report({ referredBy: text }))).toContain(shown);
+    '≥ 4',
+    '≤5',
+    '×10⁹/L',
+    '10⁻³ and 10¹²',
+    '⁰¹²³⁴⁵⁶⁷⁸⁹ ₀₁₂₃₄₅₆₇₈₉',
+    'mL/min/1.73 m²',
+    'H₂O → CO₂',
+    'µmol, β, é, ŵ, ẽ',
+  ])('%s prints as it was written, in every weight', (text) => {
+    expect(printable(text)).toBe(text);
+    const type = new Type();
+    for (const weight of ['regular', 'medium', 'semibold', 'bold', 'italic'] as const) {
+      expect(type.pieces(text, weight, 10).map((p) => p.text).join('')).toBe(text); // prettier-ignore
+    }
+    expect(textOf(report({ referredBy: text }))).toContain(text);
   });
 
   it('marks a letter no font has, and never leaves it out', () => {
