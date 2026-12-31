@@ -295,6 +295,7 @@ function Row({
   const id = useId();
   const flags = [...new Set(v.tests.flatMap((t) => (t.flag && t.flag !== 'normal' ? t.flag : [])))];
   const { patient: p } = v;
+  const amended = v.tests.filter((t) => t.amends).length;
   return (
     <li
       aria-label={`${p.fullName}, ${v.visitNumber}`}
@@ -325,6 +326,11 @@ function Row({
         <span className="min-w-0 flex-1 basis-56">
           <span className="line-clamp-2 break-words">{v.tests.map((t) => t.name).join(', ')}</span>
           <span className="block text-muted">{countOf(v.tests.length, 'result')}</span>
+          {amended > 0 && list !== 'approved' && (
+            <span className="text-small mt-1 inline-block rounded-full bg-badge-blue-bg px-2 py-0.5 text-badge-blue-fg">
+              {countOf(amended, 'amendment')}
+            </span>
+          )}
           {isStep(list) && v.unfinished > 0 && (
             <span className="text-small block text-muted">
               {countOf(v.unfinished, 'test')} not entered yet

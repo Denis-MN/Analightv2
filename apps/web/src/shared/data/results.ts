@@ -22,7 +22,7 @@ export type Queue = AnswerOf<typeof listApprovals>;
 export type Waiting = Queue['data'][number];
 export type QueueList = keyof Queue['counts'];
 
-const benchKey = (labId: string) => [...visitsKey(labId), 'bench'] as const;
+export const benchKey = (labId: string) => [...visitsKey(labId), 'bench'] as const;
 export const worklistKey = (labId: string) => [...benchKey(labId), 'list'] as const;
 
 export const worklistQuery = (
@@ -63,6 +63,11 @@ export function waited(since: string, now: number): string {
 }
 const moment = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
 export const momentOf = (at: string): string => moment.format(Date.parse(at));
+const date = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium' });
+export const dateOf = (at: string): string => date.format(Date.parse(at));
+/** Who let this version out, and when. undefined: nobody did. */
+export const outStep = (version: ResultVersion): ResultVersion['steps'][number] | undefined =>
+  version.steps.find((s) => s.step === 'approve' || s.step === 'release');
 const clock = new Intl.DateTimeFormat('en-GB', { timeStyle: 'short' });
 export const clockOf = (at: string): string => clock.format(Date.parse(at));
 /** "1 result", "3 results". */
