@@ -399,6 +399,8 @@ const SEARCHED = 'read.search_patients';
 /** A list of bookings that were all before yesterday (SEC-C-74). */
 const PAST_BOOKINGS = 'read.list_past_bookings';
 const PAST_WORKLIST = 'read.list_past_worklist';
+/** The reports archive shows patients too (security/52). */
+const SEARCHED_REPORTS = 'read.search_reports';
 const LIMIT_REACHED = 'read.patient_limit_reached';
 
 /** A look that shows nobody counts as one. The query below says the same. */
@@ -425,7 +427,7 @@ export async function shownLastHour(
           FROM audit.audit_events e
          WHERE e.entity_type = 'lab' AND e.entity_id = app.current_tenant_id()
            AND e.occurred_at > now() - interval '1 hour'
-           AND e.action IN (${SEARCHED}, ${PAST_BOOKINGS}, ${PAST_WORKLIST}) AND e.actor_user_id = app.current_user_id()`,
+           AND e.action IN (${SEARCHED}, ${PAST_BOOKINGS}, ${PAST_WORKLIST}, ${SEARCHED_REPORTS}) AND e.actor_user_id = app.current_user_id()`,
   );
   return {
     shown: (r?.['shown'] ?? 0) as number,
@@ -437,6 +439,14 @@ export async function shownLastHour(
 export const recordSearch = (tx: TenantDb, labId: string, shown: number, total: number) =>
   recordRead(tx, {
     action: SEARCHED,
+    entityType: 'lab',
+    entityId: labId,
+    counts: { shown, total },
+  });
+
+export const recordReportSearch = (tx: TenantDb, labId: string, shown: number, total: number) =>
+  recordRead(tx, {
+    action: SEARCHED_REPORTS,
     entityType: 'lab',
     entityId: labId,
     counts: { shown, total },

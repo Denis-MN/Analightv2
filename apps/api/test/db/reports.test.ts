@@ -5,8 +5,14 @@ import { randomInt, randomUUID } from 'node:crypto';
 import type { LightMyRequestResponse } from 'fastify';
 import { sql, type SQL } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
-import type { checkReport, getVisitReport, ResponseOf } from '@labflow/contracts';
-import { checkHash } from '@labflow/db';
+import {
+  PATIENTS_SHOWN_PER_HOUR,
+  type checkReport,
+  type getVisitReport,
+  type ResponseOf,
+  type searchReports,
+} from '@labflow/contracts';
+import { checkHash, patients } from '@labflow/db';
 import {
   asOwner,
   call,
@@ -464,6 +470,148 @@ describe('downloading (REQ-REP-04)', () => {
       expect(none.statusCode).toBe(404);
     }
     expect((await call(stranger, 'GET', `/labs/${other}/visits/${visit}/report`)).statusCode).toBe(404); // prettier-ignore
+  });
+});
+
+describe('the archive (REQ-REP-01, security/52)', () => {
+  type Found = ResponseOf<typeof searchReports>;
+  const archive =
+    (t: Awaited<ReturnType<typeof start>>, by = t.doctor) =>
+    async (body: object) => {
+      const r = await call(by, 'POST', `/labs/${t.lab}/reports/search`, body);
+      expect(r.statusCode, r.body).toBe(200);
+      return r.json<Found>();
+    };
+  const looks = (lab: string) =>
+    asOwner(lab, sql`SELECT changes FROM audit.audit_events WHERE action = 'read.search_reports'`);
+
+  it('shows how far every visit is, newest first, and finds by status', async () => {
+    const t = await start();
+    const second = await t.addTest('TST-2');
+    const search = archive(t);
+    const pending = await t.order();
+    const waiting = await t.order();
+    await t.enter((await t.testsOf(waiting))[0] ?? '', '5');
+    const back = await t.order();
+    const [wrong = ''] = await t.testsOf(back);
+    await t.enter(wrong, '5');
+    const sent = await call(t.doctor, 'POST', `/labs/${t.lab}/visits/${back}/returns`, {
+      tests: [{ id: wrong, version: 1 }],
+      comment: 'Synthetic comment',
+    });
+    expect(sent.statusCode, sent.body).toBe(204);
+    const interim = await t.order([t.itemId, second]);
+    const [one = ''] = await t.testsOf(interim);
+    await t.enter(one, '5');
+    await t.approve(interim, [[one, 1]]);
+    const { visit: amended, test } = await t.released();
+    await t.amend(test, '7');
+    await t.approve(amended, [[test, 2]]);
+
+    const all = await search({});
+    expect(all.total).toBe(5);
+    expect(all.data.map((r) => [r.visitId, r.status])).toEqual([
+      [amended, 'amended'],
+      [interim, 'released'],
+      [back, 'sent_back'],
+      [waiting, 'waiting'],
+      [pending, 'not_released'],
+    ]);
+    expect(all.data[0]).toMatchObject({
+      patient: { id: t.patientId },
+      tests: ['Synthetic TST-1'],
+      report: { versions: [{ version: 2, amended: true }, { version: 1 }] },
+    });
+    expect(all.data[1]).toMatchObject({
+      tests: ['Synthetic TST-1', 'Synthetic TST-2'],
+      report: { versions: [{ interim: true }] },
+    });
+    expect(all.data[2]?.report).toBeNull();
+    for (const { visitId, status } of all.data) {
+      const only = await search({ status });
+      expect([only.total, only.data.map((r) => r.visitId)]).toEqual([1, [visitId]]);
+    }
+    // A cancelled order leaves nothing to report.
+    const orders = await asOwner(t.lab, sql`SELECT id FROM app.orders WHERE visit_id = ${pending}`);
+    const cancel = await call(
+      t.doctor,
+      'POST',
+      `/labs/${t.lab}/orders/${String(orders[0]?.['id'])}/cancel`,
+      { reason: 'Synthetic reason' },
+    );
+    expect(cancel.statusCode, cancel.body).toBe(204);
+    expect((await search({})).total).toBe(4);
+  });
+
+  it('finds by name, patient ID, report number, day and payment', async () => {
+    const t = await start();
+    const { visit } = await t.released();
+    await t.order();
+    const search = archive(t);
+    const number = (await t.report(visit))?.number ?? '';
+    const [p] = await asOwner(
+      t.lab,
+      sql`SELECT patient_number, full_name, to_char(now() AT TIME ZONE 'Africa/Nairobi', 'YYYY-MM-DD') AS today
+            FROM app.patients WHERE id = ${t.patientId}`,
+    );
+    const found = async (body: object) => (await search(body)).total;
+    expect(await found({ term: number.toLowerCase() })).toBe(1);
+    expect(await found({ term: String(p?.['patient_number']) })).toBe(2);
+    expect(await found({ term: String(p?.['full_name']).toLowerCase() })).toBe(2);
+    expect(await found({ term: 'nobody at all' })).toBe(0);
+    // Letters that mean something to a database are only letters.
+    expect(await found({ term: '%' })).toBe(0);
+    expect(await found({ payment: 'cash' })).toBe(2);
+    expect(await found({ payment: 'credit' })).toBe(0);
+    const today = String(p?.['today']);
+    expect(await found({ released: { kind: 'last', days: 1 } })).toBe(1);
+    expect(await found({ released: { kind: 'between', from: today, to: today } })).toBe(1);
+    expect(await found({ released: { kind: 'between', from: '2020-01-01', to: '2020-01-31' } })).toBe(0); // prettier-ignore
+    expect((await search({ page: 2 })).data).toEqual([]);
+  });
+
+  it('is only for people who may see reports, in their own lab, and is recorded without the words', async () => {
+    const t = await start();
+    await t.released();
+    for (const role of ['receptionist', 'finance_officer'] as const) {
+      const r = await call(await join(t.lab, role), 'POST', `/labs/${t.lab}/reports/search`, {});
+      expect(answer(r)).toEqual([403, 'FORBIDDEN']);
+    }
+    const wrong = await call(t.doctor, 'POST', `/labs/${t.lab}/reports/search`, { q: 'x' });
+    expect(wrong.statusCode).toBe(400);
+    const other = await newLab();
+    const stranger = await join(other, 'lab_admin');
+    const away = await call(stranger, 'POST', `/labs/${t.lab}/reports/search`, {});
+    expect(away.statusCode).toBe(404);
+    const theirs = await call(stranger, 'POST', `/labs/${other}/reports/search`, {});
+    expect(theirs.json()).toEqual({ data: [], total: 0, page: 1 });
+    expect(await looks(t.lab)).toEqual([]);
+    await archive(t)({ term: 'Zebra' });
+    await archive(t)({});
+    expect((await looks(t.lab)).map((e) => e['changes'])).toEqual([
+      { shown: 0, total: 0 },
+      { shown: 1, total: 1 },
+    ]);
+  });
+
+  it('counts toward the same hourly limit as the patient search (SEC-C-71)', async () => {
+    const t = await start();
+    await t.released();
+    await db.withTenant({ tenantId: t.lab, userId: t.doctor, requestId: 'test' }, (tx) =>
+      patients.recordReportSearch(tx, t.lab, PATIENTS_SHOWN_PER_HOUR - 1, 5000),
+    );
+    expect((await archive(t)({})).total).toBe(1);
+    const refused = await call(t.doctor, 'POST', `/labs/${t.lab}/reports/search`, {});
+    expect(answer(refused)).toEqual([429, 'PATIENT_SEARCH_LIMIT']);
+    const people = await call(t.doctor, 'POST', `/labs/${t.lab}/patients/search`, {});
+    expect(answer(people)).toEqual([429, 'PATIENT_SEARCH_LIMIT']);
+  });
+
+  it('opens in a suspended lab, which can still read', async () => {
+    const t = await start();
+    await t.released();
+    await asOwner(t.lab, sql`UPDATE app.tenants SET status = 'suspended'`);
+    expect((await archive(t, t.admin)({})).total).toBe(1);
   });
 });
 

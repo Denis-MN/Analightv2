@@ -1,6 +1,6 @@
 // Issued reports of one lab (W-06, W-11). Every key starts with
 // ['lab', labId, 'reports'], so one call brings all of it up to date.
-import { getVisitReport, type AnswerOf } from '@labflow/contracts';
+import { getVisitReport, searchReports, type AnswerOf, type SentBodyOf } from '@labflow/contracts';
 import { queryOptions } from '@tanstack/react-query';
 import { call } from '../lib/api.js';
 
@@ -20,6 +20,15 @@ export const visitReportQuery = (labId: string, visitId: string) =>
       state.data?.versions.some((v) => !v.ready) === true
         ? (ASK_AGAIN_MS[state.dataUpdateCount - 1] ?? false)
         : false,
+  });
+
+export type ReportSearch = SentBodyOf<typeof searchReports>;
+export type ArchiveRow = AnswerOf<typeof searchReports>['data'][number];
+// The words typed are part of the key. Keys live in memory only (SEC-B-06).
+export const reportSearchQuery = (labId: string, search: ReportSearch) =>
+  queryOptions({
+    queryKey: [...reportsKey(labId), 'search', search],
+    queryFn: ({ signal }) => call(searchReports, { params: { labId }, body: search, signal }),
   });
 
 /** A PDF takes seconds. After this long something is wrong. */

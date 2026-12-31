@@ -7,14 +7,30 @@ import {
   downloadReport,
   getReportCheckLink,
   getVisitReport,
+  REPORTS_PER_PAGE,
+  searchReports,
+  type REPORT_STATUSES,
+  type ResponseOf,
 } from '@labflow/contracts';
-import { checkHash, files, reports, visits } from '@labflow/db';
+import { checkHash, files, patients, reports, visits } from '@labflow/db';
 import { downloadLink } from '../files/files.js';
 import type { FileStorage } from '../files/storage.js';
 import { AppError } from '../http/errors.js';
 import type { addRoute, RouteDeps } from '../http/routes.js';
 import { IP_REPORT_CHECK, retryAfterSeconds, throttleKeys } from '../identity/throttle.js';
 import type { IdentityDeps } from './auth.js';
+import { withinPatientLimit } from './patient-limit.js';
+
+const reportView = (r: reports.IssuedReport | null): ResponseOf<typeof getVisitReport>['report'] =>
+  r && {
+    number: r.number,
+    versions: r.versions.map((v) => ({
+      ...v,
+      issuedAt: v.issuedAt.toISOString(),
+      approvedBy: [...v.approvedBy],
+      changes: [...v.changes],
+    })),
+  };
 
 export function registerReportRoutes(
   app: FastifyInstance,
@@ -27,17 +43,24 @@ export function registerReportRoutes(
 
   add(app, deps, getVisitReport, async ({ db, params: { visitId } }) => {
     if (!(await visits.getVisit(db, visitId))) throw new AppError('NOT_FOUND');
-    const found = await reports.visitReport(db, visitId);
+    return { report: reportView(await reports.visitReport(db, visitId)) };
+  });
+
+  add(app, deps, searchReports, async ({ db, body, lab }) => {
+    const { found, total } = await withinPatientLimit(db, identity.email, lab, async () => {
+      const answer = await reports.searchReports(db, body, REPORTS_PER_PAGE);
+      await patients.recordReportSearch(db, lab.labId, answer.found.length, answer.total);
+      return { shown: answer.found.length, answer };
+    });
     return {
-      report: found && {
-        number: found.number,
-        versions: found.versions.map((v) => ({
-          ...v,
-          issuedAt: v.issuedAt.toISOString(),
-          approvedBy: [...v.approvedBy],
-          changes: [...v.changes],
-        })),
-      },
+      data: found.map((r) => ({
+        ...r,
+        tests: [...r.tests],
+        status: r.status as (typeof REPORT_STATUSES)[number],
+        report: reportView(r.report),
+      })),
+      total,
+      page: body.page,
     };
   });
 

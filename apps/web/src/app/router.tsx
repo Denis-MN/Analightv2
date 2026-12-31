@@ -444,6 +444,10 @@ const ApprovalsPage = lazyRouteComponent(
   () => import('../features/approvals/approvals-page.js'),
   'ApprovalsPage',
 );
+const ReportsPage = lazyRouteComponent(
+  () => import('../features/reports/reports-page.js'),
+  'ReportsPage',
+);
 const VisitReport = lazyRouteComponent(
   () => import('../features/reports/visit-report.js'),
   'VisitReport',
@@ -608,6 +612,20 @@ const checkRoute = createRoute({
       <Suspense fallback={null}>
         <CheckPage key={code} code={code} />
       </Suspense>
+    );
+  },
+});
+const reportsRoute = createRoute({
+  getParentRoute: () => labRoute,
+  path: '/reports',
+  component: function Reports() {
+    const active = useLab();
+    return useCan()('reports.read') ? (
+      <Later>
+        <ReportsPage active={active} />
+      </Later>
+    ) : (
+      <NoAccess />
     );
   },
 });
@@ -845,6 +863,7 @@ const routeTree = rootRoute.addChildren([
       bookingsRoute,
       workbenchRoute,
       approvalsRoute,
+      reportsRoute,
       catalogueRoute,
       categoriesRoute,
       providersRoute,

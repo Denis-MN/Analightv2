@@ -543,7 +543,7 @@ describe('the menu on phones (S-01)', () => {
       return bar.map((i) => i.key);
     };
     expect(keys('receptionist')).toEqual(['dashboard', 'patients', 'bookings']);
-    expect(keys('lab_technician')).toEqual(['dashboard', 'workbench', 'patients']);
+    expect(keys('lab_technician')).toEqual(['dashboard', 'workbench', 'patients', 'reports']);
     expect(keys('finance_officer')).toEqual(['dashboard', 'providers']);
     expect(phoneItems(all, ['lab_admin', 'receptionist']).bar).toHaveLength(3);
   });
@@ -559,6 +559,7 @@ describe('the menu on phones (S-01)', () => {
       'Dashboard',
       'Workbench',
       'Patients',
+      'Reports',
     ]);
     await user.click(bar.getByRole('button', { name: 'More' }));
     const sheet = within(await screen.findByRole('dialog', { name: 'Test Lab A' }));
