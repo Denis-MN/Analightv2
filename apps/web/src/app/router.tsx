@@ -469,6 +469,10 @@ const ProvidersPage = lazyRouteComponent(
   () => import('../features/providers/providers-page.js'),
   'ProvidersPage',
 );
+const InvoicePage = lazyRouteComponent(
+  () => import('../features/billing/invoice-page.js'),
+  'InvoicePage',
+);
 const ProviderPage = lazyRouteComponent(
   () => import('../features/providers/provider-page.js'),
   'ProviderPage',
@@ -737,6 +741,21 @@ const providersRoute = createRoute({
     );
   },
 });
+const invoiceRoute = createRoute({
+  getParentRoute: () => labRoute,
+  path: '/finance/invoices/$invoiceId',
+  component: function OneInvoice() {
+    const active = useLab();
+    const { invoiceId } = invoiceRoute.useParams();
+    return useCan()('billing.read') ? (
+      <Later>
+        <InvoicePage key={invoiceId} active={active} invoiceId={invoiceId} />
+      </Later>
+    ) : (
+      <NoAccess />
+    );
+  },
+});
 const providerRoute = createRoute({
   getParentRoute: () => labRoute,
   path: '/finance/providers/$providerId',
@@ -867,6 +886,7 @@ const routeTree = rootRoute.addChildren([
       catalogueRoute,
       categoriesRoute,
       providersRoute,
+      invoiceRoute,
       providerRoute,
       staffRoute,
       settingsRoute.addChildren([

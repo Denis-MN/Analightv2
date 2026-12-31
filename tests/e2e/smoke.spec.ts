@@ -102,10 +102,23 @@ async function mailTo(
   return { link: /http:\/\/localhost:8080\/\S+/.exec(text)?.[0] ?? '' };
 }
 
+/** When the admin's browser asked the API for something, in the last minute. */
+let asked: number[] = [];
+const lastMinute = (): number[] => (asked = asked.filter((at) => at > Date.now() - 60_000));
+
 test.beforeAll(async ({ browser }) => {
   world = makeWorld();
   admin = await browser.newContext();
   adminPage = watch(await admin.newPage());
+  adminPage.on('request', (r) => {
+    if (r.url().includes('/api/')) asked.push(Date.now());
+  });
+});
+// A day's work in about a minute is more than one person may ask for (300 requests
+// a minute, architecture/06). The story waits, as the limit is the real one.
+test.beforeEach(async () => {
+  test.setTimeout(110_000);
+  await expect.poll(() => lastMinute().length, { timeout: 61_000 }).toBeLessThan(180);
 });
 test.afterAll(async () => {
   await admin.close();
@@ -649,6 +662,8 @@ test('the bench enters results with the keyboard, and keeps every version', asyn
   await adminPage.getByRole('button', { name: 'Add Synthetic test' }).click();
   await adminPage.getByRole('button', { name: 'Add Synthetic import' }).click();
   await adminPage.getByLabel('Self').check();
+  // Paid at the desk this time. The invoice test below needs that.
+  await adminPage.getByRole('radio', { name: 'Cash' }).check();
   const cart = adminPage.getByRole('region', { name: 'Cart' });
   await cart.getByLabel('Specimen for Synthetic test').selectOption({ index: 1 });
   await cart.getByRole('button', { name: 'Confirm order' }).click();
@@ -868,6 +883,60 @@ test('the visit has its report, and anyone can check it (REQ-REP-04, REQ-REP-06)
   await page.goto(`${url.slice(0, -4)}AAAA`);
   await expect(page.getByText('Not found', { exact: true })).toBeVisible();
   await stranger.close();
+});
+
+test('the invoice: a price, a discount, a part payment and a void (REQ-FIN-04 to 06)', async () => {
+  // From the visit, where the test above left off.
+  await adminPage.getByRole('link', { name: /^INV-/ }).click();
+  await expect(adminPage.getByRole('heading', { level: 1, name: /^INV-/ })).toBeVisible();
+  expect(adminPage.url()).toMatch(/\/finance\/invoices\/[0-9a-f-]{36}$/);
+  await fitsPhones();
+
+  for (const name of ['Synthetic test', 'Synthetic import']) {
+    await adminPage.getByRole('button', { name: `Change price of ${name}` }).click();
+    const price = adminPage.getByRole('dialog', { name: `Change price of ${name}` });
+    await price.getByLabel('New price (KES)').fill('1,000');
+    await price.getByLabel('Reason').fill('Synthetic deal');
+    await fitsPhones();
+    await price.getByRole('button', { name: 'Save' }).click();
+    await expect(price).toHaveCount(0);
+  }
+  await expect(adminPage.getByText('Price changed by Test Admin: Synthetic deal')).toHaveCount(2);
+
+  await adminPage.getByRole('button', { name: 'Add discount' }).click();
+  const discount = adminPage.getByRole('dialog', { name: 'Add discount' });
+  await discount.getByRole('textbox', { name: 'Percentage' }).fill('10');
+  await discount.getByLabel('Name of the discount').fill('Synthetic loyalty');
+  await discount.getByRole('button', { name: 'Save' }).click();
+  await expect(adminPage.getByText('Discount: 10%, Synthetic loyalty')).toBeVisible();
+
+  const amount = adminPage.getByLabel('Amount (KES)');
+  await expect(amount).toHaveValue('1800');
+  await amount.fill('800');
+  await adminPage.getByLabel('M-Pesa code').fill('TST0000001');
+  await adminPage.getByRole('button', { name: 'Record payment' }).click();
+  await expect(adminPage.getByText('Partially paid')).toBeVisible();
+  await expect(amount).toHaveValue('1000');
+  await expect(adminPage.getByRole('button', { name: 'Cancel invoice' })).toHaveCount(0);
+  await expect(adminPage.getByRole('button', { name: 'Change discount' })).toHaveCount(0);
+  await fitsPhones();
+  await adminPage.setViewportSize({ width: 1440, height: 900 });
+  expect(await adminPage.evaluate<number>('document.documentElement.scrollWidth')).toBe(1440);
+  await adminPage.setViewportSize({ width: 1280, height: 720 });
+
+  await adminPage.getByRole('button', { name: 'Void payment of KES 800' }).click();
+  const voiding = adminPage.getByRole('dialog', { name: 'Void this payment?' });
+  await voiding.getByLabel('Reason').selectOption('Entered twice');
+  await voiding.getByRole('button', { name: 'Void payment' }).click();
+  await expect(adminPage.getByText('Voided by Test Admin: Entered twice')).toBeVisible();
+  await expect(amount).toHaveValue('1800');
+
+  // The rest in cash. Nothing is left to pay, so the form goes.
+  await adminPage.getByRole('radio', { name: 'Cash' }).check();
+  await adminPage.getByRole('button', { name: 'Record payment' }).click();
+  await expect(adminPage.getByText('Paid in full')).toBeVisible();
+  await expect(amount).toHaveCount(0);
+  await fitsPhones();
 });
 
 test('a lab without a separate approval: the Doctor opts in, results are released, the Doctor withdraws', async () => {
