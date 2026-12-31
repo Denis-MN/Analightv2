@@ -237,7 +237,7 @@ describe('the day and the week (W-05)', () => {
     ]);
     open();
     expect(await screen.findByRole('link', { name: 'Test Patient 1' })).toBeTruthy();
-    expect(document.title).toBe('Bookings · LabFlow');
+    expect(document.title).toBe('Bookings · Laki Health');
     expect(screen.getByRole('heading', { name: 'Today, Wed 9 Jan' })).toBeTruthy();
     const counts = screen.getAllByRole('definition').map((d) => d.textContent);
     expect(counts).toEqual(['1', '1', '0', '1']);

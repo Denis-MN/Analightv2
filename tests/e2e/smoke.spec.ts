@@ -108,6 +108,17 @@ test.afterAll(async () => {
   await admin.close();
 });
 
+test('the sign in page has our name, logo and icon (D-90)', async ({ page }) => {
+  watch(page);
+  await page.goto('/login');
+  await expect(page).toHaveTitle('Sign in · Laki Health');
+  const logo = page.getByRole('img', { name: 'Laki Health' });
+  await expect(logo).toHaveJSProperty('complete', true);
+  await expect(logo).not.toHaveJSProperty('naturalWidth', 0);
+  const icon = await page.locator('link[rel=icon]').first().getAttribute('href');
+  expect((await page.request.get(icon ?? '')).headers()['content-type']).toBe('image/x-icon');
+});
+
 test('a wrong password gets the same words as an unknown email', async ({ page }) => {
   watch(page);
   await signIn(page, { ...world.technician, password: 'not-the-password' });
@@ -754,6 +765,45 @@ test('a Doctor sends a result back, and approves it once it is entered again', a
   await adminPage.getByRole('button', { name: 'All', exact: true }).click();
   await expect(adminPage.getByText('Released').first()).toBeVisible();
   await expect(adminPage.getByRole('button', { name: /^(Enter|Change|Re-enter) results/ })).toHaveCount(0); // prettier-ignore
+});
+
+test('a released result is amended, approved again, and the history keeps both', async () => {
+  await adminPage.getByRole('button', { name: /^More for Test Patient/ }).click();
+  await adminPage.getByRole('menuitem', { name: 'View history' }).click();
+  const drawer = adminPage.getByRole('dialog', { name: /history$/ });
+  await expect(drawer.getByText(/^Amendments close on/)).toBeVisible();
+  await drawer.getByRole('button', { name: 'Amend result' }).click();
+  const dialog = adminPage.getByRole('dialog', { name: 'Amend Synthetic test' });
+  await dialog.getByLabel('New result', { exact: true }).fill('14.5');
+  await dialog.getByLabel('Reason').fill('Synthetic reason');
+  await fitsPhones();
+  await dialog.getByRole('button', { name: 'Submit amendment' }).click();
+  await expect(adminPage.getByText('Amendment submitted. It waits in Approvals.')).toBeVisible();
+  await expect(drawer.getByText('Amendment waiting for approval')).toBeVisible();
+  await fitsPhones();
+  await drawer.getByRole('button', { name: 'Close' }).click();
+  await expect(adminPage.getByText('Amendment waiting', { exact: true })).toBeVisible();
+
+  await adminPage.getByRole('link', { name: 'Approvals' }).click();
+  const visit = adminPage.getByRole('listitem', { name: /VIS-/ });
+  await expect(visit.getByText('1 amendment')).toBeVisible();
+  await visit.getByRole('button', { name: /^Test Patient/ }).click();
+  await expect(
+    visit.getByText(/^Amendment\. Released as .*Reason: Synthetic reason$/s),
+  ).toBeVisible();
+  await fitsPhones();
+  await visit.getByRole('button', { name: /^Approve/ }).click();
+  await expect(adminPage.getByText('Approved. Results released.')).toBeVisible();
+
+  await adminPage.getByRole('link', { name: 'Workbench' }).click();
+  await adminPage.getByRole('button', { name: 'All', exact: true }).click();
+  await adminPage.getByRole('button', { name: /^More for Test Patient/ }).click();
+  await adminPage.getByRole('menuitem', { name: 'View history' }).click();
+  await expect(drawer.getByText('Amended', { exact: true })).toBeVisible();
+  await expect(drawer.getByText('Reason: Synthetic reason')).toBeVisible();
+  await expect(drawer.getByText('Released', { exact: true })).toBeVisible();
+  await fitsPhones();
+  await drawer.getByRole('button', { name: 'Close' }).click();
 });
 
 test('a lab without a separate approval: the Doctor opts in, results are released, the Doctor withdraws', async () => {

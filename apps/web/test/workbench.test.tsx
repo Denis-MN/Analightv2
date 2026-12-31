@@ -223,7 +223,7 @@ describe('the workbench (W-07)', () => {
     expect(card.getByText('Synthetic PKG-1 · 2')).toBeTruthy();
     expect(card.getByText('1 pending')).toBeTruthy();
     expect(card.getByText('07:30')).toBeTruthy();
-    expect(document.title).toBe('Workbench · LabFlow');
+    expect(document.title).toBe('Workbench · Laki Health');
   });
 
   it('finds a patient and filters by category. The words typed are not in the address', async () => {
@@ -368,7 +368,11 @@ describe('results that were sent back (REQ-LAB-15)', () => {
     expect(screen.getByText('Synthetic comment')).toBeTruthy();
     expect(field().value).toBe('5.0');
     await click(/^Synthetic binary/);
-    expect(screen.getByText("This result is approved, so it can't be changed here.")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "This result is released, so it can't be changed here. Its history shows who can amend it.",
+      ),
+    ).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Save and next' })).toBeNull();
     await click('Next');
     expect(step()).toBe('Synthetic number');
@@ -607,6 +611,205 @@ it('the history says what happened to each version', async () => {
   const all = screen.getByRole('dialog').querySelectorAll('ol > li');
   expect(all[0]?.textContent).toMatch(/^v2Released5 g\/L.*Checked .* by Test User 3Approved .* by Test User 4$/); // prettier-ignore
   expect(all[1]?.textContent).toMatch(/^v1Sent back4 g\/L.* by Test User 2Sent back .* by Test User 3“Synthetic comment”$/); // prettier-ignore
+});
+
+describe('amending a released result (W-10, REQ-LAB-10, REQ-LAB-11)', () => {
+  const AMEND = `POST ${LAB}/order-tests/${NUM}/amendments`;
+  const [num] = bench.tests;
+  if (!num) throw new Error('no test');
+  const at = '2030-01-08T06:00:00.000Z';
+  const done = (kind: 'approve' | 'return' | 'withdraw', by: string, comment: string | null = null) => ({ step: kind, by, at, doctor: null, comment }); // prettier-ignore
+  const first = entered('5.5', { flag: 'normal', range, note: 'Old note', steps: [done('approve', 'Test User 4')] }); // prettier-ignore
+  const time = { until: '2030-02-07T06:00:00.000Z', open: true, allowed: true };
+  const released: BenchTest = { ...num, stage: 'released', result: first, amending: time };
+  const second = entered('6.5', { version: 2, flag: 'normal', range, reason: 'Synthetic reason' });
+  const waiting = (over: Partial<BenchTest> = {}): BenchTest => ({ ...released, stage: 'approve', result: second, amends: first, ...over }); // prettier-ignore
+  /** The visit in the list and its history, with this one test. */
+  async function look(t: BenchTest, role: RoleKey = 'pathologist', versions: object[] = []) {
+    inLabAs(role);
+    shows({ ...bench, tests: [t] });
+    const status = t.stage === 'approve' ? 'entered' : t.stage;
+    const orders = [{ id: id(901), name: 'Synthetic', isPackage: false, tests: [chip(NUM, 'Synthetic number', { status, amending: t.amends !== null })] }]; // prettier-ignore
+    lists([{ ...one, orders }]);
+    lists([{ ...one, orders }], `status=all&from=${TODAY}&to=${TODAY}`);
+    api.on(`GET ${LAB}/order-tests/${NUM}/versions`, { body: { data: versions.length > 0 ? versions : [first] } }); // prettier-ignore
+    open('/workbench?show=all');
+    await user.click(await screen.findByRole('button', { name: /^More for Test Patient 1/ }));
+    await click('View history', 'menuitem');
+    await screen.findByText(/^Amendments close/);
+  }
+  const body = () => api.calls(AMEND).map((c) => c.body);
+  const value = () => screen.getByLabelText<HTMLInputElement>('New result');
+
+  it('shows what is released, takes a new result and a reason, and sends it to Approvals', async () => {
+    await look(released);
+    expect(screen.getByText(/^Amendments close on 7 Feb 2030\. After that, only a Lab Admin who is also a Doctor can amend\.$/)).toBeTruthy(); // prettier-ignore
+    await click('Amend result');
+    const dialog = within(screen.getByRole('dialog', { name: 'Amend Synthetic number' }));
+    expect(dialog.getByText(/^Released 8 Jan 2030 by Test User 4\. Amendments close on 7 Feb 2030\.$/)).toBeTruthy(); // prettier-ignore
+    expect(dialog.getByText('5.5 g/L').tagName).toBe('S');
+    expect(dialog.getByText(/^This goes back to Approvals\. Once approved, the report is re-issued marked AMENDED\./)).toBeTruthy(); // prettier-ignore
+    // Nothing typed yet: the old number isn't there to be sent again.
+    expect(value().value).toBe('');
+    expect(dialog.getByLabelText<HTMLTextAreaElement>('Note (optional)').value).toBe('Old note');
+    await click('Submit amendment');
+    expect(dialog.getByText('Type the result first.')).toBeTruthy();
+    expect(dialog.getByText('Say why the result changes.')).toBeTruthy();
+    expect(document.activeElement).toBe(value());
+    await user.type(value(), '12');
+    expect(dialog.getByText('H · High')).toBeTruthy();
+    await user.type(dialog.getByLabelText('Reason'), 'Synthetic reason');
+    api.on(AMEND, { body: { version: 2, flag: 'high', stage: 'approve' } });
+    await click('Submit amendment');
+    expect(await screen.findByText('Amendment submitted. It waits in Approvals.')).toBeTruthy();
+    expect(screen.queryByRole('dialog', { name: /^Amend/ })).toBeNull();
+    expect(body()).toEqual([
+      { version: 1, value: '12', note: 'Old note', reason: 'Synthetic reason', confirmed: false },
+    ]);
+  });
+
+  it('asks about a critical value, and says when nothing changed', async () => {
+    await look(released);
+    await click('Amend result');
+    await user.type(value(), '45');
+    await user.type(screen.getByLabelText('Reason'), 'x');
+    api.on(AMEND, problem('VALIDATION_FAILED', { errors: [{ pointer: '/body/value', code: 'unchanged', message: 'x' }] })); // prettier-ignore
+    await click('Submit amendment');
+    expect(screen.getByRole('alertdialog').textContent).toContain('45 g/L is above the critical limit of 30.0 g/L.'); // prettier-ignore
+    expect(body()).toEqual([]);
+    await click("It's right, save");
+    expect(await screen.findByText(/^This is what the released result says/)).toBeTruthy();
+    expect(body()).toMatchObject([{ value: '45', confirmed: true }]);
+  });
+
+  it('keeps what was typed when someone else was first', async () => {
+    await look(released);
+    await click('Amend result');
+    await user.type(value(), '7');
+    await user.type(screen.getByLabelText('Reason'), 'x');
+    api.on(AMEND, problem('VERSION_CONFLICT'));
+    shows({ ...bench, tests: [waiting()] });
+    await click('Submit amendment');
+    expect(await screen.findByText(/^Someone else changed this amendment/)).toBeTruthy();
+    expect(value().value).toBe('7');
+    // Not on top of theirs, however often it is sent.
+    await click('Submit amendment');
+    await waitFor(() => {
+      expect(body()).toMatchObject([{ version: 1 }, { version: 1 }]);
+    });
+  });
+
+  it('a lock takes the patient and the results away and leaves what was typed (SEC-C-51)', async () => {
+    api.on('GET /me', { body: meAs('active', true) });
+    await look(released);
+    await click('Amend result');
+    await user.type(value(), '7');
+    await user.type(screen.getByLabelText('Reason'), 'Half a reason');
+    act(() => {
+      locked.set(true);
+    });
+    expect(document.body.textContent).not.toMatch(/5\.5 g|Test Patient|TST-000/);
+    // Nor what the lab wrote before.
+    const kept = [...document.querySelectorAll('textarea')].map((t) => t.value);
+    expect(kept).toEqual(['Half a reason', '']);
+    await act(() => new Promise((done_) => setTimeout(done_, 20)));
+    act(() => {
+      locked.set(false);
+    });
+    expect(await screen.findByLabelText('New result')).toBeTruthy();
+    expect(value().value).toBe('7');
+    expect(screen.getByLabelText<HTMLTextAreaElement>('Note (optional)').value).toBe('Old note');
+    expect(screen.getByLabelText<HTMLTextAreaElement>('Reason').value).toBe('Half a reason');
+  });
+
+  it('asks before typed work is lost', async () => {
+    await look(released);
+    await click('Amend result');
+    await user.type(value(), '7');
+    await click('Cancel');
+    expect(screen.getByRole('alertdialog').textContent).toContain('Leave without saving?');
+  });
+
+  it('one that was sent back is changed or withdrawn', async () => {
+    const back = { ...second, steps: [done('return', 'Test User 4', 'Synthetic comment')] };
+    await look(waiting({ stage: 'returned', result: back }), 'pathologist', [back, first]);
+    const drawer = within(screen.getByRole('dialog'));
+    expect(drawer.getByText('Amendment sent back')).toBeTruthy();
+    expect(screen.getByText('Until it is released, this result counts: 5.5 g/L')).toBeTruthy();
+    const all = [...screen.getByRole('dialog').querySelectorAll('ol > li')].map((l) => l.textContent); // prettier-ignore
+    expect(all[0]).toMatch(/^v2Sent backN · Normal6.5 g\/LReason: Synthetic reason.*“Synthetic comment”$/); // prettier-ignore
+    expect(all[1]).toMatch(/^v1ReleasedN · Normal5.5 g\/L.* by Test User 2Approved .* by Test User 4$/); // prettier-ignore
+    await click('Change amendment');
+    expect(value().value).toBe('6.5');
+    expect(screen.getByLabelText<HTMLTextAreaElement>('Reason').value).toBe('Synthetic reason');
+    await click('Cancel');
+    await click('Withdraw amendment');
+    api.on(`${AMEND}/withdraw`, { status: 204 });
+    await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Withdraw amendment' })); // prettier-ignore
+    expect(await screen.findByText('Amendment withdrawn. The released result stays.')).toBeTruthy();
+    expect(api.calls(`${AMEND}/withdraw`).map((c) => c.body)).toEqual([{ version: 2 }]);
+  });
+
+  it('marks an amended and a withdrawn version', async () => {
+    const amended = { ...second, steps: [done('approve', 'Test User 4')] };
+    const gone = entered('7.5', { version: 3, reason: 'x', steps: [done('withdraw', 'Test User 5')] }); // prettier-ignore
+    await look({ ...released, result: amended }, 'pathologist', [gone, amended, first]);
+    const all = [...screen.getByRole('dialog').querySelectorAll('ol > li')].map((l) => l.textContent); // prettier-ignore
+    expect(all[0]).toMatch(/^v3Withdrawn7.5 g\/L.*Withdrawn .* by Test User 5$/);
+    expect(all[1]).toMatch(/^v2Amended/);
+    expect(all[2]).toMatch(/^v1Released/);
+  });
+
+  it.each([
+    ['a Technician', 'lab_technician', { ...time, allowed: false }, 'Ask a Doctor, a Lab Manager or a Lab Admin.'], // prettier-ignore
+    ['a Doctor after the time', 'pathologist', { ...time, open: false, allowed: false }, 'Now only a Lab Admin who is also a Doctor can amend.'], // prettier-ignore
+  ] as const)('%s can’t, and reads why', async (_, role, amending, why) => {
+    const open_ = amending.open;
+    const test_ = { ...released, amending };
+    if (open_) await look(test_, role);
+    else {
+      inLabAs(role);
+      shows({ ...bench, tests: [test_] });
+      const orders = [{ id: id(901), name: 'Synthetic', isPackage: false, tests: [chip(NUM, 'x', { status: 'released' })] }]; // prettier-ignore
+      lists([{ ...one, orders }], `status=all&from=${TODAY}&to=${TODAY}`);
+      api.on(`GET ${LAB}/order-tests/${NUM}/versions`, { body: { data: [first] } });
+      open('/workbench?show=all');
+      await user.click(await screen.findByRole('button', { name: /^More for Test Patient 1/ }));
+      await click('View history', 'menuitem');
+    }
+    expect(
+      (await screen.findByText(new RegExp(why.replaceAll('.', '\\.')))).textContent,
+    ).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Amend result' })).toBeNull();
+  });
+
+  it('only reads on a phone (D-36)', async () => {
+    screenOf(375);
+    await look(released);
+    expect(screen.queryByRole('button', { name: 'Amend result' })).toBeNull();
+  });
+
+  it('the bench offers no entry for an amendment, only the amendment', async () => {
+    inLabAs('pathologist');
+    const sentBack = { by: 'Test User 4', at, comment: 'Synthetic comment' };
+    const orders = [{ id: id(901), name: 'Synthetic', isPackage: false, tests: [chip(NUM, 'Synthetic number', { status: 'returned', amending: true, sentBack })] }]; // prettier-ignore
+    lists([{ ...one, orders }]);
+    open();
+    expect(await screen.findByText('Amendment sent back')).toBeTruthy();
+    expect(screen.getByText('Synthetic number (amendment)')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^(Enter|Re-enter|Change) results/ })).toBeNull();
+    expect(screen.getByRole('button', { name: /^Open amendment of Test Patient 1/ })).toBeTruthy();
+  });
+
+  it('result entry passes over an amendment that waits', async () => {
+    inLabAs('lab_technician');
+    shows({ ...bench, tests: [waiting(), ...bench.tests.slice(1)] });
+    open();
+    await enter();
+    expect(step()).toBe('Synthetic binary');
+    await click(/^Synthetic number/);
+    expect(screen.getByText(/^This is an amendment, so it can't be changed here/)).toBeTruthy();
+  });
 });
 
 describe('the words for a range', () => {

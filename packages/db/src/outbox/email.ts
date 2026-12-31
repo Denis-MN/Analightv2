@@ -1,4 +1,4 @@
-// The emails LabFlow sends, and how their details are sealed in an outbox row
+// The emails Laki Health sends, and how their details are sealed in an outbox row
 // (P0-10a, architecture/23 section 4, security/21 Q4, REQ-CMP-04).
 //
 // No patient data in any email (D-34). Links hold one-time tokens after "#", so
@@ -6,6 +6,8 @@
 // the API seals each email with AES-256-GCM before it writes the row. The row id
 // and topic are bound in, so a sealed value moved to another row won't open.
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto';
+
+type ApprovalMode = 'single' | 'two_step' | 'none';
 
 export type IdentityEmail =
   | { kind: 'verify_email'; to: string; link: string }
@@ -111,6 +113,18 @@ export type IdentityEmail =
       change: 'opted_in' | 'declined' | 'withdrew' | 'lost';
       /** The lab released under them, and is back on One approval. */
       fellBack: boolean;
+    }
+  /** To every Lab Admin, and to the Doctor whose name the lab releases under (SEC-C-80). */
+  | {
+      kind: 'approval_settings_changed';
+      to: string;
+      at: string;
+      labName: string;
+      changedBy: string;
+      /** Only what changed: before, then after. */
+      mode?: readonly [ApprovalMode, ApprovalMode];
+      twoPeople?: readonly [boolean, boolean];
+      amendmentDays?: readonly [number, number];
     }
   /** To each of the first two platform owners (P1-01d). */
   | { kind: 'platform_owner_added'; to: string; resetLink: string }

@@ -653,6 +653,8 @@ describe('erasing a photo of another patient (D-116, SEC-C-78)', () => {
     const dialog = within(
       await screen.findByRole('dialog', { name: 'Erase this photo for good?' }),
     );
+    // How long the picture and its copies stay (security/48).
+    expect(dialog.getByText(/Removed now\. Fully deleted within an hour\. Backup copies expire within 12 months\./)).toBeTruthy(); // prettier-ignore
     await user.click(dialog.getByRole('button', { name: 'Erase photo' }));
     expect(screen.getByText('Say why, in a few words.')).toBeTruthy();
     expect(api.calls(ERASE)).toEqual([]);
@@ -743,7 +745,7 @@ describe('the visit after it', () => {
     expect(screen.getByText('2 tests')).toBeTruthy();
     expect(screen.getByText('From 1 cart item')).toBeTruthy();
     expect(await screen.findByText(/^Next booking: Fri 1 Feb, 07:45/)).toBeTruthy();
-    expect(document.title).toBe('Visit · LabFlow');
+    expect(document.title).toBe('Visit · Laki Health');
   });
 
   it('says who pays on credit, and what the patient asked for (D-87)', async () => {

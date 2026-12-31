@@ -13,6 +13,8 @@ const Backdrop = () => <div aria-hidden className="fixed inset-0 z-30 bg-ink/40"
 const PLACES = {
   small:
     'top-1/2 left-1/2 max-h-[calc(100vh-32px)] w-[440px] -translate-x-1/2 -translate-y-1/2 rounded-lg',
+  amend:
+    'top-1/2 left-1/2 max-h-[calc(100vh-32px)] w-[600px] -translate-x-1/2 -translate-y-1/2 rounded-lg',
   wide: 'top-1/2 left-1/2 max-h-[calc(100vh-32px)] w-[640px] -translate-x-1/2 -translate-y-1/2 rounded-lg',
   form: 'top-1/2 left-1/2 max-h-[calc(100vh-32px)] w-[680px] -translate-x-1/2 -translate-y-1/2 rounded-lg',
   // Results: the list of tests and the one being typed (W-08).

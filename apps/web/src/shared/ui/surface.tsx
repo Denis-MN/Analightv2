@@ -1,5 +1,5 @@
+import { PRODUCT_NAME } from '@labflow/contracts';
 import { Link } from '@tanstack/react-router';
-import { FlaskConical } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { initials } from '../lib/labels.js';
 import { buttonClass } from './button.js';
@@ -23,14 +23,16 @@ export function ButtonLink({
   );
 }
 
-export function Logo() {
+/** The files in public/brand are Design's, used as they are (docs/design/brand). */
+export function Logo({ size = 'h-7' }: { readonly size?: 'h-6' | 'h-7' }) {
   return (
-    <div className="flex items-center gap-2">
-      <span className="grid size-6 place-items-center rounded-md bg-primary text-on-primary">
-        <FlaskConical aria-hidden className="size-4" />
-      </span>
-      <span className="text-h3">LabFlow</span>
-    </div>
+    <img
+      src="/brand/laki-health-logo-horizontal-colour.svg"
+      alt={PRODUCT_NAME}
+      width={900}
+      height={150}
+      className={`w-auto ${size}`}
+    />
   );
 }
 
@@ -46,7 +48,9 @@ export function CardPage({
 }) {
   return (
     <main className="flex min-h-full flex-col items-center justify-center gap-6 px-4 py-8">
-      <Logo />
+      <div className="flex justify-center">
+        <Logo />
+      </div>
       <div
         className={`flex w-full flex-col gap-5 rounded-lg border border-line bg-surface p-8 shadow-sm ${width}`}
       >

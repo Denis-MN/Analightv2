@@ -2,7 +2,7 @@
   "name": "analight-labflow",
   "private": true,
   "type": "module",
-  "description": "Analight LabFlow v2: multi-tenant LIMS and billing for labs in Kenya",
+  "description": "Laki Health: multi-tenant LIMS and billing for labs in Kenya",
   "packageManager": "pnpm@12.26.0",
   "engines": {
     "node": ">=22 <23"

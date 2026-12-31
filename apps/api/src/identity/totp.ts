@@ -5,11 +5,11 @@
 // (secrets.ts). verifyTotp returns the step the code belongs to, and the
 // database accepts each step once and never an older one, so a code can't be
 // replayed (identity.mfa_accept_step).
+import { PRODUCT_NAME } from '@labflow/contracts';
 import { Secret, TOTP } from 'otpauth';
 import { renderSVG } from 'uqr';
 
 export const PERIOD_SECONDS = 30;
-const ISSUER = 'LabFlow';
 
 export function newTotpSecret(): string {
   return new Secret({ size: 20 }).base32;
@@ -26,7 +26,7 @@ export function groupedSecret(base32: string): string {
  */
 export function enrolmentQr(base32: string, accountLabel: string): string {
   const uri = new TOTP({
-    issuer: ISSUER,
+    issuer: PRODUCT_NAME,
     label: accountLabel,
     secret: Secret.fromBase32(base32),
     algorithm: 'SHA1',

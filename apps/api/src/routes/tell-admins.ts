@@ -19,6 +19,8 @@ export async function tellAdmins(
   }) => IdentityEmail,
   /** Who else gets it, each person once. */
   alsoRoles: readonly RoleKey[] = [],
+  /** Or one member, whatever their roles. */
+  alsoMember: string | null = null,
 ): Promise<void> {
   const lab = await tenancy.getLab(db);
   const members = await tenancy.listMembers(db);
@@ -27,7 +29,8 @@ export async function tellAdmins(
   const at = new Date().toISOString();
   const told: readonly string[] = ['lab_admin', ...alsoRoles];
   for (const admin of members) {
-    if (admin.status !== 'active' || !admin.roles.some((r) => told.includes(r))) continue;
+    const hears = admin.id === alsoMember || admin.roles.some((r) => told.includes(r));
+    if (admin.status !== 'active' || !hears) continue;
     await email.identityFromLab(
       db,
       words({ to: admin.email, at, labName: lab.name, by: by.fullName }),

@@ -6,11 +6,8 @@
 // Fixed text. The only words that come from a person are names of labs and
 // people. They never reach a header, and quiet() stops a mail program from
 // turning them into a link. No patient data, ever.
-import { PATIENTS_SHOWN_PER_HOUR, ROLE_LABELS } from '@labflow/contracts';
+import { PATIENTS_SHOWN_PER_HOUR, PRODUCT_NAME, ROLE_LABELS } from '@labflow/contracts';
 import type { Email } from '@labflow/db/worker';
-
-/** Changes in one place when the platform gets its name (D-90). */
-export const PRODUCT_NAME = 'LabFlow';
 
 export interface Message {
   readonly subject: string;
@@ -51,6 +48,13 @@ const clock = new Intl.DateTimeFormat('en-GB', {
 const when = (at: string): string => `When: ${clock.format(new Date(at))} (East Africa Time)`;
 
 const NOT_YOU = `If this wasn't you, open ${PRODUCT_NAME}, choose "Forgot password" and set a new one now.`;
+
+/** As the settings page calls them (W-36). */
+const MODES = {
+  single: 'One approval',
+  two_step: 'Two-step',
+  none: 'No separate approval',
+} as const;
 
 function words(email: Email): { subject: string; body: string[] } {
   switch (email.kind) {
@@ -110,7 +114,7 @@ function words(email: Email): { subject: string; body: string[] } {
         body: [
           `Codes for your ${PRODUCT_NAME} account now come from a different authenticator app. The old one and your old backup codes no longer work.`,
           when(email.at),
-          "If this wasn't you, set a new password now, then contact LabFlow support:",
+          `If this wasn't you, set a new password now, then contact ${PRODUCT_NAME} support:`,
           email.resetLink,
         ],
       };
@@ -266,6 +270,31 @@ function words(email: Email): { subject: string; body: string[] } {
             ? 'You can now choose "No separate approval" in Lab settings, then Result approval. Nothing changes until you do.'
             : 'To use "No separate approval", choose a designated Doctor in Lab settings, then Result approval.',
           'Every Lab Admin gets this email.',
+        ],
+      };
+    }
+    case 'approval_settings_changed': {
+      const rule = (on: boolean): string => (on ? 'on' : 'off');
+      const days = (n: number): string => `${String(n)} ${n === 1 ? 'day' : 'days'}`;
+      return {
+        subject: 'How your lab approves results was changed',
+        body: [
+          `${quiet(email.changedBy)} changed the Result approval settings of ${quiet(email.labName)}.`,
+          when(email.at),
+          ...(email.mode
+            ? [`Approval steps: ${MODES[email.mode[0]]} before, ${MODES[email.mode[1]]} now.`]
+            : []),
+          ...(email.twoPeople
+            ? [
+                `The person who entered a result can't approve it: ${rule(email.twoPeople[0])} before, ${rule(email.twoPeople[1])} now.`,
+              ]
+            : []),
+          ...(email.amendmentDays
+            ? [
+                `Time to amend a released result: ${days(email.amendmentDays[0])} before, ${days(email.amendmentDays[1])} now.`,
+              ]
+            : []),
+          "If you did not expect this, talk to the person who did it. A Lab Admin can change it back in Lab settings, then Result approval. If that person didn't make the change, they should set a new password at once.",
         ],
       };
     }

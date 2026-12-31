@@ -111,7 +111,8 @@ export function registerApprovalPolicyRoutes(
   add(app, deps, getApprovalPolicy, ({ db }) => policy(db));
   add(app, deps, updateApprovalPolicy, async ({ db, lab: me, body }) => {
     const { version, ...values } = body;
-    const { mode } = await labSettings.getApproval(db);
+    const before = await labSettings.getApproval(db);
+    const { mode } = before;
     const modeBefore = mode === values.mode ? null : mode;
     switch (await labSettings.saveApproval(db, { ...values, modeBefore }, version)) {
       case 'conflict':
@@ -135,6 +136,33 @@ export function registerApprovalPolicyRoutes(
         changedBy: by,
         link,
       });
+    }
+    // The mode, the rule and the time decide how carefully results are checked (SEC-C-80).
+    const changed = {
+      ...(mode === values.mode ? {} : { mode: [mode, values.mode] as const }),
+      ...(before.twoPeople === values.twoPeople
+        ? {}
+        : { twoPeople: [before.twoPeople, values.twoPeople] as const }),
+      ...(before.amendmentDays === values.amendmentDays
+        ? {}
+        : { amendmentDays: [before.amendmentDays, values.amendmentDays] as const }),
+    };
+    if (Object.keys(changed).length > 0) {
+      // Results went out under this Doctor's name, or still do.
+      const doctor = mode === 'none' ? await designatedDoctor.getDoctor(db) : null;
+      await tellAdmins(
+        db,
+        email,
+        me,
+        ({ by, ...rest }) => ({
+          kind: 'approval_settings_changed',
+          ...rest,
+          changedBy: by,
+          ...changed,
+        }),
+        [],
+        doctor?.membershipId ?? null,
+      );
     }
     return policy(db);
   });

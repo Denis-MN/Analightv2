@@ -8,6 +8,7 @@ import {
   newBackupCodes,
   turnOffMfa,
   type AnswerOf,
+  PRODUCT_NAME,
 } from '@labflow/contracts';
 import { useNavigate } from '@tanstack/react-router';
 import { useState, type SyntheticEvent } from 'react';
@@ -185,8 +186,8 @@ export function AccountSecurity() {
         </Card>
       )}
       <QuietNote>
-        Lost your phone and your backup codes? Only LabFlow support can reset two-step sign in,
-        after checking it's you. Your Lab Admin can't.
+        Lost your phone and your backup codes? Only {PRODUCT_NAME} support can reset two-step sign
+        in, after checking it's you. Your Lab Admin can't.
       </QuietNote>
       {turningOff && (
         <TurnOffDialog

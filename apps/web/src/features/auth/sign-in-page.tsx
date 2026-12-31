@@ -1,5 +1,5 @@
 // P-06: sign in, then a two-step code when it is on. REQ-ACC-12, 14, 15, 18.
-import { login, mfaVerify } from '@labflow/contracts';
+import { login, mfaVerify, PRODUCT_NAME } from '@labflow/contracts';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useEffect, useRef, useState, type SyntheticEvent } from 'react';
@@ -233,7 +233,7 @@ function CodeStep({
         <p className="text-muted">
           {backup
             ? 'Type one of the backup codes you saved. Each one works once.'
-            : 'Open your authenticator app and type the 6 digit code for LabFlow.'}
+            : `Open your authenticator app and type the 6 digit code for ${PRODUCT_NAME}.`}
         </p>
       </div>
       {error && <ErrorNote>{error}</ErrorNote>}
@@ -275,8 +275,8 @@ function CodeStep({
         </LinkButton>
       </div>
       <p className="text-subtle">
-        Lost your phone and your backup codes? Contact LabFlow support. Your Lab Admin can't reset
-        this for you.
+        Lost your phone and your backup codes? Contact {PRODUCT_NAME} support. Your Lab Admin can't
+        reset this for you.
       </p>
     </CardPage>
   );

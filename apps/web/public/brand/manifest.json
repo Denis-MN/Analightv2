@@ -1,0 +1,10 @@
+{
+  "name": "Laki Health",
+  "short_name": "Laki Health",
+  "start_url": "/",
+  "display": "browser",
+  "icons": [
+    { "src": "laki-health-icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "laki-health-icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

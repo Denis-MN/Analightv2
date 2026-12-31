@@ -160,6 +160,8 @@ export function SendBackDialog({
       <p className="text-muted">
         The rest of the visit stays in your queue. Sent back results go to the Technician&apos;s
         Returned tab and can&apos;t be released until re-entered.
+        {chosen.some((t) => t.amends !== null) &&
+          ' An amendment can be changed or withdrawn by whoever may amend results. The released result stays until then.'}
       </p>
     </FormDialog>
   );

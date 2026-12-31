@@ -3,15 +3,7 @@
 //
 // What is typed lives here, in memory, and nowhere else. On a locked shared computer
 // it is all that stays: the patient and the saved results go and are loaded again.
-import {
-  flagOf,
-  isCritical,
-  numberResult,
-  releaseResults,
-  setResult,
-  type AnswerOf,
-  type ResultFlag,
-} from '@labflow/contracts';
+import { isCritical, releaseResults, setResult, type AnswerOf } from '@labflow/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useBlocker } from '@tanstack/react-router';
 import { CircleCheck } from 'lucide-react';
@@ -33,12 +25,13 @@ import { useCleared } from '../../shared/lib/hooks.js';
 import { dayOf, drName } from '../../shared/lib/labels.js';
 import { actionError } from '../../shared/lib/step-up.js';
 import { Button } from '../../shared/ui/button.js';
-import { ConfirmDialog, Dialog } from '../../shared/ui/dialog.js';
-import { RadioCards, TextArea } from '../../shared/ui/field.js';
+import { Dialog } from '../../shared/ui/dialog.js';
+import { TextArea } from '../../shared/ui/field.js';
 import { LeaveDialog } from '../../shared/ui/form-dialog.js';
 import { ErrorNote, QuietNote } from '../../shared/ui/surface.js';
 import { Flag } from '../../shared/ui/flag.js';
 import { toast } from '../../shared/ui/toast.js';
+import { checkedResult, CriticalDialog, flagFor, ResultField } from './result-field.js';
 
 type SavedAnswer = AnswerOf<typeof setResult>;
 
@@ -50,15 +43,13 @@ const draftOf = (t: BenchTest): Draft => ({ value: t.result?.value ?? '', note: 
 const same = (a: Draft, b: Draft): boolean =>
   a.value.trim() === b.value.trim() && a.note.trim() === b.note.trim();
 
-const flagFor = (t: BenchTest, value: string): ResultFlag | null => {
-  const number = t.kind === 'number' ? numberResult(value) : null;
-  return number !== null && t.range ? flagOf(number, t.range) : null;
-};
-
 /** Entered, and the Technician releases it (REQ-LAB-09). */
 const toRelease = (t: BenchTest): boolean => t.stage === 'release';
 /** Without a result, or with one that was sent back (REQ-LAB-15). */
-const toDo = (t: BenchTest): boolean => t.result === null || t.stage === 'returned';
+const toDo = (t: BenchTest): boolean =>
+  t.result === null || (t.stage === 'returned' && t.amends === null);
+/** Released before. Only an amendment changes it, from the history (W-10, REQ-LAB-10). */
+const isOut = (t: BenchTest): boolean => t.stage === 'released' || t.amends !== null;
 /** The first one after this to do, then from the top. null: none left. */
 function nextPending(tests: readonly BenchTest[], from: string | null): BenchTest | null {
   const i = tests.findIndex((t) => t.id === from);
@@ -103,8 +94,8 @@ export function ResultEntry({
   }
   const unsaved = (t: BenchTest): boolean => {
     const draft = drafts[t.id];
-    // Approved in the meantime: there is nothing left to save.
-    if (t.stage === 'released') return false;
+    // Released in the meantime: there is nothing left to save.
+    if (isOut(t)) return false;
     return draft !== undefined && !same(draft, draftOf(t));
   };
   // While the saved results are away nobody can tell, so anything typed counts.
@@ -195,20 +186,22 @@ export function ResultEntry({
                     <span className="text-small shrink-0 text-muted">
                       {unsaved(t)
                         ? 'Not saved'
-                        : t.stage === 'returned'
-                          ? 'Returned'
-                          : t.stage === 'released'
-                            ? 'Released'
-                            : t.stage === 'release'
-                              ? 'To release'
-                              : t.result && (t.result.version > 1 ? 'Edited' : 'Saved')}
+                        : t.amends !== null && t.stage !== 'release'
+                          ? 'Amendment'
+                          : t.stage === 'returned'
+                            ? 'Returned'
+                            : t.stage === 'released'
+                              ? 'Released'
+                              : t.stage === 'release'
+                                ? 'To release'
+                                : t.result && (t.result.version > 1 ? 'Edited' : 'Saved')}
                     </span>
                   </button>
                 </li>
               ))}
             </ol>
           </nav>
-          {current?.stage === 'released' ? (
+          {current && isOut(current) ? (
             <Released
               key={current.id}
               test={current}
@@ -361,7 +354,10 @@ function Release({
       <ul aria-label="To release" className="flex w-full flex-col gap-2 rounded-md bg-bg px-4 py-3">
         {going.map((t) => (
           <li key={t.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <span className="min-w-0 flex-1 basis-40 break-words text-muted">{t.name}</span>
+            <span className="min-w-0 flex-1 basis-40 break-words text-muted">
+              {t.name}
+              {t.amends && `, amended from ${valueLabel(t.amends.value, t.kind, t.unit)}`}
+            </span>
             <span className="line-clamp-4 min-w-0 break-words whitespace-pre-line">
               {t.result && valueLabel(t.result.value, t.kind, t.unit)}
             </span>
@@ -394,7 +390,7 @@ function Release({
   );
 }
 
-/** An approved result, to look at only. */
+/** A result that was released, to look at only. */
 function Released({
   test: t,
   position,
@@ -423,8 +419,9 @@ function Released({
       </p>
       <Reference test={t} changed={false} />
       <QuietNote>
-        This result is {t.result?.steps.at(-1)?.step === 'release' ? 'released' : 'approved'}, so it
-        can&apos;t be changed here.
+        {t.amends === null
+          ? "This result is released, so it can't be changed here. Its history shows who can amend it."
+          : "This is an amendment, so it can't be changed here. Open it in the history."}
       </QuietNote>
       <Button ref={button} className="self-end" onClick={onNext}>
         Next
@@ -505,8 +502,6 @@ function Entry({
       ?.focus();
   };
   useEffect(toField, []);
-  const flag = flagFor(t, draft.value);
-  const critical = isCritical(flag);
   const edit = (change: Partial<Draft>): void => {
     onDraft({ ...draft, ...change });
     if (change.value !== undefined) setError(null);
@@ -521,22 +516,18 @@ function Entry({
   const save = async (confirmed: boolean): Promise<void> => {
     if (busy) return;
     setProblem(null);
-    const typed = draft.value.trim();
-    if (typed === '') {
-      wrong(t.kind === 'binary' ? 'Choose Positive or Negative.' : 'Type the result first.');
+    const typed = checkedResult(t, draft.value);
+    if ('wrong' in typed) {
+      wrong(typed.wrong);
       return;
     }
-    const value = t.kind === 'number' ? numberResult(typed) : typed;
-    if (value === null) {
-      wrong('Type a number, for example 4.5.');
-      return;
-    }
+    const { value } = typed;
     // A result that was sent back needs a new version, even when it was right.
     if (t.stage !== 'returned' && t.result && same({ ...draft, value }, draftOf(t))) {
       onSame();
       return;
     }
-    if (critical && !confirmed) {
+    if (isCritical(flagFor(t, value)) && !confirmed) {
       setChecking(true);
       return;
     }
@@ -607,44 +598,15 @@ function Entry({
           <p className="whitespace-pre-line">{sentBack.comment}</p>
         </div>
       )}
-      {t.kind === 'number' ? (
-        <Result
-          value={draft.value}
-          unit={t.unit}
-          error={error}
-          flag={flag}
-          warn={critical ? 'Check this value.' : null}
-          onChange={(value) => {
-            edit({ value });
-          }}
-        />
-      ) : t.kind === 'binary' ? (
-        <RadioCards
-          legend="Result"
-          className="sm:grid-cols-2"
-          options={[
-            { value: 'positive', label: 'Positive' },
-            { value: 'negative', label: 'Negative' },
-          ]}
-          value={draft.value}
-          error={error}
-          onChange={(value) => {
-            edit({ value });
-          }}
-        />
-      ) : (
-        <TextArea
-          label="Result"
-          rows={6}
-          maxLength={4000}
-          value={draft.value}
-          error={error}
-          hint="Plain text."
-          onChange={(e) => {
-            edit({ value: e.target.value });
-          }}
-        />
-      )}
+      <ResultField
+        test={t}
+        label="Result"
+        value={draft.value}
+        error={error}
+        onChange={(value) => {
+          edit({ value });
+        }}
+      />
       <Reference test={t} changed={changed} />
       <TextArea
         label="Note (optional)"
@@ -676,16 +638,10 @@ function Entry({
           Save and next
         </Button>
       </div>
-      {checking && flag && t.range && (
-        <ConfirmDialog
-          title="Check this value"
-          text={`${valueLabel(numberResult(draft.value) ?? '', t.kind, t.unit)} is ${
-            flag === 'critical_low'
-              ? `below the critical limit of ${valueLabel(t.range.veryLow ?? '', t.kind, t.unit)}`
-              : `above the critical limit of ${valueLabel(t.range.veryHigh ?? '', t.kind, t.unit)}`
-          }. Save it only if it is right.`}
-          confirm="It's right, save"
-          cancel="Change it"
+      {checking && (
+        <CriticalDialog
+          test={t}
+          value={draft.value}
           onConfirm={() => {
             setChecking(false);
             void save(true);
@@ -698,52 +654,6 @@ function Entry({
         />
       )}
     </form>
-  );
-}
-
-function Result({
-  value,
-  unit,
-  error,
-  flag,
-  warn,
-  onChange,
-}: {
-  readonly value: string;
-  readonly unit: string | null;
-  readonly error: string | null;
-  readonly flag: ResultFlag | null;
-  readonly warn: string | null;
-  readonly onChange: (value: string) => void;
-}) {
-  return (
-    <div className="flex flex-col gap-1">
-      <label htmlFor="bench-result" className="font-medium text-muted">
-        Result
-      </label>
-      <div className="flex flex-wrap items-center gap-3">
-        <input
-          id="bench-result"
-          inputMode="decimal"
-          autoComplete="off"
-          maxLength={24}
-          value={value}
-          aria-invalid={error ? true : undefined}
-          aria-describedby="bench-result-unit bench-result-says"
-          onChange={(e) => {
-            onChange(e.target.value);
-          }}
-          className={`h-11 w-44 rounded-sm border bg-surface px-3 font-mono text-[18px] ${error ? 'border-danger' : 'border-line-strong'}`}
-        />
-        <span id="bench-result-unit" className="font-mono text-muted">
-          {unit}
-        </span>
-        <span aria-live="polite">{flag && <Flag flag={flag} />}</span>
-      </div>
-      <p id="bench-result-says" aria-live="polite" className="text-danger empty:hidden">
-        {error ?? warn}
-      </p>
-    </div>
   );
 }
 

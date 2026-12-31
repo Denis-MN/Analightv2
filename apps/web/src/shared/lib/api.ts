@@ -17,6 +17,7 @@ import {
   type ParamsOf,
   type RouteContract,
   type SentBodyOf,
+  PRODUCT_NAME,
 } from '@labflow/contracts';
 
 export class ApiError extends Error {
@@ -91,7 +92,7 @@ async function problemFrom(response: Response): Promise<ApiError> {
     return new ApiError(
       response.status >= 500 ? 'NETWORK' : 'BAD_ANSWER',
       response.status,
-      'LabFlow could not be reached. Check your connection and try again.',
+      `${PRODUCT_NAME} could not be reached. Check your connection and try again.`,
       retryAfter,
     );
   }
@@ -135,14 +136,18 @@ async function send(contract: RouteContract, options: CallOptions): Promise<unkn
     throw new ApiError(
       'NETWORK',
       0,
-      'LabFlow could not be reached. Check your connection and try again.',
+      `${PRODUCT_NAME} could not be reached. Check your connection and try again.`,
     );
   }
   if (!response.ok) throw await problemFrom(response);
   const answer: unknown = response.status === 204 ? null : await response.json();
   const parsed = contract.response.safeParse(answer);
   if (!parsed.success) {
-    throw new ApiError('BAD_ANSWER', response.status, 'LabFlow sent an answer we did not expect.');
+    throw new ApiError(
+      'BAD_ANSWER',
+      response.status,
+      `${PRODUCT_NAME} sent an answer we did not expect.`,
+    );
   }
   return parsed.data;
 }
