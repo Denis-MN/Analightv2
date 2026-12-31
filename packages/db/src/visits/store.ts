@@ -83,6 +83,7 @@ export interface Visit {
     readonly issueDate: string;
     readonly dueDate: string | null;
     readonly total: string;
+    readonly paid: string;
   };
 }
 
@@ -188,7 +189,9 @@ async function select(tx: TenantDb, which: SQL): Promise<Visit[]> {
                to_char(v.collected_at AT TIME ZONE ${ZONE}, 'YYYY-MM-DD') AS collected_day,
                to_char(v.collected_at AT TIME ZONE ${ZONE}, 'HH24:MI') AS collected_time,
                b.name AS bill_to_name, b.kind AS bill_to_kind,
-               n.id AS invoice_id, n.invoice_number, n.status, n.total::text AS total,
+               n.id AS invoice_id, n.invoice_number, n.total::text AS total,
+               n.amount_paid::text AS paid,
+               app.invoice_status(n, app.lab_today(n.tenant_id)) AS status,
                to_char(n.issue_date, 'YYYY-MM-DD') AS issued, to_char(n.due_date, 'YYYY-MM-DD') AS due,
                (SELECT jsonb_agg(jsonb_build_object('id', o.id, 'code', o.code, 'name', o.name,
                          'isPackage', o.is_package, 'price', l.price::text,
@@ -268,6 +271,7 @@ async function select(tx: TenantDb, which: SQL): Promise<Visit[]> {
         issueDate: text('issued'),
         dueDate: maybe('due'),
         total: text('total'),
+        paid: text('paid'),
       },
     };
   });

@@ -219,6 +219,27 @@ export const ERRORS = {
     detail:
       "Something is already paid on this invoice, so the order can't be cancelled. Ask Finance to void the payment first.",
   },
+  INVOICE_PAID: {
+    status: 409,
+    title: 'Conflict',
+    detail:
+      "Something is already paid on this invoice, so it can't change. Void the payment first.",
+  },
+  INVOICE_STATE_CONFLICT: {
+    status: 409,
+    title: 'Conflict',
+    detail: 'This invoice or this test is cancelled. Reload to see it as it is now.',
+  },
+  INVOICE_ON_CREDIT: {
+    status: 409,
+    title: 'Conflict',
+    detail: 'A provider pays for this visit, so the patient pays nothing.',
+  },
+  PAYMENT_VOIDED: {
+    status: 409,
+    title: 'Conflict',
+    detail: 'This payment is already voided. Reload to see it as it is now.',
+  },
   PATIENT_STATE_CONFLICT: {
     status: 409,
     title: 'Conflict',

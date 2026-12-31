@@ -2,6 +2,7 @@
 // their task lands. The API refuses to start with a route that is not listed.
 import { z } from 'zod';
 import { AUTH_ROUTES } from './auth.js';
+import { BILLING_ROUTES } from './billing.js';
 import { BOOKING_ROUTES } from './bookings.js';
 import { CATALOG_IMPORT_ROUTES } from './catalog-import.js';
 import { CATALOG_ROUTES } from './catalog.js';
@@ -58,6 +59,7 @@ export const API_ROUTES: readonly RouteContract[] = [
   ...CATALOG_IMPORT_ROUTES,
   ...BOOKING_ROUTES,
   ...VISIT_ROUTES,
+  ...BILLING_ROUTES,
   ...RESULT_ROUTES,
   ...APPROVAL_ROUTES,
   ...REPORT_ROUTES,

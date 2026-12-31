@@ -55,6 +55,7 @@ const visit: AnswerOf<typeof getVisit> = {
     issueDate: '2030-01-09',
     dueDate: '2030-01-16',
     total: '0.00',
+    paid: '0.00',
   },
 };
 const version = (over: Partial<Version> = {}): Version => ({

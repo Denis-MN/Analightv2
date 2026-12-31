@@ -172,6 +172,7 @@ const visit: AnswerOf<typeof getVisit> = {
     issueDate: TODAY,
     dueDate: '2030-01-16',
     total: '2000.00',
+    paid: '0.00',
   },
 };
 const bookings = (data: Booking[]) =>
@@ -857,7 +858,7 @@ describe('the visit after it', () => {
       await user.click(await screen.findByRole('button', { name: 'Cancel Synthetic TST-3' }));
       await user.type(screen.getByLabelText('Reason'), 'Synthetic reason');
       api.on(CANCEL(single.id), () => {
-        shows({ ...two, invoice: { ...two.invoice, status: 'partially_paid' } });
+        shows({ ...two, invoice: { ...two.invoice, status: 'partially_paid', paid: '500.00' } });
         return problem('ORDER_PAID');
       });
       await click('Cancel order');

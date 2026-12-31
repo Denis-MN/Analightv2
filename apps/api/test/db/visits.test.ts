@@ -570,55 +570,20 @@ describe('cancelling an order (REQ-ORD-06, D-114)', () => {
     expect((await same.get(same.visit.id)).invoice.total).toBe('1500.50');
   });
 
-  it('is refused once anything is paid. An invoice that is sent or overdue is fine', async () => {
-    const { lab, technician, visit } = await withOrders();
-    // Payments come with P1-12, so the owner writes an invoice in that state.
-    const inState = async (status: string): Promise<string> => {
-      const [v, o, n] = [randomUUID(), randomUUID(), randomUUID()];
-      await asOwner(
-        lab,
-        sql`INSERT INTO app.visits (id, tenant_id, visit_number, patient_id, opened_by, collected_at,
-              payment_mode) SELECT ${v}, tenant_id, ${v}, patient_id, opened_by, collected_at, 'cash'
-              FROM app.visits WHERE id = ${visit.id}`,
-      );
-      await asOwner(
-        lab,
-        sql`INSERT INTO app.orders (id, tenant_id, visit_id, catalog_item_id, code, name, is_package,
-              sort_order) SELECT ${o}, tenant_id, ${v}, catalog_item_id, code, name, is_package, 1
-              FROM app.orders WHERE visit_id = ${visit.id} AND NOT is_package`,
-      );
-      await asOwner(
-        lab,
-        sql`INSERT INTO app.invoices (id, tenant_id, invoice_number, visit_id, payment_mode, status,
-              issue_date, due_date, total, created_by)
-            VALUES (${n}, ${lab}, ${n}, ${v}, 'cash', ${status}, '2026-01-02', '2026-01-09', 10,
-              ${technician})`,
-      );
-      await asOwner(
-        lab,
-        sql`INSERT INTO app.invoice_lines (tenant_id, invoice_id, order_id, code, description,
-              list_price, price, sort_order) VALUES (${lab}, ${n}, ${o}, 'TST-1', 'x', 10, 10, 1)`,
-      );
-      return o;
-    };
-    for (const status of ['partially_paid', 'paid']) {
-      const r = await cancel(lab, technician, await inState(status));
-      expect([r.statusCode, code(r)], status).toEqual([409, 'ORDER_PAID']);
-    }
-    for (const status of ['sent', 'overdue']) {
-      expect((await cancel(lab, technician, await inState(status))).statusCode, status).toBe(204);
-    }
-    const left = await asOwner(
-      lab,
-      sql`SELECT status, total::text AS total FROM app.invoices WHERE visit_id <> ${visit.id}
-           ORDER BY status`,
-    );
-    expect(left.map((r) => [r['status'], r['total']])).toEqual([
-      ['cancelled', '0.00'],
-      ['cancelled', '0.00'],
-      ['paid', '10.00'],
-      ['partially_paid', '10.00'],
-    ]);
+  it('is refused once anything is paid, until the payment is voided', async () => {
+    const { lab, desk, technician, visit, ids, get } = await withOrders();
+    const finance = await join(lab, 'finance_officer');
+    const paidOn = visit.invoice.issueDate;
+    const payment = { amount: '1', method: 'cash', reference: null, paidOn };
+    const url = `/labs/${lab}/invoices/${visit.invoice.id}/payments`;
+    const paid = await call(desk, 'POST', url, payment, newKey());
+    expect(paid.statusCode, paid.body).toBe(201);
+    const r = await cancel(lab, technician, ids[0]);
+    expect([r.statusCode, code(r)]).toEqual([409, 'ORDER_PAID']);
+    const { id } = paid.json<{ id: string }>();
+    await call(finance, 'POST', `/labs/${lab}/payments/${id}/void`, { reason });
+    expect((await cancel(lab, technician, ids[0])).statusCode).toBe(204);
+    expect((await get(visit.id)).invoice.total).toBe('1500.50');
   });
 
   it('needs orders.cancel, a reason, and an order. A test in a package is not one', async () => {
@@ -652,9 +617,7 @@ describe('cancelling an order (REQ-ORD-06, D-114)', () => {
     expect((await asOwner(lab, sql`SELECT 1 FROM app.orders WHERE cancelled_at IS NOT NULL`))).toEqual([]); // prettier-ignore
     await refuses(sql`UPDATE app.orders SET cancelled_at = now()`, 'orders_cancelled');
     await refuses(sql`UPDATE app.orders SET cancel_reason = NULL`, 'orders_step');
-    await refuses(sql`UPDATE app.invoices SET total = 1`, 'invoices_total_of_lines');
-    await refuses(sql`UPDATE app.invoices SET status = 'paid'`, 'invoices_step');
-    await refuses(sql`UPDATE app.invoices SET status = 'cancelled'`, 'invoices_cancelled');
+    await refuses(sql`UPDATE app.invoices SET cancelled_at = now()`, 'invoices_cancelled');
     expect((await cancel(lab, technician, ids[0])).statusCode).toBe(204);
     expect((await cancel(lab, technician, ids[1])).statusCode).toBe(204);
     // Never back.

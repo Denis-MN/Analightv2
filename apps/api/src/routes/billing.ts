@@ -1,0 +1,102 @@
+// One patient invoice (P1-12a). REQ-FIN-02, REQ-FIN-04 to 07, REQ-PRV-04.
+import type { FastifyInstance } from 'fastify';
+import {
+  cancelInvoice,
+  getInvoice,
+  recordPayment,
+  setDiscount,
+  setLinePrice,
+  voidPayment,
+  type ErrorCode,
+  type FieldError,
+  type ResponseOf,
+} from '@labflow/contracts';
+import { billing } from '@labflow/db';
+import { AppError } from '../http/errors.js';
+import type { addRoute, RouteDeps } from '../http/routes.js';
+
+type View = ResponseOf<typeof getInvoice>;
+
+const iso = (at: string): string => new Date(at).toISOString();
+const stamped = <T extends { at: string }>(s: T | null): T | null => s && { ...s, at: iso(s.at) };
+const view = (n: billing.Invoice): View => ({
+  ...n,
+  status: n.status as View['status'],
+  billTo: n.billTo && { ...n.billTo, kind: n.billTo.kind as NonNullable<View['billTo']>['kind'] },
+  lines: n.lines.map((l) => ({ ...l, changed: stamped(l.changed) })),
+  discount: stamped(n.discount),
+  payments: n.payments.map((p) => ({
+    ...p,
+    method: p.method as View['payments'][number]['method'],
+    recordedAt: iso(p.recordedAt),
+    voided: stamped(p.voided),
+  })),
+  cancelled: stamped(n.cancelled),
+});
+
+const wrong = (field: string, code: string, message: string): FieldError => ({
+  pointer: `/body/${field}`,
+  code,
+  message,
+});
+const REFUSED: Readonly<Record<billing.BillingRefusal, ErrorCode | FieldError>> = {
+  missing: 'NOT_FOUND',
+  cancelled: 'INVOICE_STATE_CONFLICT',
+  paid: 'INVOICE_PAID',
+  on_credit: 'INVOICE_ON_CREDIT',
+  voided: 'PAYMENT_VOIDED',
+  over_balance: wrong('amount', 'over_balance', "That's more than the balance due."),
+  paid_on: wrong(
+    'paidOn',
+    'not_that_day',
+    'Pick today or an earlier day, at most 31 days before the invoice.',
+  ),
+  code_used: wrong(
+    'reference',
+    'used',
+    'This M-Pesa code is already on another payment. Check the code.',
+  ),
+};
+function refuse(why: billing.BillingRefusal): never {
+  const answer = REFUSED[why];
+  throw typeof answer === 'string'
+    ? new AppError(answer)
+    : new AppError('VALIDATION_FAILED', [answer]);
+}
+const done = (why: billing.BillingRefusal | null): null => (why === null ? null : refuse(why));
+
+export function registerBillingRoutes(
+  app: FastifyInstance,
+  deps: RouteDeps,
+  add: typeof addRoute,
+): void {
+  add(app, deps, getInvoice, async ({ db, params: { invoiceId } }) => {
+    const invoice = await billing.getInvoice(db, invoiceId);
+    if (!invoice) throw new AppError('NOT_FOUND');
+    return view(invoice);
+  });
+
+  add(app, deps, setLinePrice, async ({ db, params: { invoiceId, lineId }, body }) =>
+    done(await billing.setLinePrice(db, invoiceId, lineId, body)),
+  );
+
+  add(app, deps, setDiscount, async ({ db, params: { invoiceId }, body }) =>
+    done(await billing.setDiscount(db, invoiceId, body.discount)),
+  );
+
+  add(app, deps, recordPayment, async ({ db, params: { invoiceId }, body }) => {
+    // M-Pesa writes its codes in capitals. One code, however it was typed.
+    const reference =
+      body.method === 'mpesa' ? (body.reference?.toUpperCase() ?? null) : body.reference;
+    const saved = await billing.recordPayment(db, invoiceId, { ...body, reference });
+    return typeof saved === 'string' ? refuse(saved) : saved;
+  });
+
+  add(app, deps, voidPayment, async ({ db, params: { paymentId }, body }) =>
+    done(await billing.voidPayment(db, paymentId, body.reason)),
+  );
+
+  add(app, deps, cancelInvoice, async ({ db, params: { invoiceId }, body }) =>
+    done(await billing.cancelInvoice(db, invoiceId, body.reason)),
+  );
+}

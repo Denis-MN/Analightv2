@@ -118,7 +118,7 @@ function Confirmed({
   const live = v.orders.filter((o) => o.cancelled === null);
   const [cancelling, setCancelling] = useState<Visit['orders'][number] | null>(null);
   // Only the server knows for sure. This hides what it would refuse (D-114).
-  const paid = v.invoice.status === 'paid' || v.invoice.status === 'partially_paid';
+  const paid = Number(v.invoice.paid) > 0;
   const justNow = useRouterState({ select: (s) => s.location.state.confirmed === true });
   const confirmed = justNow && live.length > 0;
   const formFailed = useRouterState({ select: (s) => s.location.state.formFailed === true });
