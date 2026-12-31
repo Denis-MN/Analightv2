@@ -62,6 +62,7 @@ export interface Invoice {
     readonly voided: Stamp | null;
   }[];
   readonly cancelled: Stamp | null;
+  readonly today: string;
 }
 
 export async function getInvoice(tx: TenantDb, id: string): Promise<Invoice | null> {
@@ -76,6 +77,7 @@ export async function getInvoice(tx: TenantDb, id: string): Promise<Invoice | nu
                  'billTo', CASE WHEN b.id IS NOT NULL THEN jsonb_build_object('providerId', b.id,
                    'name', b.name, 'kind', b.kind, 'memberNumber', v.provider_member_number) END,
                  'issueDate', n.issue_date, 'dueDate', n.due_date,
+                 'today', app.lab_today(n.tenant_id),
                  'subtotal', (n.total + n.discount)::text, 'total', n.total::text,
                  'paid', n.amount_paid::text, 'balance', (n.total - n.amount_paid)::text,
                  'discount', d.discount, 'lines', l.lines, 'payments', y.payments,
@@ -208,6 +210,25 @@ export async function setDiscount(
       ),
     )
   );
+}
+
+/** Nothing left to charge: what was done to it is a write off (REQ-ACC-16). */
+export async function chargesNothing(tx: TenantDb, id: string): Promise<boolean> {
+  const { rows } = await tx.execute<{ free: boolean }>(
+    sql`SELECT total = 0 AS free FROM app.invoices WHERE id = ${id}`,
+  );
+  return rows[0]?.free === true;
+}
+
+/** The invoice an M-Pesa code already paid. The unique index still decides between two at once. */
+export async function codeUsedOn(tx: TenantDb, reference: string): Promise<string | null> {
+  const { rows } = await tx.execute<{ number: string }>(
+    sql`SELECT n.invoice_number AS number
+          FROM app.payments y
+          JOIN app.invoices n ON n.tenant_id = y.tenant_id AND n.id = y.invoice_id
+         WHERE y.method = 'mpesa' AND y.reference = ${reference} AND y.voided_at IS NULL`,
+  );
+  return rows[0]?.number ?? null;
 }
 
 export async function recordPayment(

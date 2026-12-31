@@ -1,5 +1,5 @@
 // W-06: the visit as it was saved, right after confirming and any time later. REQ-ORD-03, REQ-ORD-04, D-105.
-// Recording a payment and opening the invoice come with billing (P1-12).
+// Prices and payments are on the invoice's own page (W-15).
 import { useQuery } from '@tanstack/react-query';
 import { Link, useRouterState } from '@tanstack/react-router';
 import { CircleCheck } from 'lucide-react';
@@ -56,6 +56,7 @@ export function VisitPage({
         mayCancel={lab.status === 'active' && permissions.includes('orders.cancel')}
         mayAttach={lab.status === 'active' && permissions.includes('orders.create')}
         seesForm={permissions.includes('orders.create') || permissions.includes('results.read')}
+        seesInvoice={permissions.includes('billing.read')}
         seesBookings={permissions.includes('bookings.read')}
         seesPastForms={permissions.includes('orders.erase_form')}
         active={lab.status === 'active'}
@@ -99,6 +100,7 @@ function Confirmed({
   seesForm,
   seesPastForms,
   active,
+  seesInvoice,
   seesBookings,
 }: {
   readonly labId: string;
@@ -112,6 +114,7 @@ function Confirmed({
   /** A Lab Admin (D-116). */
   readonly seesPastForms: boolean;
   readonly active: boolean;
+  readonly seesInvoice: boolean;
   readonly seesBookings: boolean;
 }) {
   const wide = useWide();
@@ -185,7 +188,17 @@ function Confirmed({
       <dl className="grid gap-3 md:grid-cols-3">
         <Tile title="Invoice">
           <span className="text-h3">
-            <span className="font-mono">{v.invoice.invoiceNumber}</span>
+            {seesInvoice ? (
+              <Link
+                to="/l/$labSlug/finance/invoices/$invoiceId"
+                params={{ labSlug, invoiceId: v.invoice.id }}
+                className={`font-mono ${textLink}`}
+              >
+                {v.invoice.invoiceNumber}
+              </Link>
+            ) : (
+              <span className="font-mono">{v.invoice.invoiceNumber}</span>
+            )}
           </span>
           <Badge tone={status.tone}>{status.label}</Badge>
         </Tile>

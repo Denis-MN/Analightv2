@@ -53,10 +53,10 @@ async function billed(mode: 'cash' | 'credit' = 'cash') {
     return r.json<Invoice>();
   };
   const lines = (await get()).lines.map((l) => l.id);
-  const price = (line: number, to: string, as = finance) =>
-    call(as, 'PUT', `${url}/lines/${lines[line] ?? ''}/price`, { price: to, reason });
-  const discount = (to: object | null, as = finance) =>
-    call(as, 'PUT', `${url}/discount`, { discount: to });
+  const price = (line: number, to: string, as = finance, mfaAge = 0) =>
+    call(as, 'PUT', `${url}/lines/${lines[line] ?? ''}/price`, { price: to, reason }, undefined, mfaAge); // prettier-ignore
+  const discount = (to: object | null, as = finance, mfaAge = 0) =>
+    call(as, 'PUT', `${url}/discount`, { discount: to }, undefined, mfaAge);
   const pay = (amount: string, more: object = {}, as = lab.desk, sent = key()) =>
     call(as, 'POST', `${url}/payments`, { amount, method: 'cash', reference: null, paidOn: daysAgo(0), ...more }, sent); // prettier-ignore
   const paid = async (amount: string, more: object = {}): Promise<string> => {
@@ -66,7 +66,8 @@ async function billed(mode: 'cash' | 'credit' = 'cash') {
   };
   const voids = (id: string, as = finance, mfaAge = 0) =>
     call(as, 'POST', `/labs/${lab.lab}/payments/${id}/void`, { reason }, undefined, mfaAge);
-  const cancel = (as = finance, why = reason) => call(as, 'POST', `${url}/cancel`, { reason: why });
+  const cancel = (as = finance, why = reason, mfaAge = 0) =>
+    call(as, 'POST', `${url}/cancel`, { reason: why }, undefined, mfaAge);
   const cancelOrder = (order: number) =>
     call(lab.technician, 'POST', `/labs/${lab.lab}/orders/${orders[order]?.id ?? ''}/cancel`, { reason }); // prettier-ignore
   /** As the API's own role. */
@@ -106,6 +107,7 @@ describe('an invoice (REQ-FIN-02)', () => {
       balance: '200.00',
       payments: [],
       cancelled: null,
+      today: daysAgo(0),
     });
     expect(n.lines).toEqual(
       ['TST-1', 'TST-2'].map((c) => ({
@@ -219,6 +221,28 @@ describe('prices and discounts (REQ-FIN-04, REQ-PRV-04)', () => {
     expect(await get()).toMatchObject({ total: '0.00', discount: null });
   });
 
+  it('need a fresh code when nothing is left to pay, however that is done', async () => {
+    const { finance, get, discount, price } = await billed();
+    const old = 16 * 60;
+    const percent = (value: string) => ({ kind: 'percent', value, label: 'Synthetic gift' });
+    const before = await get();
+    const refused = [401, 'MFA_REQUIRED'];
+    expect(answer(await discount(percent('100'), finance, old))).toEqual(refused);
+    const all = { kind: 'amount', value: '200', label: 'Synthetic gift' };
+    expect(answer(await discount(all, finance, old))).toEqual(refused);
+    // Refused, so nothing of it stays.
+    expect(await get()).toEqual(before);
+    // One price of 0 leaves the other. The second leaves nothing.
+    expect((await price(0, '0', finance, old)).statusCode).toBe(204);
+    expect(answer(await price(1, '0', finance, old))).toEqual(refused);
+    expect((await get()).total).toBe('100.00');
+    // Anything less than all of it needs the permission and a reason only.
+    expect((await discount(percent('99'), finance, old)).statusCode).toBe(204);
+    expect((await discount(null, finance, old)).statusCode).toBe(204);
+    expect((await discount(percent('100'))).statusCode).toBe(204);
+    expect((await get()).total).toBe('0.00');
+  });
+
   it('refuse what makes no sense, and anyone who may not', async () => {
     const { lab, desk, technician, get, price, discount, url } = await billed();
     const before = await get();
@@ -302,6 +326,9 @@ describe('payments (REQ-FIN-05)', () => {
     };
     for (const r of [await pay('10', mpesa), await onOther()]) {
       expect([r.statusCode, pointers(r)]).toEqual([400, [['/body/reference', 'used']]]);
+      // Which invoice, never whose (security/54).
+      expect(r.body).toContain(`already on ${invoice.invoiceNumber}.`);
+      expect(r.body).not.toContain('Test Patient');
     }
     // Another method may have the same number, and another lab the same code.
     await paid('10', { method: 'card', reference: 'TST0000001' });
@@ -376,6 +403,7 @@ describe('cancelling an invoice (REQ-FIN-07)', () => {
     const { lab, desk, get, visit, cancel, price, discount, cancelOrder } = await billed();
     expect((await cancel(undefined, ' ')).statusCode).toBe(400);
     expect((await cancel(desk)).statusCode).toBe(403);
+    expect(answer(await cancel(undefined, undefined, 16 * 60))).toEqual([401, 'MFA_REQUIRED']);
     expect((await cancel()).statusCode).toBe(204);
     const n = await get();
     expect(n).toMatchObject({

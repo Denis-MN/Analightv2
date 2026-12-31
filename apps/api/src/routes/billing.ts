@@ -11,8 +11,9 @@ import {
   type FieldError,
   type ResponseOf,
 } from '@labflow/contracts';
-import { billing } from '@labflow/db';
+import { billing, type TenantDb } from '@labflow/db';
 import { AppError } from '../http/errors.js';
+import { isMfaFresh, type Session } from '../http/guards.js';
 import type { addRoute, RouteDeps } from '../http/routes.js';
 
 type View = ResponseOf<typeof getInvoice>;
@@ -39,6 +40,9 @@ const wrong = (field: string, code: string, message: string): FieldError => ({
   code,
   message,
 });
+/** The invoice's number, never whose it is (security/54). */
+const codeUsed = (on: string): FieldError =>
+  wrong('reference', 'used', `This M-Pesa code is already on ${on}. Check the code.`);
 const REFUSED: Readonly<Record<billing.BillingRefusal, ErrorCode | FieldError>> = {
   missing: 'NOT_FOUND',
   cancelled: 'INVOICE_STATE_CONFLICT',
@@ -51,11 +55,7 @@ const REFUSED: Readonly<Record<billing.BillingRefusal, ErrorCode | FieldError>> 
     'not_that_day',
     'Pick today or an earlier day, at most 31 days before the invoice.',
   ),
-  code_used: wrong(
-    'reference',
-    'used',
-    'This M-Pesa code is already on another payment. Check the code.',
-  ),
+  code_used: codeUsed('another payment'),
 };
 function refuse(why: billing.BillingRefusal): never {
   const answer = REFUSED[why];
@@ -64,6 +64,14 @@ function refuse(why: billing.BillingRefusal): never {
     : new AppError('VALIDATION_FAILED', [answer]);
 }
 const done = (why: billing.BillingRefusal | null): null => (why === null ? null : refuse(why));
+
+/** Asked after the change, when the database knows the total. Refusing takes the change back. */
+async function freshForWriteOff(db: TenantDb, invoiceId: string, session: Session): Promise<null> {
+  if (!isMfaFresh(session) && (await billing.chargesNothing(db, invoiceId))) {
+    throw new AppError('MFA_REQUIRED');
+  }
+  return null;
+}
 
 export function registerBillingRoutes(
   app: FastifyInstance,
@@ -76,18 +84,24 @@ export function registerBillingRoutes(
     return view(invoice);
   });
 
-  add(app, deps, setLinePrice, async ({ db, params: { invoiceId, lineId }, body }) =>
-    done(await billing.setLinePrice(db, invoiceId, lineId, body)),
-  );
+  add(app, deps, setLinePrice, async ({ db, params: { invoiceId, lineId }, body, session }) => {
+    done(await billing.setLinePrice(db, invoiceId, lineId, body));
+    return freshForWriteOff(db, invoiceId, session);
+  });
 
-  add(app, deps, setDiscount, async ({ db, params: { invoiceId }, body }) =>
-    done(await billing.setDiscount(db, invoiceId, body.discount)),
-  );
+  add(app, deps, setDiscount, async ({ db, params: { invoiceId }, body, session }) => {
+    done(await billing.setDiscount(db, invoiceId, body.discount));
+    return body.discount && freshForWriteOff(db, invoiceId, session);
+  });
 
   add(app, deps, recordPayment, async ({ db, params: { invoiceId }, body }) => {
     // M-Pesa writes its codes in capitals. One code, however it was typed.
     const reference =
       body.method === 'mpesa' ? (body.reference?.toUpperCase() ?? null) : body.reference;
+    if (body.method === 'mpesa' && reference !== null) {
+      const on = await billing.codeUsedOn(db, reference);
+      if (on !== null) throw new AppError('VALIDATION_FAILED', [codeUsed(on)]);
+    }
     const saved = await billing.recordPayment(db, invoiceId, { ...body, reference });
     return typeof saved === 'string' ? refuse(saved) : saved;
   });

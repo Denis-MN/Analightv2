@@ -86,6 +86,8 @@ const invoice = z.strictObject({
     }),
   ),
   cancelled: z.strictObject(stamp).nullable(),
+  /** The day it is in the lab now. The last day a payment can be dated. */
+  today: z.iso.date(),
 });
 
 const INVOICE = '/labs/:labId/invoices/:invoiceId';
@@ -107,7 +109,7 @@ export const setLinePrice = defineRoute({
   method: 'PUT',
   path: `${INVOICE}/lines/:lineId/price`,
   summary:
-    'Another price for one line of this invoice, with a reason. The catalogue never changes (REQ-FIN-04, REQ-PRV-04). INVOICE_PAID once anything is paid, INVOICE_STATE_CONFLICT when the invoice or the order is cancelled.',
+    'Another price for one line of this invoice, with a reason. The catalogue never changes (REQ-FIN-04, REQ-PRV-04). INVOICE_PAID once anything is paid, INVOICE_STATE_CONFLICT when the invoice or the order is cancelled. MFA_REQUIRED when nothing is left to pay and the code is not fresh: that is a write off (REQ-ACC-16).',
   access: adjusts,
   body: z.strictObject({ price: typedMoney, reason: why }),
   status: 204,
@@ -119,7 +121,7 @@ export const setDiscount = defineRoute({
   method: 'PUT',
   path: `${INVOICE}/discount`,
   summary:
-    'The discount on this invoice, as a percentage or an amount, with its name. null takes it off. It never makes the total less than 0 (REQ-FIN-04). Refused as for a price.',
+    'The discount on this invoice, as a percentage or an amount, with its name. null takes it off. It never makes the total less than 0 (REQ-FIN-04). Refused as for a price, and a fresh code when nothing is left to pay.',
   access: adjusts,
   body: z.strictObject({
     discount: z
@@ -180,8 +182,9 @@ export const cancelInvoice = defineRoute({
   method: 'POST',
   path: `${INVOICE}/cancel`,
   summary:
-    'Cancels an invoice nothing is paid on, for good, with a reason. The orders stay on the visit (REQ-FIN-07). INVOICE_PAID when anything is paid.',
+    'Cancels an invoice nothing is paid on, for good, with a reason. The orders stay on the visit (REQ-FIN-07). INVOICE_PAID when anything is paid. Fresh MFA (REQ-ACC-16).',
   access: { kind: 'lab', permission: 'billing.cancel' },
+  stepUp: true,
   body: z.strictObject({ reason: why }),
   status: 204,
   response: z.null(),
