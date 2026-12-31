@@ -743,7 +743,7 @@ describe('the visit after it', () => {
     expect(screen.getByText('2 tests')).toBeTruthy();
     expect(screen.getByText('From 1 cart item')).toBeTruthy();
     expect(await screen.findByText(/^Next booking: Fri 1 Feb, 07:45/)).toBeTruthy();
-    expect(document.title).toBe('Visit · LabFlow');
+    expect(document.title).toBe('Visit · Laki Health');
   });
 
   it('says who pays on credit, and what the patient asked for (D-87)', async () => {

@@ -34,7 +34,7 @@ it('delivers the exact words and link, to one person, as plain text', async () =
   expect(message).toMatchObject({
     MessageID: `${id}@example.test`,
     Subject: subject,
-    From: { Name: 'LabFlow', Address: 'no-reply@example.test' },
+    From: { Name: 'Laki Health', Address: 'no-reply@example.test' },
     To: [{ Address: email.to }],
     HTML: '',
     Attachments: [],

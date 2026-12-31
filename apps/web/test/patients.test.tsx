@@ -441,7 +441,7 @@ describe('one patient (W-04)', () => {
     expect(screen.getByRole('img', { name: 'QR code of this patient' }).innerHTML).toContain(
       qrOf(id(1)).path,
     );
-    expect(document.title).toBe('Patient · LabFlow');
+    expect(document.title).toBe('Patient · Laki Health');
     await click('More');
     expect((await screen.findAllByRole('menuitem')).map((m) => m.textContent)).toEqual([
       'Download QR label',

@@ -1,4 +1,6 @@
-# Analight LabFlow v2
+# Laki Health
+
+Its name in the code is LabFlow v2.
 
 Multi-tenant laboratory system (LIMS and billing) for labs in Kenya.
 

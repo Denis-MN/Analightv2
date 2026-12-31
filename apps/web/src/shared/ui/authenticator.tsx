@@ -1,5 +1,6 @@
 // The two parts of two-step setup that the first setup (O-07) and Your account
 // (A-01) share: the key for the app, and the backup codes. REQ-ACC-15, 17.
+import { PRODUCT_NAME } from '@labflow/contracts';
 import { useBlocker } from '@tanstack/react-router';
 import { useState } from 'react';
 import { Button } from './button.js';
@@ -41,12 +42,12 @@ export function BackupCodes({
       !window.confirm("You haven't saved your backup codes. Leave this page anyway?"),
     enableBeforeUnload: true,
   });
-  const text = `LabFlow backup codes. Each one works once.\n\n${codes.join('\n')}\n`;
+  const text = `${PRODUCT_NAME} backup codes. Each one works once.\n\n${codes.join('\n')}\n`;
   const download = (): void => {
     const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'labflow-backup-codes.txt';
+    link.download = 'laki-health-backup-codes.txt';
     link.click();
     URL.revokeObjectURL(url);
   };

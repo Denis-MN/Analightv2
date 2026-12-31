@@ -41,6 +41,18 @@ describe('the web server', () => {
     expect(js.headers.get('content-encoding')).toBe('gzip');
   });
 
+  it('serves the name and the icons as what they are', async () => {
+    for (const [file, type] of [
+      ['laki-health-logo-horizontal-colour.svg', 'image/svg+xml'],
+      ['laki-health-icon-192.png', 'image/png'],
+      ['favicon.ico', 'image/x-icon'],
+      ['manifest.json', 'application/json'],
+    ] as const) {
+      const r = await fetch(`${WEB}/brand/${file}`);
+      expect([r.status, r.headers.get('content-type')], file).toEqual([200, type]);
+    }
+  });
+
   it("passes the API's answers on with the API's headers, each once", async () => {
     const r = await fetch(`${WEB}/api/v1/health`);
     expect(await r.json()).toEqual({ status: 'ok' });

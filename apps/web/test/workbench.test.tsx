@@ -223,7 +223,7 @@ describe('the workbench (W-07)', () => {
     expect(card.getByText('Synthetic PKG-1 · 2')).toBeTruthy();
     expect(card.getByText('1 pending')).toBeTruthy();
     expect(card.getByText('07:30')).toBeTruthy();
-    expect(document.title).toBe('Workbench · LabFlow');
+    expect(document.title).toBe('Workbench · Laki Health');
   });
 
   it('finds a patient and filters by category. The words typed are not in the address', async () => {

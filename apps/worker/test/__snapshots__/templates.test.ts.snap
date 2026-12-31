@@ -1,11 +1,11 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
 exports[`renderEmail() > account_exists 1`] = `
-"Subject: You already have a LabFlow account
+"Subject: You already have a Laki Health account
 
 Hello,
 
-Someone tried to sign up to LabFlow with this address. It already has an account, so nothing has changed.
+Someone tried to sign up to Laki Health with this address. It already has an account, so nothing has changed.
 
 Sign in here:
 
@@ -17,7 +17,7 @@ https://app.example.test/forgot-password
 
 If you didn't try to sign up, you can ignore this email.
 
-LabFlow, built by Analight
+Laki Health, built by Analight
 This is an automatic email. Nobody reads replies to it.
 "
 `;
@@ -27,13 +27,13 @@ exports[`renderEmail() > backup_codes_replaced 1`] = `
 
 Hello,
 
-New backup codes were just made for your LabFlow account. The old ones no longer work.
+New backup codes were just made for your Laki Health account. The old ones no longer work.
 
 When: 25 Dec 2026, 10:42 (East Africa Time)
 
-If this wasn't you, open LabFlow, choose "Forgot password" and set a new one now.
+If this wasn't you, open Laki Health, choose "Forgot password" and set a new one now.
 
-LabFlow, built by Analight
+Laki Health, built by Analight
 This is an automatic email. Nobody reads replies to it.
 "
 `;
@@ -43,7 +43,7 @@ exports[`renderEmail() > confirm_new_email 1`] = `
 
 Hello,
 
-You asked to use this address for your LabFlow account. Open this link and sign in to confirm it:
+You asked to use this address for your Laki Health account. Open this link and sign in to confirm it:
 
 https://app.example.test/x#t=synthetic-token
 
@@ -51,7 +51,7 @@ The link works once and lasts 24 hours. Until then, your account keeps its old a
 
 If you didn't ask for this, ignore this email and don't open the link.
 
-LabFlow, built by Analight
+Laki Health, built by Analight
 This is an automatic email. Nobody reads replies to it.
 "
 `;
@@ -71,7 +71,7 @@ https://app.example.test/account/responsibilities
 
 If you do nothing, nothing changes.
 
-LabFlow, built by Analight
+Laki Health, built by Analight
 This is an automatic email. Nobody reads replies to it.
 "
 `;
@@ -91,7 +91,7 @@ https://app.example.test/account/responsibilities
 
 If you do nothing, nothing changes.
 
-LabFlow, built by Analight
+Laki Health, built by Analight
 This is an automatic email. Nobody reads replies to it.
 "
 `;
@@ -109,7 +109,7 @@ You can now choose "No separate approval" in Lab settings, then Result approval.
 
 Every Lab Admin gets this email.
 
-LabFlow, built by Analight
+Laki Health, built by Analight
 This is an automatic email. Nobody reads replies to it.
 "
 `;
@@ -127,7 +127,7 @@ To use "No separate approval", choose a designated Doctor in Lab settings, then 
 
 Every Lab Admin gets this email.
 
-LabFlow, built by Analight
+Laki Health, built by Analight
 This is an automatic email. Nobody reads replies to it.
 "
 `;
@@ -147,7 +147,7 @@ To use "No separate approval", choose a designated Doctor in Lab settings, then 
 
 Every Lab Admin gets this email.
 
-LabFlow, built by Analight
+Laki Health, built by Analight
 This is an automatic email. Nobody reads replies to it.
 "
 `;
@@ -165,7 +165,7 @@ To use "No separate approval", choose a designated Doctor in Lab settings, then 
 
 Every Lab Admin gets this email.
 
-LabFlow, built by Analight
+Laki Health, built by Analight
 This is an automatic email. Nobody reads replies to it.
 "
 `;
@@ -185,7 +185,7 @@ To use "No separate approval", choose a designated Doctor in Lab settings, then 
 
 Every Lab Admin gets this email.
 
-LabFlow, built by Analight
+Laki Health, built by Analight
 This is an automatic email. Nobody reads replies to it.
 "
 `;
@@ -203,7 +203,7 @@ You accepted this responsibility. You can withdraw at any time, and it takes eff
 
 https://app.example.test/account/responsibilities
 
-LabFlow, built by Analight
+Laki Health, built by Analight
 This is an automatic email. Nobody reads replies to it.
 "
 `;
@@ -213,7 +213,7 @@ exports[`renderEmail() > email_change_asked 1`] = `
 
 Hello,
 
-Someone signed in to your LabFlow account asked to move it to a different email address.
+Someone signed in to your Laki Health account asked to move it to a different email address.
 
 When: 25 Dec 2026, 10:42 (East Africa Time)
 
@@ -225,7 +225,7 @@ https://app.example.test/x#t=synthetic-token
 
 The link works for 7 days, even after the address has changed. It keeps this address on your account and signs out every device.
 
-LabFlow, built by Analight
+Laki Health, built by Analight
 This is an automatic email. Nobody reads replies to it.
 "
 `;
@@ -235,13 +235,13 @@ exports[`renderEmail() > email_change_cancelled 1`] = `
 
 Hello,
 
-The change of email address on your LabFlow account was cancelled. Your account uses this address, and every device was signed out.
+The change of email address on your Laki Health account was cancelled. Your account uses this address, and every device was signed out.
 
 Your old password no longer works, because whoever asked for the change knew it. Set a new one here:
 
 https://app.example.test/forgot-password
 
-LabFlow, built by Analight
+Laki Health, built by Analight
 This is an automatic email. Nobody reads replies to it.
 "
 `;
@@ -251,11 +251,11 @@ exports[`renderEmail() > email_change_undone 1`] = `
 
 Hello,
 
-Someone asked to use this address for a LabFlow account. That was cancelled from the account's own address, so the account doesn't use this one.
+Someone asked to use this address for a Laki Health account. That was cancelled from the account's own address, so the account doesn't use this one.
 
 You don't need to do anything.
 
-LabFlow, built by Analight
+Laki Health, built by Analight
 This is an automatic email. Nobody reads replies to it.
 "
 `;
@@ -265,13 +265,13 @@ exports[`renderEmail() > email_changed 1`] = `
 
 Hello,
 
-Your LabFlow account now uses a different email address. Sign in with the new one from now on.
+Your Laki Health account now uses a different email address. Sign in with the new one from now on.
 
 When: 25 Dec 2026, 10:42 (East Africa Time)
 
 If this wasn't you, use the link in our earlier email, "Your email address is about to change". It works for 7 days from when that email was sent.
 
-LabFlow, built by Analight
+Laki Health, built by Analight
 This is an automatic email. Nobody reads replies to it.
 "
 `;
@@ -281,7 +281,7 @@ exports[`renderEmail() > failed_sign_ins 1`] = `
 
 Hello,
 
-Someone tried to sign in to your LabFlow account several times with a wrong password. None of those attempts worked.
+Someone tried to sign in to your Laki Health account several times with a wrong password. None of those attempts worked.
 
 When: 25 Dec 2026, 10:42 (East Africa Time)
 
@@ -291,13 +291,13 @@ Forgot your password? Set a new one here:
 
 https://app.example.test/forgot-password
 
-LabFlow, built by Analight
+Laki Health, built by Analight
 This is an automatic email. Nobody reads replies to it.
 "
 `;
 
 exports[`renderEmail() > invitation 1`] = `
-"Subject: You're invited to join a lab on LabFlow
+"Subject: You're invited to join a lab on Laki Health
 
 Hello,
 
@@ -305,7 +305,7 @@ Test User 2 invited you to join Test Lab A.
 
 Your roles: Lab Technician, Doctor.
 
-If you're new to LabFlow, you'll set a password and confirm this address.
+If you're new to Laki Health, you'll set a password and confirm this address.
 
 Accept the invitation here:
 
@@ -315,7 +315,7 @@ The link lasts 72 hours and only works for this email address.
 
 If you don't know this person or lab, ignore this email.
 
-LabFlow, built by Analight
+Laki Health, built by Analight
 This is an automatic email. Nobody reads replies to it.
 "
 `;
@@ -333,7 +333,7 @@ Every Lab Admin gets this email. If you did not expect the change, open Lab sett
 
 If it is wrong, correct it and talk to the person named above. If that person didn't make the change, they should set a new password at once.
 
-LabFlow, built by Analight
+Laki Health, built by Analight
 This is an automatic email. Nobody reads replies to it.
 "
 `;
@@ -351,7 +351,7 @@ Every Lab Admin gets this email, and so does the person it is about.
 
 If you did not expect this, talk to the person who did it. If you are still a Lab Admin, open Staff and Lab settings and check what else changed. If that person didn't make the change, they should set a new password at once.
 
-LabFlow, built by Analight
+Laki Health, built by Analight
 This is an automatic email. Nobody reads replies to it.
 "
 `;
@@ -369,7 +369,7 @@ Every Lab Admin gets this email, and so does the person it is about.
 
 If you did not expect this, talk to the person who did it. If you are still a Lab Admin, open Staff and Lab settings and check what else changed. If that person didn't make the change, they should set a new password at once.
 
-LabFlow, built by Analight
+Laki Health, built by Analight
 This is an automatic email. Nobody reads replies to it.
 "
 `;
@@ -387,7 +387,7 @@ Every Lab Admin gets this email, and so does the person it is about.
 
 If you did not expect this, talk to the person who did it. If you are still a Lab Admin, open Staff and Lab settings and check what else changed. If that person didn't make the change, they should set a new password at once.
 
-LabFlow, built by Analight
+Laki Health, built by Analight
 This is an automatic email. Nobody reads replies to it.
 "
 `;
@@ -405,7 +405,7 @@ Every Lab Admin gets this email, and so does the person it is about.
 
 If you did not expect this, ask Test User 3. If they didn't leave, they should set a new password at once, and you should open Staff and Lab settings and check what else changed.
 
-LabFlow, built by Analight
+Laki Health, built by Analight
 This is an automatic email. Nobody reads replies to it.
 "
 `;
@@ -415,15 +415,15 @@ exports[`renderEmail() > mfa_moved 1`] = `
 
 Hello,
 
-Codes for your LabFlow account now come from a different authenticator app. The old one and your old backup codes no longer work.
+Codes for your Laki Health account now come from a different authenticator app. The old one and your old backup codes no longer work.
 
 When: 25 Dec 2026, 10:42 (East Africa Time)
 
-If this wasn't you, set a new password now, then contact LabFlow support:
+If this wasn't you, set a new password now, then contact Laki Health support:
 
 https://app.example.test/forgot-password
 
-LabFlow, built by Analight
+Laki Health, built by Analight
 This is an automatic email. Nobody reads replies to it.
 "
 `;
@@ -433,7 +433,7 @@ exports[`renderEmail() > mfa_turned_off 1`] = `
 
 Hello,
 
-Two-step sign in was turned off for your LabFlow account. Only your password protects it now.
+Two-step sign in was turned off for your Laki Health account. Only your password protects it now.
 
 When: 25 Dec 2026, 10:42 (East Africa Time)
 
@@ -441,7 +441,7 @@ If this wasn't you, set a new password now, then turn two-step sign in on again:
 
 https://app.example.test/forgot-password
 
-LabFlow, built by Analight
+Laki Health, built by Analight
 This is an automatic email. Nobody reads replies to it.
 "
 `;
@@ -451,11 +451,11 @@ exports[`renderEmail() > new_email_taken 1`] = `
 
 Hello,
 
-Someone asked to use this address for their LabFlow account. It can't be used, because it already belongs to an account, or did until a few days ago.
+Someone asked to use this address for their Laki Health account. It can't be used, because it already belongs to an account, or did until a few days ago.
 
 Nothing has changed, and there is nothing you need to do.
 
-LabFlow, built by Analight
+Laki Health, built by Analight
 This is an automatic email. Nobody reads replies to it.
 "
 `;
@@ -465,13 +465,13 @@ exports[`renderEmail() > password_changed 1`] = `
 
 Hello,
 
-The password of your LabFlow account was just changed.
+The password of your Laki Health account was just changed.
 
 When: 25 Dec 2026, 10:42 (East Africa Time)
 
-If this wasn't you, open LabFlow, choose "Forgot password" and set a new one now.
+If this wasn't you, open Laki Health, choose "Forgot password" and set a new one now.
 
-LabFlow, built by Analight
+Laki Health, built by Analight
 This is an automatic email. Nobody reads replies to it.
 "
 `;
@@ -489,7 +489,7 @@ Every Lab Admin gets this email, at most once a day for each person. Everyday wo
 
 If it wasn't them, they should set a new password at once. If you are not sure, open Staff and suspend them until you know.
 
-LabFlow, built by Analight
+Laki Health, built by Analight
 This is an automatic email. Nobody reads replies to it.
 "
 `;
@@ -507,17 +507,17 @@ Every Lab Admin gets this email. If you did not expect the change, open Lab sett
 
 If they are wrong, correct them and talk to the person named above. If that person didn't make the change, they should set a new password at once.
 
-LabFlow, built by Analight
+Laki Health, built by Analight
 This is an automatic email. Nobody reads replies to it.
 "
 `;
 
 exports[`renderEmail() > platform_owner_added 1`] = `
-"Subject: You are now a platform owner of LabFlow
+"Subject: You are now a platform owner of Laki Health
 
 Hello,
 
-You are one of the first two platform owners of LabFlow. An account was made for this address.
+You are one of the first two platform owners of Laki Health. An account was made for this address.
 
 Set your password here. Type this email address and we send you a link:
 
@@ -527,7 +527,7 @@ Turn on two-step sign in as soon as you are in. The platform tools will need it.
 
 If you didn't expect this, don't set a password, and tell the person who runs the platform.
 
-LabFlow, built by Analight
+Laki Health, built by Analight
 This is an automatic email. Nobody reads replies to it.
 "
 `;
@@ -547,7 +547,7 @@ Every Lab Admin gets this email. If you did not expect the change, open Catalogu
 
 If something is wrong, correct it and talk to the person named above. If that person didn't make the change, they should set a new password at once.
 
-LabFlow, built by Analight
+Laki Health, built by Analight
 This is an automatic email. Nobody reads replies to it.
 "
 `;
@@ -565,7 +565,7 @@ Every Lab Admin gets this email. If you did not expect the change, open Catalogu
 
 If something is wrong, correct it and talk to the person named above. If that person didn't make the change, they should set a new password at once.
 
-LabFlow, built by Analight
+Laki Health, built by Analight
 This is an automatic email. Nobody reads replies to it.
 "
 `;
@@ -583,7 +583,7 @@ Every Lab Admin and Finance Officer gets this email. If you did not expect the c
 
 If it is wrong, correct it and talk to the person named above. If that person didn't make the change, they should set a new password at once.
 
-LabFlow, built by Analight
+Laki Health, built by Analight
 This is an automatic email. Nobody reads replies to it.
 "
 `;
@@ -593,7 +593,7 @@ exports[`renderEmail() > reset_password 1`] = `
 
 Hello,
 
-Choose a new password for your LabFlow account:
+Choose a new password for your Laki Health account:
 
 https://app.example.test/x#t=synthetic-token
 
@@ -601,7 +601,7 @@ The link works once and lasts 30 minutes.
 
 If you didn't ask for this, you can ignore this email. Your password stays the same.
 
-LabFlow, built by Analight
+Laki Health, built by Analight
 This is an automatic email. Nobody reads replies to it.
 "
 `;
@@ -611,13 +611,13 @@ exports[`renderEmail() > session_reuse 1`] = `
 
 Hello,
 
-Someone used an old sign-in to your LabFlow account. That can mean it was copied, so we signed you out.
+Someone used an old sign-in to your Laki Health account. That can mean it was copied, so we signed you out.
 
 To be safe, set a new password:
 
 https://app.example.test/forgot-password
 
-LabFlow, built by Analight
+Laki Health, built by Analight
 This is an automatic email. Nobody reads replies to it.
 "
 `;
@@ -631,9 +631,9 @@ Your signature in Test Lab A was just replaced.
 
 When: 25 Dec 2026, 10:42 (East Africa Time)
 
-If this wasn't you, open LabFlow, choose "Forgot password" and set a new one now.
+If this wasn't you, open Laki Health, choose "Forgot password" and set a new one now.
 
-LabFlow, built by Analight
+Laki Health, built by Analight
 This is an automatic email. Nobody reads replies to it.
 "
 `;
@@ -643,7 +643,7 @@ exports[`renderEmail() > verify_email 1`] = `
 
 Hello,
 
-Confirm this address to finish setting up your LabFlow account:
+Confirm this address to finish setting up your Laki Health account:
 
 https://app.example.test/x#t=synthetic-token
 
@@ -651,7 +651,7 @@ The link works once and lasts 24 hours.
 
 If you didn't sign up, you can ignore this email.
 
-LabFlow, built by Analight
+Laki Health, built by Analight
 This is an automatic email. Nobody reads replies to it.
 "
 `;

@@ -1,5 +1,5 @@
 // W-23 Numbering. REQ-SET-04, D-11.
-import { PATIENT_PREFIX, updateNumberingSettings } from '@labflow/contracts';
+import { PATIENT_PREFIX, updateNumberingSettings, PRODUCT_NAME } from '@labflow/contracts';
 import { Lock } from 'lucide-react';
 import { useState, type SyntheticEvent } from 'react';
 import { call } from '../../shared/lib/api.js';
@@ -98,7 +98,7 @@ export function NumberingForm({
         <Fixed label="Next provider invoice" value={saved.next.providerInvoice} hint={yearly} />
         <Fixed label="Next report" value={saved.next.report} hint={yearly} />
         <p className="text-subtle">
-          LabFlow gives out these numbers in order, without gaps. Nobody can edit them.
+          {PRODUCT_NAME} gives out these numbers in order, without gaps. Nobody can edit them.
         </p>
       </Card>
       {editable && (
