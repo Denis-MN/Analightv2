@@ -4,8 +4,26 @@ import { randomUUID } from 'node:crypto';
 import type { LightMyRequestResponse } from 'fastify';
 import { sql, type SQL } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
-import type { getInvoice, getVisit, ResponseOf } from '@labflow/contracts';
-import { asOwner, call, code, daysAgo, db, join, pointers, setUp, useBench } from './bench.js';
+import {
+  PATIENTS_SHOWN_PER_HOUR,
+  type getInvoice,
+  type getVisit,
+  type ResponseOf,
+  type searchInvoices,
+} from '@labflow/contracts';
+import { patients } from '@labflow/db';
+import {
+  asOwner,
+  call,
+  code,
+  daysAgo,
+  db,
+  join,
+  newLab,
+  pointers,
+  setUp,
+  useBench,
+} from './bench.js';
 
 useBench();
 
@@ -24,15 +42,13 @@ async function billed(mode: 'cash' | 'credit' = 'cash') {
         VALUES (${lab.lab}, 'Test Provider 1', 'clinic', 30, ${finance}) RETURNING id`,
   );
   const providerId = String(provider?.['id']);
-  let visitId = '';
-  if (mode === 'cash') visitId = await lab.order([lab.itemId, second]);
-  else {
+  const creditVisit = async (): Promise<string> => {
     const body = {
       patientId: lab.patientId,
       bookingId: null,
       requester: { kind: 'self' },
       collected: { date: '2026-01-02', time: '08:15' },
-      payment: { mode, providerId, memberNumber: 'TST-0001', keepFromRequester: false },
+      payment: { mode: 'credit', providerId, memberNumber: 'TST-0001', keepFromRequester: false },
       items: [lab.itemId, second].map((itemId) => ({
         itemId,
         specimens: [{ testId: itemId, specimen: 'Serum' }],
@@ -41,8 +57,11 @@ async function billed(mode: 'cash' | 'credit' = 'cash') {
     };
     const r = await call(lab.desk, 'POST', `/labs/${lab.lab}/visits`, body, key());
     expect(r.statusCode, r.body).toBe(201);
-    visitId = r.json<{ id: string }>().id;
-  }
+    return r.json<{ id: string }>().id;
+  };
+  const visitId = mode === 'cash' ? await lab.order([lab.itemId, second]) : await creditVisit();
+  const invoiceOf = async (id: string): Promise<string> =>
+    (await lab.get(`visits/${id}`)).json<ResponseOf<typeof getVisit>>().invoice.id;
   const visit = async () =>
     (await lab.get(`visits/${visitId}`)).json<ResponseOf<typeof getVisit>>();
   const { invoice, orders } = await visit();
@@ -83,7 +102,7 @@ async function billed(mode: 'cash' | 'credit' = 'cash') {
                  due_date = due_date - ${days}::int WHERE id = ${invoice.id}`,
     );
   // prettier-ignore
-  return { ...lab, finance, providerId, visitId, visit, invoice, url, get, price, discount, pay, paid, voids, cancel, cancelOrder, as, age };
+  return { ...lab, finance, providerId, visitId, visit, invoice, url, get, price, discount, pay, paid, voids, cancel, cancelOrder, as, age, creditVisit, invoiceOf };
 }
 const answer = (r: LightMyRequestResponse) => [r.statusCode, code(r)];
 
@@ -464,5 +483,141 @@ describe('the database, whatever the API does', () => {
     expect((await get()).payments[0]?.voided?.at.slice(0, 4)).not.toBe('2020');
     await refuses(gone, 'payments_step');
     await refuses(sql`UPDATE app.payments SET voided_at = NULL, voided_by = NULL, void_reason = NULL`, 'payments_step'); // prettier-ignore
+  });
+});
+
+describe('the invoice list (REQ-FIN-01, REQ-FIN-03, security/54)', () => {
+  type Found = ResponseOf<typeof searchInvoices>;
+  type Bench = Awaited<ReturnType<typeof billed>>;
+  const search = async (t: Bench, body: object = {}, by = t.finance): Promise<Found> => {
+    const r = await call(by, 'POST', `/labs/${t.lab}/invoices/search`, body);
+    expect(r.statusCode, r.body).toBe(200);
+    return r.json<Found>();
+  };
+  const looks = async (lab: string) =>
+    (
+      await asOwner(
+        lab,
+        sql`SELECT changes FROM audit.audit_events WHERE action = 'read.search_invoices'
+             ORDER BY seq`,
+      )
+    ).map((e) => e['changes']);
+
+  /** Paid in part, overdue, cancelled, and one on credit. */
+  async function four() {
+    const t = await billed();
+    await t.paid('50');
+    const another = async () => t.invoiceOf(await t.order());
+    const overdue = await another();
+    await asOwner(
+      t.lab,
+      sql`UPDATE app.invoices SET issue_date = issue_date - 40, due_date = due_date - 40
+           WHERE id = ${overdue}`,
+    );
+    const cancelled = await another();
+    const gone = await call(t.finance, 'POST', `/labs/${t.lab}/invoices/${cancelled}/cancel`, { reason }); // prettier-ignore
+    expect(gone.statusCode, gone.body).toBe(204);
+    const credit = await t.invoiceOf(await t.creditVisit());
+    return { t, part: t.invoice.id, overdue, cancelled, credit };
+  }
+
+  it('adds up everything that matches, and nothing that is cancelled', async () => {
+    const { t, part, overdue, cancelled, credit } = await four();
+    const all = await search(t);
+    expect(all.total).toBe(4);
+    // Newest first. The one from 40 days ago is last.
+    expect(all.data.map((n) => n.id)).toEqual([credit, cancelled, part, overdue]);
+    expect(all.data.map((n) => [n.status, n.total, n.balance])).toEqual([
+      ['pending', '200.00', '200.00'],
+      ['cancelled', '100.00', '0.00'],
+      ['partially_paid', '200.00', '150.00'],
+      ['overdue', '100.00', '100.00'],
+    ]);
+    expect(all.data[0]?.billTo).toEqual({ providerId: t.providerId, name: 'Test Provider 1' });
+    expect(all.data[2]).toMatchObject({
+      invoiceNumber: t.invoice.invoiceNumber,
+      patient: { id: t.patientId, patientNumber: 'TST-0001' },
+      billTo: null,
+      issueDate: daysAgo(0),
+    });
+    expect(all.sums).toEqual({
+      invoiced: '500.00',
+      collected: '50.00',
+      owedByPatients: '250.00',
+      overdue: 1,
+      onCredit: '200.00',
+      creditVisits: 1,
+    });
+    // Each status alone. Its sums are of what it lists.
+    for (const { id, status, total, balance } of all.data) {
+      const only = await search(t, { status });
+      expect(only.data.map((n) => n.id)).toEqual([id]);
+      expect(only.sums.invoiced).toBe(status === 'cancelled' ? '0.00' : total);
+      expect([only.sums.owedByPatients, only.sums.onCredit]).toContain(balance);
+    }
+    // Another page has the same sums.
+    expect(await search(t, { page: 2 })).toEqual({ ...all, data: [], page: 2 });
+  });
+
+  it('finds by number, name, patient ID, payment, provider and day', async () => {
+    const { t, overdue, credit } = await four();
+    const found = async (body: object) => (await search(t, body)).total;
+    const [p] = await asOwner(t.lab, sql`SELECT full_name FROM app.patients WHERE id = ${t.patientId}`); // prettier-ignore
+    expect(await found({ term: t.invoice.invoiceNumber.toLowerCase() })).toBe(1);
+    expect(await found({ term: 'tst-0001' })).toBe(4);
+    expect(await found({ term: String(p?.['full_name']).toLowerCase() })).toBe(4);
+    // Letters that mean something to a database are only letters.
+    for (const term of ['nobody at all', '%', '_', "' OR true --"]) {
+      expect(await found({ term }), term).toBe(0);
+    }
+    expect(await found({ payment: 'cash' })).toBe(3);
+    expect((await search(t, { payment: 'credit' })).data.map((n) => n.id)).toEqual([credit]);
+    expect(await found({ providerId: t.providerId })).toBe(1);
+    expect(await found({ providerId: randomUUID() })).toBe(0);
+    for (const period of ['day', 'week', 'month']) {
+      expect(await found({ issued: { kind: 'this', period } }), period).toBe(3);
+    }
+    const back = daysAgo(40);
+    const then = await search(t, { issued: { kind: 'between', from: back, to: back } });
+    expect(then.data.map((n) => n.id)).toEqual([overdue]);
+  });
+
+  it('is for this lab and its billing roles, and recorded without the words', async () => {
+    const t = await billed();
+    const other = await newLab();
+    const stranger = await join(other, 'lab_admin');
+    const away = await call(stranger, 'POST', `/labs/${t.lab}/invoices/search`, {});
+    expect(away.statusCode).toBe(404);
+    const theirs = await call(stranger, 'POST', `/labs/${other}/invoices/search`, {});
+    expect(theirs.json()).toMatchObject({ data: [], total: 0, sums: { invoiced: '0.00' } });
+    const wrong = await call(t.finance, 'POST', `/labs/${t.lab}/invoices/search`, { q: 'x' });
+    expect(wrong.statusCode).toBe(400);
+    expect(await looks(t.lab)).toEqual([]);
+    await search(t, { term: 'Zebra', payment: 'cash' });
+    await search(t, {}, t.desk);
+    const filters = { status: null, payment: null, providerId: null, issued: null, page: 1 };
+    expect(await looks(t.lab)).toEqual([
+      { shown: 0, total: 0, patients: [], filters: { ...filters, payment: 'cash' } },
+      { shown: 1, total: 1, patients: [t.patientId], filters },
+    ]);
+  });
+
+  it('counts toward the same hourly limit as the patient search (SEC-C-71)', async () => {
+    const t = await billed();
+    await db.withTenant({ tenantId: t.lab, userId: t.finance, requestId: 'test' }, (tx) =>
+      patients.recordSearch(tx, t.lab, PATIENTS_SHOWN_PER_HOUR - 1, 5000),
+    );
+    expect((await search(t)).total).toBe(1);
+    for (const what of ['invoices', 'patients']) {
+      const r = await call(t.finance, 'POST', `/labs/${t.lab}/${what}/search`, {});
+      expect(answer(r), what).toEqual([429, 'PATIENT_SEARCH_LIMIT']);
+    }
+  });
+
+  it('opens in a suspended lab, which can still read', async () => {
+    const t = await billed();
+    const admin = await join(t.lab, 'lab_admin');
+    await asOwner(t.lab, sql`UPDATE app.tenants SET status = 'suspended'`);
+    expect((await search(t, {}, admin)).total).toBe(1);
   });
 });

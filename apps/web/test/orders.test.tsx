@@ -247,6 +247,9 @@ beforeAll(async () => {
   await import('../src/features/orders/patient-visits.js');
   await import('../src/features/reports/visit-report.js');
 });
+beforeAll(async () => {
+  await Promise.all([import('../src/features/patients/patient-page.js')]);
+});
 beforeEach(() => {
   vi.stubGlobal('scrollTo', vi.fn());
   screenOf(1440);

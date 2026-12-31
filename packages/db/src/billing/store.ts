@@ -1,7 +1,7 @@
-// One patient invoice (P1-12a, migration 0037). REQ-FIN-02, REQ-FIN-04 to 07, REQ-PRV-04.
+// Patient invoices (P1-12, migration 0037). REQ-FIN-01 to 07, REQ-PRV-04.
 // Every function takes the TenantDb of a withTenant() transaction. The database works
 // out every sum: nothing here adds money up.
-import { sql } from 'drizzle-orm';
+import { sql, type SQL } from 'drizzle-orm';
 import { brokenConstraint } from '../client/errors.js';
 import type { TenantDb } from '../tenant/with-tenant.js';
 
@@ -127,6 +127,117 @@ export async function getInvoice(tx: TenantDb, id: string): Promise<Invoice | nu
          WHERE n.id = ${id}`,
   );
   return rows[0]?.invoice ?? null;
+}
+
+export interface InvoiceSearch {
+  readonly term: string;
+  readonly status: string | null;
+  readonly payment: 'cash' | 'credit' | null;
+  readonly providerId: string | null;
+  readonly issued:
+    | { readonly kind: 'this'; readonly period: 'day' | 'week' | 'month' }
+    | { readonly kind: 'between'; readonly from: string; readonly to: string }
+    | null;
+  readonly page: number;
+}
+export interface InvoiceRow {
+  readonly id: string;
+  readonly invoiceNumber: string;
+  readonly status: string;
+  readonly patient: {
+    readonly id: string;
+    readonly patientNumber: string;
+    readonly fullName: string;
+  };
+  readonly billTo: { readonly providerId: string; readonly name: string } | null;
+  readonly issueDate: string;
+  readonly total: string;
+  readonly balance: string;
+}
+export interface InvoiceSums {
+  readonly invoiced: string;
+  readonly collected: string;
+  readonly owedByPatients: string;
+  readonly overdue: number;
+  readonly onCredit: string;
+  readonly creditVisits: number;
+}
+
+/** Every value is bound. The words are only letters here, never a pattern (security/54). */
+export async function searchInvoices(
+  tx: TenantDb,
+  search: InvoiceSearch,
+  perPage: number,
+): Promise<{
+  readonly found: readonly InvoiceRow[];
+  readonly total: number;
+  readonly sums: InvoiceSums;
+}> {
+  const words = search.term.split(/\s+/).filter(Boolean);
+  const { issued } = search;
+  const where = [sql`true`];
+  if (words.length > 0) {
+    where.push(
+      sql`(${sql.join(
+        words.map((w) => sql`strpos(p.search_name, app.search_text(${w})) > 0`),
+        sql` AND `,
+      )} OR strpos(p.patient_number, upper(${search.term})) > 0
+         OR strpos(n.invoice_number, upper(${search.term})) > 0)`,
+    );
+  }
+  if (search.payment !== null) where.push(sql`n.payment_mode = ${search.payment}`);
+  if (search.providerId !== null) where.push(sql`n.bill_to_provider_id = ${search.providerId}`);
+  if (issued?.kind === 'this') {
+    where.push(sql`n.issue_date >= date_trunc(${issued.period}, t.today::timestamp)::date
+      AND n.issue_date <= t.today`);
+  }
+  if (issued?.kind === 'between') {
+    where.push(sql`n.issue_date BETWEEN ${issued.from}::date AND ${issued.to}::date`);
+  }
+  // OFFSET 0: the day is worked out once, not for every invoice. Five times faster (REQ-NFR-01).
+  const matches = sql`
+    SELECT n.id, n.invoice_number, n.issue_date, n.created_at, n.total, n.amount_paid,
+           n.payment_mode, n.bill_to_provider_id, p.id AS patient_id, p.patient_number, p.full_name,
+           app.invoice_status(n, t.today) AS status,
+           CASE WHEN n.cancelled_at IS NULL THEN n.total - n.amount_paid ELSE 0 END AS balance
+      FROM (SELECT app.lab_today(app.current_tenant_id()) AS today OFFSET 0) t
+     CROSS JOIN app.invoices n
+      JOIN app.visits v ON v.tenant_id = n.tenant_id AND v.id = n.visit_id
+      JOIN app.patients p ON p.tenant_id = v.tenant_id AND p.id = v.patient_id
+     WHERE ${sql.join(where, sql` AND `)}`;
+  const only = search.status === null ? sql`true` : sql`f.status = ${search.status}`;
+  const money = (of: SQL, when: SQL) =>
+    sql`(coalesce(sum(${of}) FILTER (WHERE ${when}), 0)::numeric(18, 2))::text`;
+  const cash = sql`f.payment_mode = 'cash'`;
+  const credit = sql`f.payment_mode = 'credit'`;
+  const { rows: summed } = await tx.execute<{ total: number; sums: InvoiceSums }>(
+    sql`SELECT count(*)::int AS total, jsonb_build_object(
+                 'invoiced', ${money(sql`f.total`, sql`f.status <> 'cancelled'`)},
+                 'collected', ${money(sql`f.amount_paid`, sql`true`)},
+                 'owedByPatients', ${money(sql`f.balance`, cash)},
+                 'overdue', count(*) FILTER (WHERE f.status = 'overdue'),
+                 'onCredit', ${money(sql`f.balance`, credit)},
+                 'creditVisits', count(*) FILTER (WHERE ${credit} AND f.balance > 0)) AS sums
+          FROM (${matches}) f WHERE ${only}`,
+  );
+  const { rows: found } = await tx.execute<{ invoice: InvoiceRow }>(
+    sql`SELECT jsonb_build_object(
+                 'id', f.id, 'invoiceNumber', f.invoice_number, 'status', f.status,
+                 'patient', jsonb_build_object('id', f.patient_id,
+                   'patientNumber', f.patient_number, 'fullName', f.full_name),
+                 'billTo', CASE WHEN b.id IS NOT NULL THEN
+                   jsonb_build_object('providerId', b.id, 'name', b.name) END,
+                 'issueDate', f.issue_date, 'total', f.total::text,
+                 'balance', f.balance::numeric(14, 2)::text) AS invoice
+          FROM (${matches}) f
+          LEFT JOIN app.providers b ON b.id = f.bill_to_provider_id
+         WHERE ${only}
+         ORDER BY f.issue_date DESC, f.created_at DESC, f.id
+         LIMIT ${perPage} OFFSET ${(search.page - 1) * perPage}`,
+  );
+  const [all] = summed;
+  if (!all) throw new Error('A count always has a row');
+  return { found: found.map((r) => r.invoice), ...all };
 }
 
 /** Why nothing was written. After any of them the transaction can't go on. */

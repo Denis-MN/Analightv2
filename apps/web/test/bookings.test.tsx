@@ -127,6 +127,9 @@ const fill = async (label: string, text: string) => {
 
 // The page is loaded when first opened. Here first, so a busy computer can't make a test wait.
 beforeAll(() => import('../src/features/bookings/bookings-page.js'));
+beforeAll(async () => {
+  await Promise.all([import('../src/features/patients/patient-page.js')]);
+});
 beforeEach(() => {
   vi.stubGlobal('scrollTo', vi.fn());
   screenOf(1440);
@@ -542,10 +545,10 @@ describe('the menu on phones (S-01)', () => {
       expect([...bar, ...more].map((i) => i.key).sort()).toEqual(all.map((i) => i.key).sort());
       return bar.map((i) => i.key);
     };
-    expect(keys('receptionist')).toEqual(['dashboard', 'patients', 'bookings']);
+    expect(keys('receptionist')).toEqual(['dashboard', 'patients', 'bookings', 'invoices']);
     expect(keys('lab_technician')).toEqual(['dashboard', 'workbench', 'patients', 'reports']);
-    expect(keys('finance_officer')).toEqual(['dashboard', 'providers']);
-    expect(phoneItems(all, ['lab_admin', 'receptionist']).bar).toHaveLength(3);
+    expect(keys('finance_officer')).toEqual(['dashboard', 'invoices', 'providers']);
+    expect(phoneItems(all, ['lab_admin', 'receptionist']).bar).toHaveLength(4);
   });
 
   it('opens every other page, the account and the way out from More', async () => {
@@ -564,7 +567,11 @@ describe('the menu on phones (S-01)', () => {
     await user.click(bar.getByRole('button', { name: 'More' }));
     const sheet = within(await screen.findByRole('dialog', { name: 'Test Lab A' }));
     // Staff and Lab settings are not theirs to open.
-    expect(sheet.getAllByRole('link').map((l) => l.textContent)).toEqual(['Bookings', 'Catalogue']);
+    expect(sheet.getAllByRole('link').map((l) => l.textContent)).toEqual([
+      'Bookings',
+      'Invoices',
+      'Catalogue',
+    ]);
     for (const name of ['Your account', 'Switch lab', 'Sign out']) {
       expect(sheet.getByRole('button', { name })).toBeTruthy();
     }

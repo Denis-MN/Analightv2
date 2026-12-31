@@ -401,6 +401,8 @@ const PAST_BOOKINGS = 'read.list_past_bookings';
 const PAST_WORKLIST = 'read.list_past_worklist';
 /** The reports archive shows patients too (security/52). */
 const SEARCHED_REPORTS = 'read.search_reports';
+/** So does the invoice list (security/54). */
+const SEARCHED_INVOICES = 'read.search_invoices';
 const LIMIT_REACHED = 'read.patient_limit_reached';
 
 /** A look that shows nobody counts as one. The query below says the same. */
@@ -427,7 +429,9 @@ export async function shownLastHour(
           FROM audit.audit_events e
          WHERE e.entity_type = 'lab' AND e.entity_id = app.current_tenant_id()
            AND e.occurred_at > now() - interval '1 hour'
-           AND e.action IN (${SEARCHED}, ${PAST_BOOKINGS}, ${PAST_WORKLIST}, ${SEARCHED_REPORTS}) AND e.actor_user_id = app.current_user_id()`,
+           AND e.action IN (${SEARCHED}, ${PAST_BOOKINGS}, ${PAST_WORKLIST}, ${SEARCHED_REPORTS},
+                            ${SEARCHED_INVOICES})
+           AND e.actor_user_id = app.current_user_id()`,
   );
   return {
     shown: (r?.['shown'] ?? 0) as number,
@@ -450,6 +454,24 @@ export const recordReportSearch = (tx: TenantDb, labId: string, shown: number, t
     entityType: 'lab',
     entityId: labId,
     counts: { shown, total },
+  });
+
+/** Also which filters, and whose invoices it showed. Never the words. */
+export const recordInvoiceSearch = (
+  tx: TenantDb,
+  labId: string,
+  seen: {
+    readonly shown: number;
+    readonly total: number;
+    readonly patients: readonly string[];
+    readonly filters: Readonly<Record<string, unknown>>;
+  },
+) =>
+  recordRead(tx, {
+    action: SEARCHED_INVOICES,
+    entityType: 'lab',
+    entityId: labId,
+    counts: seen,
   });
 
 /**

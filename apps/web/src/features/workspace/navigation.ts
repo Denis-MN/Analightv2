@@ -11,6 +11,7 @@ import {
   Handshake,
   LayoutDashboard,
   Microscope,
+  ReceiptText,
   Settings,
   Users,
   type LucideIcon,
@@ -75,6 +76,15 @@ export const NAV_ITEMS: readonly NavItem[] = [
     group: 'Laboratory',
     icon: FileText,
     permission: 'reports.read',
+    shipped: true,
+  },
+  {
+    key: 'invoices',
+    path: 'finance/invoices',
+    label: 'Invoices',
+    group: 'Finance',
+    icon: ReceiptText,
+    permission: 'billing.read',
     shipped: true,
   },
   {

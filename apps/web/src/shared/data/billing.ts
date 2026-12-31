@@ -1,5 +1,11 @@
-// Patient invoices of one lab (W-15). Patient names, so never useKept().
-import { getInvoice, type AnswerOf, type PaymentMethod } from '@labflow/contracts';
+// Patient invoices of one lab (W-14, W-15). Patient names, so never useKept().
+import {
+  getInvoice,
+  searchInvoices,
+  type AnswerOf,
+  type PaymentMethod,
+  type SentBodyOf,
+} from '@labflow/contracts';
 import { queryOptions } from '@tanstack/react-query';
 import { call } from '../lib/api.js';
 
@@ -12,6 +18,15 @@ export const invoiceQuery = (labId: string, invoiceId: string) =>
   queryOptions({
     queryKey: [...billingKey(labId), 'invoice', invoiceId],
     queryFn: () => call(getInvoice, { params: { labId, invoiceId } }),
+  });
+
+export type InvoiceSearch = SentBodyOf<typeof searchInvoices>;
+export type InvoicesFound = AnswerOf<typeof searchInvoices>;
+// The words typed are part of the key. Keys live in memory only (SEC-B-06).
+export const invoiceSearchQuery = (labId: string, search: InvoiceSearch) =>
+  queryOptions({
+    queryKey: [...billingKey(labId), 'search', search],
+    queryFn: ({ signal }) => call(searchInvoices, { params: { labId }, body: search, signal }),
   });
 
 export const METHOD: Readonly<

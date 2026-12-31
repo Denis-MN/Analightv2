@@ -3,7 +3,9 @@ import type { FastifyInstance } from 'fastify';
 import {
   cancelInvoice,
   getInvoice,
+  INVOICES_PER_PAGE,
   recordPayment,
+  searchInvoices,
   setDiscount,
   setLinePrice,
   voidPayment,
@@ -11,10 +13,12 @@ import {
   type FieldError,
   type ResponseOf,
 } from '@labflow/contracts';
-import { billing, type TenantDb } from '@labflow/db';
+import { billing, patients, type TenantDb } from '@labflow/db';
 import { AppError } from '../http/errors.js';
 import { isMfaFresh, type Session } from '../http/guards.js';
 import type { addRoute, RouteDeps } from '../http/routes.js';
+import type { EmailQueue } from '../identity/email.js';
+import { withinPatientLimit } from './patient-limit.js';
 
 type View = ResponseOf<typeof getInvoice>;
 
@@ -76,12 +80,34 @@ async function freshForWriteOff(db: TenantDb, invoiceId: string, session: Sessio
 export function registerBillingRoutes(
   app: FastifyInstance,
   deps: RouteDeps,
+  email: EmailQueue,
   add: typeof addRoute,
 ): void {
   add(app, deps, getInvoice, async ({ db, params: { invoiceId } }) => {
     const invoice = await billing.getInvoice(db, invoiceId);
     if (!invoice) throw new AppError('NOT_FOUND');
     return view(invoice);
+  });
+
+  add(app, deps, searchInvoices, async ({ db, body, lab }) => {
+    const { found, total, sums } = await withinPatientLimit(db, email, lab, async () => {
+      const answer = await billing.searchInvoices(db, body, INVOICES_PER_PAGE);
+      const shown = answer.found.length;
+      const { status, payment, providerId, issued, page } = body;
+      await patients.recordInvoiceSearch(db, lab.labId, {
+        shown,
+        total: answer.total,
+        patients: [...new Set(answer.found.map((n) => n.patient.id))],
+        filters: { status, payment, providerId, issued, page },
+      });
+      return { shown, answer };
+    });
+    return {
+      data: found.map((n) => ({ ...n, status: n.status as View['status'] })),
+      total,
+      page: body.page,
+      sums,
+    };
   });
 
   add(app, deps, setLinePrice, async ({ db, params: { invoiceId, lineId }, body, session }) => {

@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
-// One invoice (W-15) against a fake API. REQ-FIN-02, REQ-FIN-04 to 07, REQ-PRV-04,
+// One invoice (W-15) and the list (W-14) against a fake API. REQ-FIN-01 to 07, REQ-PRV-04,
 // D-36, SEC-C-51. Made-up people only (D-73).
 import {
   cancelInvoice,
   getInvoice,
   HEADERS,
   labContext,
+  listProviders,
   permissionsOf,
+  searchInvoices,
   setDiscount,
   setLinePrice,
   stepUp,
@@ -90,13 +92,13 @@ let user: ReturnType<typeof userEvent.setup>;
 const shows = (n: Invoice) => api.answer(getInvoice, n, URL);
 function open(path: string) {
   const client = makeClient();
+  const router = makeRouter(client, createMemoryHistory({ initialEntries: [path] }));
   render(
     <QueryClientProvider client={client}>
-      <RouterProvider
-        router={makeRouter(client, createMemoryHistory({ initialEntries: [path] }))}
-      />
+      <RouterProvider router={router} />
     </QueryClientProvider>,
   );
+  return router;
 }
 function inLabAs(role: RoleKey, status: (typeof TENANT_STATUSES)[number] = 'active'): void {
   api.on('GET /me', { body: meAs() });
@@ -129,6 +131,7 @@ const none = (name: string | RegExp) => {
 
 beforeAll(async () => {
   await import('../src/features/billing/invoice-page.js');
+  await import('../src/features/billing/invoices-page.js');
 });
 beforeEach(() => {
   vi.stubGlobal('scrollTo', vi.fn());
@@ -454,5 +457,143 @@ describe('payments (REQ-FIN-05, REQ-FIN-06)', () => {
       { reason: 'Entered twice' },
     ]);
     none(/^Void/);
+  });
+});
+
+describe('the invoice list (W-14, REQ-FIN-01)', () => {
+  type Found = AnswerOf<typeof searchInvoices>;
+  const SEARCH = `POST ${LAB}/invoices/search`;
+  const NOTHING = {
+    term: '',
+    status: null,
+    payment: null,
+    providerId: null,
+    issued: null,
+    page: 1,
+  };
+  const row = (n: number, over: Partial<Found['data'][number]> = {}): Found['data'][number] => ({
+    id: id(920 + n),
+    invoiceNumber: `INV-2030-000${String(n)}`,
+    status: 'pending',
+    patient: { id: id(10 + n), patientNumber: `TST-000${String(n)}`, fullName: `Test Patient ${String(n)}` }, // prettier-ignore
+    billTo: null,
+    issueDate: '2030-01-09',
+    total: '1000.00',
+    balance: '1000.00',
+    ...over,
+  });
+  const sums = {
+    invoiced: '1234567.50',
+    collected: '1000.00',
+    owedByPatients: '2000.00',
+    overdue: 3,
+    onCredit: '500.00',
+    creditVisits: 1,
+  };
+  const finds = (data: Found['data'], total = data.length) => {
+    api.on(SEARCH, ({ body }) => ({
+      body: searchInvoices.response.parse({ data, total, page: (body as { page: number }).page, sums }),
+    })); // prettier-ignore
+  };
+  const asked = () => api.calls(SEARCH).map((c) => c.body);
+  const providers = () => {
+    api.answer(listProviders, { data: [{ id: id(41), name: 'Test Provider 1', kind: 'clinic', termsDays: 30, active: true }] }, `${LAB}/providers`); // prettier-ignore
+  };
+  const openList = () => open('/l/test-lab-a/finance/invoices');
+
+  it('lists them with the sums of everything that matches', async () => {
+    inLabAs('finance_officer');
+    providers();
+    finds([
+      row(1, { status: 'overdue' }),
+      row(2, { status: 'cancelled', balance: '0.00' }),
+      row(3, { status: 'cancelled', total: '0.00', balance: '0.00' }),
+      row(4, { billTo: { providerId: id(41), name: 'Test Provider 1' } }),
+    ]);
+    openList();
+    const table = within(await screen.findByRole('table'));
+    expect(asked()).toEqual([NOTHING]);
+    expect(screen.getByText('KES 1,234,567.50')).toBeTruthy();
+    expect(screen.getByText('3 overdue')).toBeTruthy();
+    expect(screen.getByText('1 visit')).toBeTruthy();
+    expect(screen.getByText('Showing 1 to 4 of 4 invoices.')).toBeTruthy();
+    const link = table.getByRole('link', { name: 'INV-2030-0001' });
+    expect(link.getAttribute('href')).toBe(`/l/test-lab-a/finance/invoices/${id(921)}`);
+    expect(table.getByText('Not on a provider invoice yet')).toBeTruthy();
+    // Struck through once cancelled, but not when nothing was left on it (D-114).
+    const totals = table.getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell')[4]?.firstElementChild?.className); // prettier-ignore
+    expect(totals.map((c) => c?.includes('line-through') ?? false)).toEqual([false, true, false, false]); // prettier-ignore
+  });
+
+  it('asks again for each filter, from the first page, with the words out of the address', async () => {
+    inLabAs('finance_officer');
+    providers();
+    finds([row(1)], 60);
+    const router = openList();
+    expect(
+      await screen.findByText('Showing 1 to 1 of 60 invoices. Totals above cover all 60.'),
+    ).toBeTruthy();
+    await user.click(await button('Next'));
+    await waitFor(() => {
+      expect(asked().at(-1)).toEqual({ ...NOTHING, page: 2 });
+    });
+    await user.selectOptions(screen.getByLabelText('Status'), 'Overdue');
+    await user.selectOptions(screen.getByLabelText('Payment'), 'Credit');
+    await user.selectOptions(screen.getByLabelText('Provider'), 'Test Provider 1');
+    await user.selectOptions(screen.getByLabelText('Date'), 'This week');
+    await user.type(screen.getByLabelText('Search invoices'), 'zebra');
+    await waitFor(() => {
+      expect(asked().at(-1)).toEqual({
+        term: 'zebra',
+        status: 'overdue',
+        payment: 'credit',
+        providerId: id(41),
+        issued: { kind: 'this', period: 'week' },
+        page: 1,
+      });
+    });
+    expect(router.state.location.href).not.toContain('zebra');
+    await user.click(await button('Clear filters'));
+    await waitFor(() => {
+      expect(screen.getByLabelText<HTMLInputElement>('Search invoices').value).toBe('');
+    });
+    none('Clear filters');
+    // Dates are asked about once both are there.
+    const before = asked().length;
+    await user.selectOptions(screen.getByLabelText('Date'), 'Pick dates');
+    expect(screen.getByText('Choose both dates.')).toBeTruthy();
+    await user.type(screen.getByLabelText('From'), '2030-01-02');
+    expect(asked()).toHaveLength(before);
+    await user.type(screen.getByLabelText('To'), '2030-01-09');
+    await waitFor(() => {
+      expect(asked().at(-1)).toEqual({ ...NOTHING, issued: { kind: 'between', from: '2030-01-02', to: '2030-01-09' } }); // prettier-ignore
+    });
+  });
+
+  it('says so when there are none, or none that match', async () => {
+    inLabAs('receptionist');
+    providers();
+    finds([]);
+    openList();
+    expect(await screen.findByText(/^No invoices yet/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Order tests' })).toBeTruthy();
+    await user.selectOptions(screen.getByLabelText('Status'), 'Paid');
+    expect(await screen.findByText('No invoice matches these filters.')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Order tests' })).toBeNull();
+  });
+
+  it('leaves the screen when a shared computer locks (SEC-C-51)', async () => {
+    inLabAs('finance_officer');
+    providers();
+    api.on('GET /me', { body: meAs('active', true) });
+    finds([row(1)]);
+    openList();
+    await screen.findByText('Test Patient 1');
+    act(() => {
+      locked.set(true);
+    });
+    await waitFor(() => {
+      expect(screen.queryByText('Test Patient 1')).toBeNull();
+    });
   });
 });

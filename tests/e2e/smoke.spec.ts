@@ -939,6 +939,28 @@ test('the invoice: a price, a discount, a part payment and a void (REQ-FIN-04 to
   await fitsPhones();
 });
 
+test('the invoice list adds up, and the words stay out of the address (REQ-FIN-01)', async () => {
+  const main = adminPage.getByRole('navigation', { name: 'Main' });
+  await main.getByRole('link', { name: 'Invoices' }).click();
+  await expect(adminPage.getByText('Showing 1 to 2 of 2 invoices.')).toBeVisible();
+  const totals = adminPage.getByLabel('Totals');
+  await expect(totals.getByText('KES 1,800')).toHaveCount(2);
+  const rows = adminPage.getByRole('row');
+  await expect(rows.nth(1).getByText('Paid', { exact: true })).toBeVisible();
+  await expect(rows.nth(2).getByText('Cancelled')).toBeVisible();
+  await fitsPhones();
+  await adminPage.getByLabel('Search invoices').fill('test pat');
+  await adminPage.getByLabel('Payment').selectOption('Cash');
+  await expect(adminPage.getByText('Showing 1 to 1 of 1 invoice.')).toBeVisible();
+  expect(adminPage.url()).toMatch(/\/finance\/invoices$/);
+  await adminPage.getByRole('button', { name: 'Clear filters' }).click();
+  await adminPage.getByLabel('Status').selectOption('Overdue');
+  await expect(adminPage.getByText('No invoice matches these filters.')).toBeVisible();
+  await adminPage.getByRole('button', { name: 'Clear filters' }).click();
+  await adminPage.getByRole('link', { name: /^INV-/ }).first().click();
+  await expect(adminPage.getByText('Paid in full')).toBeVisible();
+});
+
 test('a lab without a separate approval: the Doctor opts in, results are released, the Doctor withdraws', async () => {
   // The lab's own name for the Doctor, chosen earlier (REQ-ACC-22).
   const none = adminPage.getByRole('radio', { name: 'No separate approval' });

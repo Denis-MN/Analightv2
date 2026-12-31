@@ -53,6 +53,8 @@ describe('contracts that read by POST or record a look', () => {
     expect(marked.map((r) => r.id)).toEqual([
       'searchPatients',
       'findSimilarPatients',
+      // P1-12c, approved by Security before it was built (security/54).
+      'searchInvoices',
       // P1-11d, approved by Security before it was built (security/52).
       'searchReports',
     ]);
@@ -60,6 +62,7 @@ describe('contracts that read by POST or record a look', () => {
     expect(API_ROUTES.filter((r) => r.recordsItself).map((r) => r.id)).toEqual([
       'searchPatients',
       'listBookings',
+      'searchInvoices',
       // P1-09a, asked of Security: counts like the bookings.
       'listWorklist',
       // P1-10a, asked of Security: the same for the approval queue.
