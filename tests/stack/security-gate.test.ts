@@ -60,6 +60,9 @@ describe('security review gate', () => {
     'tools/migration/src/rules.ts',
     // security/73
     'apps/web/src/features/auth/lock-screen.tsx',
+    'apps/web/src/shared/lib/session.ts',
+    'apps/web/src/shared/lib/idle.ts',
+    'apps/web/src/shared/lib/step-up.ts',
     'apps/api/src/identity/auth.ts',
     'playwright.config.ts',
     'tests/e2e/smoke.spec.ts',
@@ -99,6 +102,7 @@ describe('security review gate', () => {
   it.each([
     'apps/web/src/routes/lab-picker.tsx',
     'apps/web/src/features/patients/patient-page.tsx',
+    'apps/web/src/shared/lib/labels.ts',
     'packages/tokens/src/index.ts',
     'packages/pdf/src/index.ts',
     'README.md',

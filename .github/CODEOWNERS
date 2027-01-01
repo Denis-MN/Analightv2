@@ -16,6 +16,9 @@
 
 # The sign-in and lock screens (security/73)
 /apps/web/src/features/auth/ @Denis-MN
+/apps/web/src/shared/lib/session.ts @Denis-MN
+/apps/web/src/shared/lib/idle.ts @Denis-MN
+/apps/web/src/shared/lib/step-up.ts @Denis-MN
 
 # Tests and test config: skipping or weakening the isolation suite needs review
 /tests/                    @Denis-MN
