@@ -22,6 +22,7 @@ export * from './billing.js';
 export * from './provider-billing.js';
 export * from './results.js';
 export * from './trends.js';
+export * from './finance.js';
 export * from './trend-layout.js';
 export * from './approvals.js';
 export * from './reports.js';

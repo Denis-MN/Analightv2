@@ -100,6 +100,7 @@ export function PhoneBar({
                     <Link
                       to={`/l/$labSlug/${pathOf(item)}` as '/l/$labSlug/dashboard'}
                       params={{ labSlug: lab.slug }}
+                      activeOptions={{ exact: item.exact === true }}
                       onClick={close}
                       className={ROW}
                     >

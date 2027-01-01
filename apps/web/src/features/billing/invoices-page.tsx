@@ -39,7 +39,14 @@ const KINDS = [
   { key: 'provider', label: 'Provider invoices' },
 ] as const;
 
-export function InvoicesPage({ active }: { readonly active: ActiveLab }) {
+export function InvoicesPage({
+  active,
+  status,
+}: {
+  readonly active: ActiveLab;
+  /** What the list starts with, from a link. */
+  readonly status?: 'overdue' | undefined;
+}) {
   useTitle('Invoices');
   const [kind, setKind] = useState<(typeof KINDS)[number]['key']>('patient');
   return (
@@ -71,7 +78,11 @@ export function InvoicesPage({ active }: { readonly active: ActiveLab }) {
           </div>
         )}
       </div>
-      {kind === 'patient' ? <PatientInvoices active={active} /> : <ToProviders active={active} />}
+      {kind === 'patient' ? (
+        <PatientInvoices active={active} status={status ?? ''} />
+      ) : (
+        <ToProviders active={active} />
+      )}
     </>
   );
 }
@@ -114,10 +125,16 @@ function ToProviders({ active: { lab } }: { readonly active: ActiveLab }) {
   );
 }
 
-function PatientInvoices({ active }: { readonly active: ActiveLab }) {
+function PatientInvoices({
+  active,
+  status: first,
+}: {
+  readonly active: ActiveLab;
+  readonly status: string;
+}) {
   const { lab, permissions } = active;
   const cleared = useCleared();
-  const [form, setForm] = useState(NONE);
+  const [form, setForm] = useState({ ...NONE, status: first });
   const [page, setPage] = useState(1);
   const term = useSettled(form.typed.trim());
   const seesProviders = permissions.includes('providers.read');

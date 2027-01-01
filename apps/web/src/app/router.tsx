@@ -6,6 +6,7 @@ import {
   createRoute,
   createRouter,
   lazyRouteComponent,
+  Navigate,
   Outlet,
   redirect,
   useRouter,
@@ -37,6 +38,7 @@ import { APPROVAL_LISTS } from '../features/approvals/lists.js';
 import { ApprovalsOff } from '../features/approvals/approvals-off.js';
 import { isDay } from '../shared/lib/days.js';
 import type { QueueList } from '../shared/data/results.js';
+import { landsOnFinance } from '../features/workspace/navigation.js';
 import { labContextQuery, LabProvider, useCan, useLab } from '../features/workspace/lab.js';
 import { Shell } from '../features/workspace/shell.js';
 import { isApiError } from '../shared/lib/api.js';
@@ -397,18 +399,18 @@ const dashboardRoute = createRoute({
     return typeof day === 'string' && /^\d{4}-\d\d-\d\d$/.test(day) && isDay(day) ? { day } : {};
   },
   component: function Dashboard() {
-    const { lab } = useLab();
+    const active = useLab();
+    const { lab } = active;
+    const seesVoids = useCan()('audit.read');
+    const { day } = dashboardRoute.useSearch();
+    if (landsOnFinance(active)) {
+      return <Navigate to="/l/$labSlug/finance" params={{ labSlug: lab.slug }} replace />;
+    }
     return (
       <DashboardPage
         labName={lab.name}
         moneyCheck={
-          useCan()('audit.read') ? (
-            <MoneyCheckCard
-              labId={lab.id}
-              labSlug={lab.slug}
-              day={dashboardRoute.useSearch().day}
-            />
-          ) : null
+          seesVoids ? <MoneyCheckCard labId={lab.id} labSlug={lab.slug} day={day} /> : null
         }
       />
     );
@@ -509,6 +511,10 @@ const CategoriesPage = lazyRouteComponent(
 const ProvidersPage = lazyRouteComponent(
   () => import('../features/providers/providers-page.js'),
   'ProvidersPage',
+);
+const FinancePage = lazyRouteComponent(
+  () => import('../features/billing/finance-page.js'),
+  'FinancePage',
 );
 const InvoicesPage = lazyRouteComponent(
   () => import('../features/billing/invoices-page.js'),
@@ -825,14 +831,30 @@ const providersRoute = createRoute({
     );
   },
 });
+const financeRoute = createRoute({
+  getParentRoute: () => labRoute,
+  path: '/finance',
+  component: function Finance() {
+    const active = useLab();
+    return useCan()('analytics.financial') ? (
+      <Later>
+        <FinancePage active={active} />
+      </Later>
+    ) : (
+      <NoAccess />
+    );
+  },
+});
 const invoicesRoute = createRoute({
   getParentRoute: () => labRoute,
   path: '/finance/invoices',
+  validateSearch: (search: Record<string, unknown>): { status?: 'overdue' } =>
+    search['status'] === 'overdue' ? { status: 'overdue' } : {},
   component: function Invoices() {
     const active = useLab();
     return useCan()('billing.read') ? (
       <Later>
-        <InvoicesPage active={active} />
+        <InvoicesPage active={active} status={invoicesRoute.useSearch().status} />
       </Later>
     ) : (
       <NoAccess />
@@ -1019,6 +1041,7 @@ const routeTree = rootRoute.addChildren([
       catalogueRoute,
       categoriesRoute,
       providersRoute,
+      financeRoute,
       invoicesRoute,
       invoiceRoute,
       providerRoute,

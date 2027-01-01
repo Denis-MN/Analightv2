@@ -1,5 +1,6 @@
 // Patient invoices of one lab (W-14, W-15). Patient names, so never useKept().
 import {
+  getFinanceOverview,
   getInvoice,
   searchInvoices,
   type AnswerOf,
@@ -9,9 +10,17 @@ import {
 import { queryOptions } from '@tanstack/react-query';
 import { call } from '../lib/api.js';
 
+export type FinanceOverview = AnswerOf<typeof getFinanceOverview>;
 export type Invoice = AnswerOf<typeof getInvoice>;
 
 export const billingKey = (labId: string) => ['lab', labId, 'billing'] as const;
+
+/** Starts like the invoices' keys, so a payment brings it up to date. */
+export const financeQuery = (labId: string) =>
+  queryOptions({
+    queryKey: [...billingKey(labId), 'finance'],
+    queryFn: () => call(getFinanceOverview, { params: { labId } }),
+  });
 
 /** Each call is a look at the patient, and is recorded (SEC-B-15). */
 export const invoiceQuery = (labId: string, invoiceId: string) =>

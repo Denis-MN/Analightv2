@@ -20,6 +20,7 @@ import { registerResultRoutes } from './results.js';
 import { registerTrendRoutes } from './trends.js';
 import { registerVisitRoutes } from './visits.js';
 import { registerCatalogRoutes } from './catalog.js';
+import { registerFinanceRoutes } from './finance.js';
 import { registerFileRoutes } from './files.js';
 import { registerLabSettingsRoutes } from './lab-settings.js';
 import { registerPatientRoutes } from './patients.js';
@@ -66,6 +67,7 @@ export function registerRoutes(
   registerVisitRoutes(app, deps, identity.checkCodes, add);
   registerBillingRoutes(app, deps, identity.email, storage, add);
   registerProviderBillingRoutes(app, deps, identity.email, storage, add);
+  registerFinanceRoutes(app, deps, add);
   registerProviderLinkRoutes(app, deps, identity, storage, add);
   registerResultRoutes(app, deps, identity.email, add);
   registerTrendRoutes(app, deps, storage, add);
