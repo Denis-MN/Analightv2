@@ -1,3 +1,4 @@
+import { MONEY_EVENTS, type MoneyKind } from '@labflow/contracts';
 // The route tree and its guards (architecture/07 section 3, REQ-TEN-02).
 // Guards decide what to show. The API decides what is allowed.
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
@@ -947,7 +948,13 @@ const settingsRoute = createRoute({
   component: Outlet,
 });
 
-function Settings({ page }: { readonly page: SettingsPageName }) {
+function Settings({
+  page,
+  activity,
+}: {
+  readonly page: SettingsPageName;
+  readonly activity?: { readonly day?: string; readonly kind?: MoneyKind };
+}) {
   const active = useLab();
   const can = useCan();
   const client = useQueryClient();
@@ -958,6 +965,7 @@ function Settings({ page }: { readonly page: SettingsPageName }) {
       <SettingsPage
         active={active}
         page={page}
+        {...(activity && { activity })}
         onSaved={async () => {
           const { queryKey } = labContextQuery(active.lab.id);
           await client.invalidateQueries({ queryKey, exact: true });
@@ -1017,6 +1025,24 @@ const privacyRoute = createRoute({
   component: () => <Settings page="privacy" />,
 });
 
+const activityRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: '/activity',
+  // From the daily money card, and the email after a day with any (D-125).
+  validateSearch: (search): { day?: string; kind?: MoneyKind } => {
+    const { day } = search;
+    const kind = (Object.keys(MONEY_EVENTS) as MoneyKind[]).find((k) => k === search['kind']);
+    return {
+      ...(typeof day === 'string' && /^\d{4}-\d\d-\d\d$/.test(day) && isDay(day) && { day }),
+      ...(kind && { kind }),
+    };
+  },
+  component: function Activity() {
+    const search = activityRoute.useSearch();
+    return useCan()('audit.read') ? <Settings page="activity" activity={search} /> : <NoAccess />;
+  },
+});
+
 const routeTree = rootRoute.addChildren([
   homeRoute,
   loginRoute,
@@ -1070,6 +1096,7 @@ const routeTree = rootRoute.addChildren([
         paymentsRoute,
         labSecurityRoute,
         privacyRoute,
+        activityRoute,
       ]),
     ]),
   ]),
