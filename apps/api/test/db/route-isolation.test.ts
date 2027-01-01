@@ -39,8 +39,14 @@ function testUrl(key: 'DATABASE_TEST_OWNER_URL' | 'DATABASE_TEST_URL'): string {
   return value;
 }
 
-async function asOwner(lab: string, query: SQL): Promise<Record<string, unknown>[]> {
-  const ctx = { tenantId: lab, userId: randomUUID(), requestId: 'test-setup' };
+const asOwner = (lab: string, query: SQL) => asMember(lab, randomUUID(), query);
+/** The steps of a result are for members with the role (SEC-C-79). */
+async function asMember(
+  lab: string,
+  userId: string,
+  query: SQL,
+): Promise<Record<string, unknown>[]> {
+  const ctx = { tenantId: lab, userId, requestId: 'test-setup' };
   const result = (await ownerDb.withTenant(ctx, (tx) => tx.execute(query))) as {
     rows: Record<string, unknown>[];
   };
@@ -347,8 +353,9 @@ const RECORDS: Readonly<Record<string, (lab: string, route: string) => Promise<s
       // Released by the lab's own Doctor, and for the second one amended since.
       const doctor = await optInDoctor(lab);
       const enter = (version: number, reason: string | null) =>
-        asOwner(
+        asMember(
           lab,
+          doctor,
           sql`INSERT INTO app.result_versions
                 (tenant_id, order_test_id, version_no, kind, result_value, numeric_value,
                  amendment_reason)
@@ -410,8 +417,11 @@ const RECORDS: Readonly<Record<string, (lab: string, route: string) => Promise<s
             VALUES (${lab}, ${mode}, ${caller})
             ON CONFLICT (tenant_id) DO UPDATE SET approval_mode = excluded.approval_mode`,
       );
-      const [test] = await asOwner(
+      const technician = await newPerson();
+      await addMember(lab, technician, ['lab_technician']);
+      const [test] = await asMember(
         lab,
+        technician,
         sql`INSERT INTO app.result_versions
               (tenant_id, order_test_id, version_no, kind, result_value, numeric_value)
             SELECT ${lab}, t.id, 1, 'number', '5', 5

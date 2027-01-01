@@ -126,6 +126,11 @@ describe('notifications (S-05)', () => {
     );
     const whose = await asOwner(t.lab, sql`SELECT DISTINCT user_id FROM app.notification_reads`);
     expect(whose).toEqual([{ user_id: t.doctor }]);
+    await expect(
+      db.withTenant({ tenantId: t.lab, userId: t.desk, requestId: randomUUID() }, (tx) =>
+        tx.execute(sql`UPDATE app.notification_reads SET seen_at = now()`),
+      ),
+    ).rejects.toMatchObject({ cause: { constraint: 'notification_reads_own' } });
     for (const body of [{ upTo: [] }, { upTo: [{ kind: 'x', at: new Date().toISOString() }] }, { upTo: [{ kind: 'sent_back', at: 'x' }] }]) {
       expect((await call(t.doctor, 'POST', `/labs/${t.lab}/notifications/read`, body)).statusCode).toBe(400);
     } // prettier-ignore
