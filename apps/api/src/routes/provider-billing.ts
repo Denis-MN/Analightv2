@@ -5,6 +5,8 @@ import {
   changePaymentSplit,
   createProviderInvoice,
   downloadProviderInvoice,
+  getProviderActivity,
+  getProviderBalances,
   getProviderInvoice,
   listBillable,
   listProviderInvoices,
@@ -15,7 +17,14 @@ import {
   type FieldError,
   type ResponseOf,
 } from '@labflow/contracts';
-import { billing, patients, providerInvoices, providers, type TenantDb } from '@labflow/db';
+import {
+  billing,
+  patients,
+  providerActivity,
+  providerInvoices,
+  providers,
+  type TenantDb,
+} from '@labflow/db';
 import type { FileStorage } from '../files/storage.js';
 import { AppError } from '../http/errors.js';
 import type { addRoute, LabContext, RouteDeps } from '../http/routes.js';
@@ -74,6 +83,17 @@ export function registerProviderBillingRoutes(
   const known = async (db: TenantDb, id: string): Promise<void> => {
     if (!(await providers.getProvider(db, id))) throw new AppError('NOT_FOUND');
   };
+
+  add(app, deps, getProviderBalances, async ({ db }) => {
+    const all = await providerActivity.providerBalances(db);
+    return { ...all, providers: [...all.providers] };
+  });
+
+  add(app, deps, getProviderActivity, async ({ db, params: { providerId }, query }) => {
+    await known(db, providerId);
+    const found = await providerActivity.providerActivity(db, providerId, query);
+    return { ...found, months: [...found.months] };
+  });
 
   /** A patient with two visits is shown once. */
   const people = (visits: readonly providerInvoices.BilledVisit[]): number =>

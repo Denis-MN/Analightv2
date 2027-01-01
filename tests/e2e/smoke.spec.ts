@@ -1131,6 +1131,16 @@ test('a visit on credit is billed to its provider, who pays in two parts (REQ-PR
   await adminPage.getByRole('link', { name: /^PRV-/ }).click();
   await expect(adminPage.getByRole('heading', { level: 1, name: /^PRV-/ })).toBeVisible();
   await expect(adminPage.getByText(/^Sent .* Opened /)).toBeVisible();
+  // What it did is on the provider's page, and what all owe on the list (REQ-PRV-07).
+  await adminPage.getByRole('link', { name: 'Test Provider 1' }).click();
+  await expect(adminPage.getByText('Amount collected').locator('..')).toContainText('KES 1,800');
+  await expect(adminPage.getByRole('img', { name: /^Collected per month: / })).toBeVisible();
+  await fitsPhones();
+  await main.getByRole('link', { name: 'Providers' }).click();
+  await expect(adminPage.getByText('Collected this month').locator('..')).toContainText(
+    'KES 1,800',
+  );
+  await fitsPhones();
 });
 
 test('a lab without a separate approval: the Doctor opts in, results are released, the Doctor withdraws', async () => {

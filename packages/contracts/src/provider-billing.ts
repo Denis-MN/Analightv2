@@ -82,6 +82,68 @@ const makes = { kind: 'lab', permission: 'billing.provider_invoices.manage' } as
 const PROVIDER = '/labs/:labId/providers/:providerId';
 const PROVIDER_INVOICE = '/labs/:labId/provider-invoices/:providerInvoiceId';
 
+/** As the pages W-33 and W-34. Not billing.read, which every role has. */
+const reads = { kind: 'lab', permission: 'providers.read' } as const;
+
+export const getProviderBalances = defineRoute({
+  id: 'getProviderBalances',
+  method: 'GET',
+  path: '/labs/:labId/provider-balances',
+  summary:
+    'What providers owe the lab as of today, in all and for each (REQ-PRV-07, W-33). Counts and sums only, no patient. A provider with nothing owed and no patient this month is left out.',
+  access: reads,
+  response: z.strictObject({
+    owed: sum,
+    overdue: sum,
+    overdueProviders: z.int(),
+    notBilled: sum,
+    notBilledVisits: z.int(),
+    collectedThisMonth: sum,
+    providers: z.array(
+      z.strictObject({
+        providerId: z.uuid(),
+        patientsThisMonth: z.int(),
+        owed: sum,
+        overdue: sum,
+      }),
+    ),
+  }),
+});
+
+/** The longest period to ask about, two years. */
+export const ACTIVITY_DAYS_MOST = 731;
+export const getProviderActivity = defineRoute({
+  id: 'getProviderActivity',
+  method: 'GET',
+  path: `${PROVIDER}/activity`,
+  summary:
+    'One provider in a period (REQ-PRV-07, W-34). from and to are days in the lab, both included, two years at most. Counts and sums only, no patient. pending is what is still owed on provider invoices issued in the period. aging is everything owed as of today, by days past the due date.',
+  access: reads,
+  query: z.strictObject({ from: z.iso.date(), to: z.iso.date() }).refine(({ from, to }) => {
+    const days = (Date.parse(to) - Date.parse(from)) / 86_400_000;
+    return days >= 0 && days <= ACTIVITY_DAYS_MOST;
+  }, 'from before to, two years at most'),
+  response: z.strictObject({
+    today: z.iso.date(),
+    patients: z.int(),
+    visits: z.int(),
+    pending: sum,
+    overdue: sum,
+    collected: sum,
+    notBilled: sum,
+    notBilledVisits: z.int(),
+    /** Every month the period touches, with what was paid in it. */
+    months: z.array(z.strictObject({ month: z.string().regex(/^\d{4}-\d{2}$/), collected: sum })),
+    aging: z.strictObject({
+      notDue: sum,
+      late1To30: sum,
+      late31To60: sum,
+      late61To90: sum,
+      lateOver90: sum,
+    }),
+  }),
+});
+
 export const listBillable = defineRoute({
   id: 'listBillable',
   method: 'GET',
@@ -327,6 +389,8 @@ export const PROVIDER_BILLING_ROUTES = [
   listProviderInvoices,
   getProviderInvoice,
   downloadProviderInvoice,
+  getProviderBalances,
+  getProviderActivity,
   sendProviderInvoice,
   openInvoiceLink,
   sendInvoiceCode,

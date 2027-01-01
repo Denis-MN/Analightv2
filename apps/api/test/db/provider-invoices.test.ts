@@ -10,6 +10,8 @@ import {
   type getInvoice,
   type getMoneyCheck,
   type downloadProviderInvoice,
+  type getProviderActivity,
+  type getProviderBalances,
   type getProviderInvoice,
   type getVisit,
   type listBillable,
@@ -754,6 +756,110 @@ describe('its PDF (P1-13d, REQ-PRV-05, REQ-FIN-08)', () => {
     ]) {
       await expect(t.as(no)).rejects.toMatchObject({ cause: { code: '42501' } });
     }
+  });
+});
+
+describe('what providers owe and did (P1-13g, REQ-PRV-07)', () => {
+  async function busy() {
+    const t = await withProvider();
+    const pay = (id: string, amount: string, paidOn = daysAgo(0)) =>
+      call(t.finance, 'POST', t.at(`provider-invoices/${id}/payments`), {
+        amount, method: 'cheque', reference: `TST-${randomUUID().slice(0, 8)}`, paidOn, split: null,
+      }, key()); // prettier-ignore
+    /** As if it was issued that many days ago. It is due 45 days after. */
+    const age = async (id: string, days: number) => {
+      const rules = (on: SQL) => asOwner(t.lab, sql`ALTER TABLE app.provider_invoices ${on} TRIGGER USER`); // prettier-ignore
+      await rules(sql`DISABLE`);
+      try {
+        await asOwner(t.lab, sql`UPDATE app.provider_invoices SET issue_date = issue_date - ${days}::int, due_date = due_date - ${days}::int WHERE id = ${id}`); // prettier-ignore
+      } finally {
+        await rules(sql`ENABLE`);
+      }
+    };
+    const activity = async (from: number, to = 0, as = t.finance) => {
+      const r = await call(as, 'GET', t.at(`providers/${t.providerId}/activity?from=${daysAgo(from)}&to=${daysAgo(to)}`)); // prettier-ignore
+      expect(r.statusCode, r.body).toBe(200);
+      return r.json<ResponseOf<typeof getProviderActivity>>();
+    };
+    const balances = async () =>
+      (await call(t.finance, 'GET', t.at('provider-balances'))).json<
+        ResponseOf<typeof getProviderBalances>
+      >();
+    return { ...t, pay, age, activity, balances };
+  }
+
+  it('adds up to the invoices and the payments of the period', async () => {
+    const t = await busy();
+    expect(await t.balances()).toEqual({
+      owed: '0.00', overdue: '0.00', overdueProviders: 0, notBilled: '0.00', notBilledVisits: 0,
+      collectedThisMonth: '0.00', providers: [],
+    }); // prettier-ignore
+    const [a, b] = [await t.visit(), await t.visit(), await t.visit(), await t.visit(400)];
+    const id = await t.created([a.invoiceId, b.invoiceId]);
+    expect((await t.pay(id, '30')).statusCode).toBe(201);
+    const voided = (await t.pay(id, '50')).json<{ id: string }>().id;
+    expect((await call(t.finance, 'POST', t.at(`payments/${voided}/void`), { reason })).statusCode).toBe(204); // prettier-ignore
+
+    const now = await t.activity(0);
+    expect(now).toMatchObject({
+      today: daysAgo(0), patients: 1, visits: 3, pending: '170.00', overdue: '0.00',
+      collected: '30.00', notBilled: '100.00', notBilledVisits: 1,
+      months: [{ month: daysAgo(0).slice(0, 7), collected: '30.00' }],
+    }); // prettier-ignore
+    // The same as the invoice and the list of visits to bill say (W-34, rules).
+    expect((await t.get(id)).balance).toBe(now.pending);
+    expect((await t.billable(`?from=${daysAgo(0)}`)).data).toHaveLength(now.notBilledVisits);
+    const year = await t.activity(400);
+    expect(year).toMatchObject({ visits: 4, notBilled: '200.00', notBilledVisits: 2 });
+    expect(year.months.length).toBeGreaterThanOrEqual(13);
+    expect(year.months.filter((m) => m.collected !== '0.00')).toHaveLength(1);
+    expect(await t.activity(300, 200)).toMatchObject({ patients: 0, visits: 0, pending: '0.00', collected: '0.00', notBilled: '0.00' }); // prettier-ignore
+
+    expect(await t.balances()).toEqual({
+      owed: '170.00', overdue: '0.00', overdueProviders: 0, notBilled: '200.00', notBilledVisits: 2,
+      collectedThisMonth: '30.00',
+      providers: [{ providerId: t.providerId, patientsThisMonth: 1, owed: '170.00', overdue: '0.00' }],
+    }); // prettier-ignore
+  });
+
+  it('puts every invoice in one row of the aging, by days past its due date', async () => {
+    const t = await busy();
+    // Due after 45 days: the last day it is on time, and both ends of each row.
+    for (const days of [0, 45, 46, 75, 76, 105, 106, 135, 136, 500]) {
+      await t.age(await t.created([(await t.visit()).invoiceId]), days);
+    }
+    const gone = await t.created([(await t.visit()).invoiceId]);
+    expect((await t.cancel(gone)).statusCode).toBe(204);
+    const all = await t.activity(0);
+    expect(all.aging).toEqual({
+      notDue: '200.00', late1To30: '200.00', late31To60: '200.00', late61To90: '200.00',
+      lateOver90: '200.00',
+    }); // prettier-ignore
+    // Aging is as of today. The tile is about the period.
+    expect(all.pending).toBe('100.00');
+    expect(await t.balances()).toMatchObject({ owed: '1000.00', overdue: '800.00', overdueProviders: 1 }); // prettier-ignore
+  });
+
+  it('is for whoever reads the money, of its own lab, and never names a patient', async () => {
+    const t = await busy();
+    await t.visit();
+    const tech = await join(t.lab, 'lab_technician');
+    const url = t.at(`providers/${t.providerId}/activity`);
+    const days = `?from=${daysAgo(30)}&to=${daysAgo(0)}`;
+    for (const path of [url + days, t.at('provider-balances')]) {
+      expect((await call(tech, 'GET', path)).statusCode).toBe(403);
+      expect((await call(t.finance, 'GET', path)).body).not.toMatch(/Patient|TST-/);
+    }
+    for (const wrong of [
+      '',
+      `?from=${daysAgo(0)}&to=${daysAgo(1)}`,
+      '?from=2020-01-01&to=2030-01-01',
+    ]) {
+      expect((await call(t.finance, 'GET', url + wrong)).statusCode).toBe(400);
+    }
+    const other = await busy();
+    expect((await call(other.finance, 'GET', other.at(`providers/${t.providerId}/activity${days}`))).statusCode).toBe(404); // prettier-ignore
+    expect((await other.balances()).providers).toEqual([]);
   });
 });
 

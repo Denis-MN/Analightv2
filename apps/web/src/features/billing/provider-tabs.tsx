@@ -1,5 +1,5 @@
 // The money of one provider, under its account (W-34). REQ-PRV-04, REQ-PRV-05.
-// Activity, aging and the patients come later in P1-13.
+// Its patients come later in P1-13.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -19,6 +19,7 @@ import { dayOf } from '../../shared/lib/labels.js';
 import { actionError } from '../../shared/lib/step-up.js';
 import { Button, buttonClass } from '../../shared/ui/button.js';
 import { Badge, ErrorNote, textLink, WarnNote } from '../../shared/ui/surface.js';
+import { ProviderActivity } from './provider-activity.js';
 import { VisitsToBill } from './provider-visits.js';
 
 interface Props {
@@ -39,46 +40,49 @@ export function ProviderBilling({ active, providerId }: Props) {
   const client = useQueryClient();
   if (tabs.length === 0) return null;
   return (
-    <section
-      aria-label="Billing"
-      className="flex flex-col gap-5 rounded-lg border border-line bg-surface p-6 shadow-sm"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div role="group" aria-label="Show" className="flex flex-wrap gap-2">
-          {tabs.map((t) => (
-            <button
-              key={t.key}
-              type="button"
-              aria-pressed={tab === t.key}
+    <>
+      <ProviderActivity labId={active.lab.id} providerId={providerId} />
+      <section
+        aria-label="Billing"
+        className="flex flex-col gap-5 rounded-lg border border-line bg-surface p-6 shadow-sm"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div role="group" aria-label="Show" className="flex flex-wrap gap-2">
+            {tabs.map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                aria-pressed={tab === t.key}
+                onClick={() => {
+                  setTab(t.key);
+                }}
+                className="rounded-full border border-line-strong bg-surface px-3 py-1.5 font-medium hover:bg-sunken aria-pressed:border-primary aria-pressed:bg-primary-subtle aria-pressed:text-primary-strong"
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+          {manages && wide && active.lab.status === 'active' && (
+            <Link
+              to="/l/$labSlug/finance/providers/$providerId/invoices/new"
+              params={{ labSlug: active.lab.slug, providerId }}
+              className={buttonClass('primary')}
               onClick={() => {
-                setTab(t.key);
+                // Not the ones ticked an earlier time.
+                client.removeQueries({ queryKey: pickedKey(active.lab.id, providerId) });
               }}
-              className="rounded-full border border-line-strong bg-surface px-3 py-1.5 font-medium hover:bg-sunken aria-pressed:border-primary aria-pressed:bg-primary-subtle aria-pressed:text-primary-strong"
             >
-              {t.label}
-            </button>
-          ))}
+              Make provider invoice
+            </Link>
+          )}
         </div>
-        {manages && wide && active.lab.status === 'active' && (
-          <Link
-            to="/l/$labSlug/finance/providers/$providerId/invoices/new"
-            params={{ labSlug: active.lab.slug, providerId }}
-            className={buttonClass('primary')}
-            onClick={() => {
-              // Not the ones ticked an earlier time.
-              client.removeQueries({ queryKey: pickedKey(active.lab.id, providerId) });
-            }}
-          >
-            Make provider invoice
-          </Link>
+        {tab === 'visits' ? (
+          <NotBilled active={active} providerId={providerId} />
+        ) : (
+          <Invoices active={active} providerId={providerId} />
         )}
-      </div>
-      {tab === 'visits' ? (
-        <NotBilled active={active} providerId={providerId} />
-      ) : (
-        <Invoices active={active} providerId={providerId} />
-      )}
-    </section>
+      </section>
+    </>
   );
 }
 

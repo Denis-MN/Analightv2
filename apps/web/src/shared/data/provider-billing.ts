@@ -1,6 +1,8 @@
 // Invoices to providers (W-34, W-35). Patient names, so never useKept(). Every key starts
 // like the patient invoices', so a change of one brings the other up to date.
 import {
+  getProviderActivity,
+  getProviderBalances,
   getProviderInvoice,
   listBillable,
   listProviderInvoices,
@@ -14,6 +16,8 @@ import { billingKey } from './billing.js';
 
 export type ProviderInvoice = AnswerOf<typeof getProviderInvoice>;
 export type ProviderInvoiceRow = AnswerOf<typeof listProviderInvoices>['data'][number];
+export type ProviderBalances = AnswerOf<typeof getProviderBalances>;
+export type ProviderActivity = AnswerOf<typeof getProviderActivity>;
 export type BillableVisit = AnswerOf<typeof listBillable>['data'][number];
 /** from and to, when someone picked them. */
 export type Days = Readonly<Record<string, string>>;
@@ -28,6 +32,20 @@ export const billableQuery = (labId: string, providerId: string, days: Days) =>
         ...(Object.keys(days).length > 0 ? { query: days } : {}),
       }),
     staleTime: 60_000,
+  });
+export const providerBalancesQuery = (labId: string) =>
+  queryOptions({
+    queryKey: [...billingKey(labId), 'provider-balances'],
+    queryFn: () => call(getProviderBalances, { params: { labId } }),
+  });
+export const providerActivityQuery = (
+  labId: string,
+  providerId: string,
+  days: { readonly from: string; readonly to: string },
+) =>
+  queryOptions({
+    queryKey: [...billingKey(labId), 'provider-activity', providerId, days],
+    queryFn: () => call(getProviderActivity, { params: { labId, providerId }, query: days }),
   });
 export const providerInvoicesQuery = (labId: string, providerId: string) =>
   queryOptions({

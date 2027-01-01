@@ -1,5 +1,5 @@
 // W-34: one provider's account. REQ-PRV-01. Its money is the children, which belong to
-// billing. Figures and aging come later in P1-13, the agreement in Phase 3.
+// billing. The agreement comes in Phase 3.
 import type { AnswerOf, labContext } from '@labflow/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';

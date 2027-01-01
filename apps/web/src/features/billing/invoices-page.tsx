@@ -3,7 +3,7 @@
 import { INVOICE_STATUSES, INVOICES_PER_PAGE } from '@labflow/contracts';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import {
   invoiceSearchQuery,
   type InvoiceSearch,
@@ -18,6 +18,7 @@ import { dayOf } from '../../shared/lib/labels.js';
 import { actionError } from '../../shared/lib/step-up.js';
 import { Button, buttonClass } from '../../shared/ui/button.js';
 import { Field, SelectField } from '../../shared/ui/field.js';
+import { Tile } from '../../shared/ui/tile.js';
 import { Badge, ErrorNote, textLink } from '../../shared/ui/surface.js';
 
 type Row = InvoicesFound['data'][number];
@@ -217,12 +218,12 @@ function Results({
         aria-busy={isPlaceholderData}
         className="grid grid-cols-2 gap-4 aria-busy:opacity-70 xl:grid-cols-4"
       >
-        <Tile title="Invoiced" money={sums.invoiced} />
-        <Tile title="Collected" money={sums.collected} />
-        <Tile title="Owed by patients" money={sums.owedByPatients}>
+        <Tile title="Invoiced" value={priceLabel(sums.invoiced)} />
+        <Tile title="Collected" value={priceLabel(sums.collected)} />
+        <Tile title="Owed by patients" value={priceLabel(sums.owedByPatients)}>
           {sums.overdue > 0 && <Badge tone="red">{`${String(sums.overdue)} overdue`}</Badge>}
         </Tile>
-        <Tile title="Credit not billed yet" money={sums.onCredit}>
+        <Tile title="Credit not billed yet" value={priceLabel(sums.onCredit)}>
           {sums.creditVisits > 0 && (
             <Badge tone="neutral">
               {`${String(sums.creditVisits)} ${sums.creditVisits === 1 ? 'visit' : 'visits'}`}
@@ -267,26 +268,6 @@ function Results({
         </div>
       </section>
     </>
-  );
-}
-
-function Tile({
-  title,
-  money,
-  children,
-}: {
-  readonly title: string;
-  readonly money: string;
-  readonly children?: ReactNode;
-}) {
-  return (
-    <div className="flex min-w-0 flex-col gap-1 rounded-lg border border-line bg-surface px-4 py-4 shadow-sm md:px-5">
-      <dt className="text-muted">{title}</dt>
-      <dd className="flex flex-wrap items-center gap-2">
-        <span className="text-h2 break-all">{priceLabel(money)}</span>
-        {children}
-      </dd>
-    </div>
   );
 }
 
