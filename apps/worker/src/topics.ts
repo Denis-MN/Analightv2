@@ -19,6 +19,7 @@ export const UPKEEP_TOPICS = [
   'upkeep.anchor',
   'upkeep.sweep',
   'upkeep.erase',
+  'upkeep.money',
 ] as const;
 export const PLATFORM_TOPICS = [IDENTITY_TOPIC, ...UPKEEP_TOPICS] as const;
 

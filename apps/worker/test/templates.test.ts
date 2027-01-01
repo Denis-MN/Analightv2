@@ -108,6 +108,16 @@ const ALL: Email[] = [
     changedBy: 'Test User 2',
   },
   {
+    kind: 'daily_money_check',
+    to,
+    labName: 'Test Lab A',
+    day: '2027-01-01',
+    link: 'https://app.example.test/l/test-lab-a/dashboard?day=2027-01-01',
+    voided: { count: 2, total: '1234567.50' },
+    writtenOff: { count: 0, total: '0.00' },
+    cancelledOrders: { count: 1, total: '100.00' },
+  },
+  {
     kind: 'patient_limit_reached',
     to,
     at: '2026-12-25T07:42:00.000Z',

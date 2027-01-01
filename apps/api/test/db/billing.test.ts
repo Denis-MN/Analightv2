@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import {
   PATIENTS_SHOWN_PER_HOUR,
   type downloadInvoice,
+  type getMoneyCheck,
   type getInvoice,
   type getVisit,
   type ResponseOf,
@@ -961,5 +962,124 @@ describe('the invoice PDF (REQ-FIN-08, D-02, D-46)', () => {
     await expect(t.as(sql`DELETE FROM app.invoice_documents`)).rejects.toThrow();
     // Nor does a person swap the file.
     await expect(t.as(sql`UPDATE app.invoice_documents SET file_id = ${file}`)).rejects.toMatchObject({ cause: { constraint: 'invoice_documents_fixed' } }); // prettier-ignore
+  });
+});
+
+describe('the daily money check (D-125, SEC-C-82, D-128)', () => {
+  type Check = ResponseOf<typeof getMoneyCheck>;
+  async function checked(mode: 'cash' | 'credit' = 'cash') {
+    const t = await billed(mode);
+    const admin = await join(t.lab, 'lab_admin');
+    const ask = (as = admin, query = '') => call(as, 'GET', `/labs/${t.lab}/money-check${query}`);
+    const check = async (query = ''): Promise<Check> => {
+      const r = await ask(admin, query);
+      expect(r.statusCode, r.body).toBe(200);
+      return r.json<Check>();
+    };
+    /** kind, count and total of what there is. */
+    const sums = async () =>
+      (await check()).kinds.filter((k) => k.count > 0).map((k) => [k.kind, k.count, k.total]);
+    return { ...t, admin, ask, check, sums };
+  }
+
+  it('is all zeros on a quiet day', async () => {
+    const t = await checked();
+    await t.paid('50');
+    const none = { count: 0, total: '0.00', by: [] };
+    expect(await t.check()).toEqual({
+      day: daysAgo(0),
+      today: daysAgo(0),
+      count: 0,
+      total: '0.00',
+      kinds: ['voided_payment', 'written_off', 'cancelled_order', 'moved_to_credit'].map(
+        (kind) => ({ kind, ...none }),
+      ),
+    });
+  });
+
+  it('adds up each kind, and says who, never which patient, test or why', async () => {
+    const t = await checked();
+    for (const amount of ['50', '30.50']) {
+      expect((await t.voids(await t.paid(amount))).statusCode).toBe(204);
+    }
+    expect((await t.cancelOrder(0)).statusCode).toBe(204);
+    expect((await t.move(t.toCredit())).statusCode).toBe(204);
+    const r = await t.ask();
+    const found = r.json<Check>();
+    expect(found).toMatchObject({ count: 4, total: '280.50' });
+    expect(found.kinds.map((k) => [k.kind, k.count, k.total, k.by.length])).toEqual([
+      ['voided_payment', 2, '80.50', 1],
+      ['written_off', 0, '0.00', 0],
+      ['cancelled_order', 1, '100.00', 1],
+      ['moved_to_credit', 1, '100.00', 1],
+    ]);
+    expect(r.body).not.toMatch(/Test Patient|TST-|INV-|Synthetic/);
+  });
+
+  it('counts a cancelled invoice as written off, and its orders later add nothing', async () => {
+    const t = await checked();
+    expect((await t.cancel()).statusCode).toBe(204);
+    expect(await t.sums()).toEqual([['written_off', 1, '200.00']]);
+    expect((await t.cancelOrder(0)).statusCode).toBe(204);
+    expect(await t.sums()).toEqual([
+      ['written_off', 1, '200.00'],
+      ['cancelled_order', 1, '0.00'],
+    ]);
+  });
+
+  it('counts the last order as cancelled, not as a write off too', async () => {
+    const t = await checked();
+    await t.cancelOrder(0);
+    await t.cancelOrder(1);
+    expect((await t.get()).cancelled).not.toBeNull();
+    expect(await t.sums()).toEqual([['cancelled_order', 2, '200.00']]);
+  });
+
+  it('counts a discount that leaves nothing to pay, once, with what it was worth', async () => {
+    const t = await checked();
+    await t.discount({ kind: 'percent', value: '50', label: 'Synthetic' });
+    expect(await t.sums()).toEqual([]);
+    await t.discount({ kind: 'percent', value: '100', label: 'Synthetic' });
+    expect(await t.sums()).toEqual([['written_off', 1, '200.00']]);
+    // Cancelled after that, it is still worth what it was.
+    await t.cancel();
+    expect(await t.sums()).toEqual([['written_off', 1, '200.00']]);
+  });
+
+  it('leaves out a move to cash, and from one provider to another', async () => {
+    const t = await checked('credit');
+    expect((await t.move({ mode: 'cash' })).statusCode).toBe(204);
+    expect(await t.sums()).toEqual([]);
+  });
+
+  it('is for one day, this lab and its Lab Admins only', async () => {
+    const t = await checked();
+    await t.cancel();
+    expect((await t.check(`?from=${daysAgo(1)}`)).count).toBe(0);
+    expect((await t.check(`?from=${daysAgo(0)}`)).count).toBe(1);
+    expect((await t.ask(t.admin, '?from=nothing')).statusCode).toBe(400);
+    for (const as of [t.desk, t.finance, t.technician]) {
+      expect((await t.ask(as)).statusCode).toBe(403);
+    }
+    const other = await checked();
+    expect((await other.check()).count).toBe(0);
+    expect((await t.ask(other.admin)).statusCode).toBe(404);
+  });
+
+  it('never marks a day as told before it is over, nor twice, nor changes the mark', async () => {
+    const t = await checked();
+    const tell = (day: string) =>
+      t.as(sql`INSERT INTO app.daily_money_emails (tenant_id, day) VALUES (${t.lab}, ${day})`);
+    await expect(tell(daysAgo(0))).rejects.toMatchObject({
+      cause: { constraint: 'daily_money_emails_over' },
+    });
+    await tell(daysAgo(1));
+    await expect(tell(daysAgo(1))).rejects.toThrow();
+    for (const query of [
+      sql`UPDATE app.daily_money_emails SET day = day - 1`,
+      sql`DELETE FROM app.daily_money_emails`,
+    ]) {
+      await expect(t.as(query)).rejects.toThrow();
+    }
   });
 });

@@ -1009,6 +1009,16 @@ test('the invoice list adds up, and the words stay out of the address (REQ-FIN-0
   await expect(adminPage.getByText('Paid in full')).toBeVisible();
 });
 
+test('a Lab Admin sees what took money off the books today (D-125)', async () => {
+  const main = adminPage.getByRole('navigation', { name: 'Main' });
+  await main.getByRole('link', { name: 'Dashboard' }).click();
+  await expect(
+    adminPage.getByRole('heading', { name: "Today's voids, write offs and cancellations" }),
+  ).toBeVisible();
+  await expect(adminPage.getByRole('row', { name: /^Voided payments 1 KES 800 Test Admin$/ })).toBeVisible(); // prettier-ignore
+  await fitsPhones();
+});
+
 test('a lab without a separate approval: the Doctor opts in, results are released, the Doctor withdraws', async () => {
   // The lab's own name for the Doctor, chosen earlier (REQ-ACC-22).
   const none = adminPage.getByRole('radio', { name: 'No separate approval' });

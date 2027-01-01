@@ -202,6 +202,7 @@ const SAMPLES: Readonly<Record<string, () => readonly Sample[]>> = {
   ],
   getVisit: () => [{ params: { visitId } }],
   listPatientVisits: () => [{ params: { patientId } }],
+  getMoneyCheck: () => [{}],
   getInvoice: () => [{ params: { invoiceId } }],
   downloadInvoice: () => [{ params: { invoiceId }, body: { use: 'save' } }],
   searchInvoices: () => [{ body: {} }, { body: { term: 'Test' } }],

@@ -479,7 +479,7 @@ describe('the containers', () => {
 
 describe('the nightly jobs', () => {
   // The sweep needs a good anchor first, so the order matters.
-  it.each(['upkeep.anchor', 'upkeep.sweep', 'upkeep.tidy', 'upkeep.erase'])(
+  it.each(['upkeep.anchor', 'upkeep.sweep', 'upkeep.tidy', 'upkeep.erase', 'upkeep.money'])(
     '%s works with production logins and limited keys',
     async (topic) => {
       const before = sql(

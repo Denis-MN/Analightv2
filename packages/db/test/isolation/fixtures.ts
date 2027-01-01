@@ -246,6 +246,8 @@ export const FIXTURES: Readonly<Record<string, FixtureEntry>> = {
     reason: 'Synthetic reason',
     made_by: '00000000-0000-4000-8000-000000000001',
   }),
+  // P1-12g. A day long over.
+  'app.daily_money_emails': () => ({ day: '2026-01-02' }),
   // P1-12d. As the owner with nobody at work, so what it says is what is here.
   'app.invoice_documents': () => ({
     number: 1,

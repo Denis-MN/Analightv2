@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // The web shell end to end against a fake API: sign in, picker, switcher, lock.
 // REQ-TEN-02, ACC-04, ACC-05, ACC-12, ACC-14, ACC-15, ACC-18.
-import { labContext } from '@labflow/contracts';
+import { getMoneyCheck, labContext, type AnswerOf, type Permission } from '@labflow/contracts';
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -465,5 +465,78 @@ describe('signing out', () => {
     await user.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
     expect(await screen.findByText(/We couldn't sign you out/)).toBeTruthy();
     expect(router.state.location.pathname).toBe('/l/test-lab-a/dashboard');
+  });
+});
+
+describe("today's voids, write offs and cancellations (W-01, D-125)", () => {
+  const PATH = `/labs/${LAB_A}/money-check`;
+  const inLab = (...permissions: Permission[]) =>
+    withLabs(api, labA).answer(
+      labContext,
+      {
+        lab: { id: labA.id, slug: labA.slug, name: labA.name, status: labA.status },
+        membershipId: '00000000-0000-4000-8000-0000000000e1',
+        roles: labA.roles,
+        roleNames: labA.roleNames,
+        permissions: ['profile.self', ...permissions],
+        grantableRoles: [],
+        idleMinutes: 15,
+        approvalsOff: false,
+        lostDoctor: null,
+      },
+      `/labs/${LAB_A}/context`,
+    );
+  const none = { count: 0, total: '0.00', by: [] };
+  const check = (more: Partial<AnswerOf<typeof getMoneyCheck>> = {}) => ({
+    day: '2030-01-10',
+    today: '2030-01-10',
+    count: 3,
+    total: '1750.00',
+    kinds: [
+      { kind: 'voided_payment' as const, count: 2, total: '1500.00', by: ['Test User 1', 'Test User 2'] }, // prettier-ignore
+      { kind: 'written_off' as const, ...none },
+      { kind: 'cancelled_order' as const, ...none },
+      { kind: 'moved_to_credit' as const, count: 1, total: '250.00', by: ['Test User 1'] },
+    ],
+    ...more,
+  });
+
+  it('shows a Lab Admin what there was, how much, and who', async () => {
+    signedIn();
+    inLab('audit.read').answer(getMoneyCheck, check(), PATH);
+    open('/l/test-lab-a/dashboard');
+    expect(await screen.findByText('3 today · KES 1,750')).toBeTruthy();
+    const rows = screen.getAllByRole('row').map((r) => r.textContent);
+    expect(rows).toEqual([
+      'KindCountTotalBy',
+      'Voided payments2KES 1,500Test User 1, Test User 2',
+      'Moved from cash to credit1KES 250Test User 1',
+    ]);
+    expect(screen.queryByRole('link', { name: 'Show today' })).toBeNull();
+  });
+
+  it('opens the day the email names, and goes back to today', async () => {
+    signedIn();
+    inLab('audit.read')
+      .answer(getMoneyCheck, check({ day: '2030-01-09' }), `${PATH}?from=2030-01-09`)
+      .answer(getMoneyCheck, check({ count: 0, total: '0.00', kinds: [] }), PATH);
+    open('/l/test-lab-a/dashboard?day=2030-01-09');
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Voids, write offs and cancellations on 9 Jan 2030',
+      }),
+    ).toBeTruthy();
+    expect(screen.getByText('3 that day · KES 1,750')).toBeTruthy();
+    fireEvent.click(screen.getByRole('link', { name: 'Show today' }));
+    expect(await screen.findByText('Nothing voided, written off or cancelled today.')).toBeTruthy();
+  });
+
+  it('is not there for anyone else, and nothing is asked', async () => {
+    signedIn();
+    inLab('billing.read');
+    open('/l/test-lab-a/dashboard');
+    await screen.findByRole('heading', { name: 'Dashboard' });
+    expect(screen.queryByText(/voids, write offs/i)).toBeNull();
+    expect(api.calls(`GET ${PATH}`)).toEqual([]);
   });
 });

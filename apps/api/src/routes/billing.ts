@@ -6,6 +6,7 @@ import {
   changePayer,
   downloadInvoice,
   getInvoice,
+  getMoneyCheck,
   INVOICES_PER_PAGE,
   recordPayment,
   searchInvoices,
@@ -16,7 +17,15 @@ import {
   type FieldError,
   type ResponseOf,
 } from '@labflow/contracts';
-import { billing, files, invoiceDocuments, patients, providers, type TenantDb } from '@labflow/db';
+import {
+  billing,
+  files,
+  invoiceDocuments,
+  moneyCheck,
+  patients,
+  providers,
+  type TenantDb,
+} from '@labflow/db';
 import { downloadLink } from '../files/files.js';
 import type { FileStorage } from '../files/storage.js';
 import { AppError } from '../http/errors.js';
@@ -97,6 +106,11 @@ export function registerBillingRoutes(
   storage: FileStorage,
   add: typeof addRoute,
 ): void {
+  add(app, deps, getMoneyCheck, async ({ db, query: { from } }) => {
+    const found = await moneyCheck.moneyCheck(db, from ?? null);
+    return { ...found, kinds: found.kinds.map((k) => ({ ...k, by: [...k.by] })) };
+  });
+
   add(app, deps, getInvoice, async ({ db, params: { invoiceId } }) => {
     const invoice = await billing.getInvoice(db, invoiceId);
     if (!invoice) throw new AppError('NOT_FOUND');

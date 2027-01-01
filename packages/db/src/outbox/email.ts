@@ -9,6 +9,12 @@ import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:cr
 
 type ApprovalMode = 'single' | 'two_step' | 'none';
 
+interface MoneySum {
+  readonly count: number;
+  /** "1500.00" */
+  readonly total: string;
+}
+
 export type IdentityEmail =
   | { kind: 'verify_email'; to: string; link: string }
   | { kind: 'account_exists'; to: string; signInLink: string; resetLink: string }
@@ -125,6 +131,21 @@ export type IdentityEmail =
       mode?: readonly [ApprovalMode, ApprovalMode];
       twoPeople?: readonly [boolean, boolean];
       amendmentDays?: readonly [number, number];
+    }
+  /**
+   * To every active Lab Admin, after a day with any (D-125). Counts and sums only:
+   * never a patient, a test, an invoice or who did it.
+   */
+  | {
+      kind: 'daily_money_check';
+      to: string;
+      labName: string;
+      /** YYYY-MM-DD, in the lab. */
+      day: string;
+      link: string;
+      voided: MoneySum;
+      writtenOff: MoneySum;
+      cancelledOrders: MoneySum;
     }
   /** To each of the first two platform owners (P1-01d). */
   | { kind: 'platform_owner_added'; to: string; resetLink: string }

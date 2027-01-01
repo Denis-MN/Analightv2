@@ -1,6 +1,6 @@
 // Starts the relay and the queue workers (P0-10a, ADR-012, architecture/23).
 import { PgBoss } from 'pg-boss';
-import { createCheckCodes } from '@labflow/db';
+import { createCheckCodes, createEmailSealer } from '@labflow/db';
 import {
   createEmailOpener,
   createQueueConnection,
@@ -119,12 +119,15 @@ export async function startWorker(options: WorkerOptions): Promise<RunningWorker
     anchors: options.anchorStorage && s3AnchorStore(options.anchorStorage),
     files: options.sweepStorage,
     pictures: options.eraseStorage,
+    sealer: createEmailSealer(options.outboxSecret),
+    webUrl: reports?.webUrl ?? null,
     log,
   });
   const notSetUp: UpkeepTopic[] = [
     ...(options.anchorStorage ? [] : (['upkeep.anchor'] as const)),
     ...(options.sweepStorage ? [] : (['upkeep.sweep'] as const)),
     ...(options.eraseStorage ? [] : (['upkeep.erase'] as const)),
+    ...(reports ? [] : (['upkeep.money'] as const)),
   ];
 
   try {
