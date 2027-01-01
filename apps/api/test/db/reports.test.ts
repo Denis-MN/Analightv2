@@ -375,10 +375,11 @@ describe('what a version says', () => {
     const file = randomUUID();
     await asOwner(
       t.lab,
-      sql`INSERT INTO app.files (id, tenant_id, kind, storage_key, mime_type, size_bytes, sha256)
+      sql`INSERT INTO app.files (id, tenant_id, kind, storage_key, mime_type, size_bytes, sha256,
+                storage_version)
           VALUES (${file}, ${t.lab}, 'report_pdf',
                   ${`tenants/${t.lab}/report_pdf/2026/12/${file}.pdf`}, 'application/pdf', 1,
-                  ${'0'.repeat(64)})`,
+                  ${'0'.repeat(64)}, 'v-1')`,
     );
     await expect(
       as(t.lab, t.doctor, sql`UPDATE app.report_versions SET file_id = ${file}`),
@@ -427,10 +428,11 @@ describe('downloading (REQ-REP-04)', () => {
     const file = randomUUID();
     await asOwner(
       t.lab,
-      sql`INSERT INTO app.files (id, tenant_id, kind, storage_key, mime_type, size_bytes, sha256)
+      sql`INSERT INTO app.files (id, tenant_id, kind, storage_key, mime_type, size_bytes, sha256,
+                storage_version)
           VALUES (${file}, ${t.lab}, 'report_pdf',
                   ${`tenants/${t.lab}/report_pdf/2026/12/${file}.pdf`}, 'application/pdf', 1,
-                  ${'0'.repeat(64)})`,
+                  ${'0'.repeat(64)}, 'v-1')`,
     );
     await asOwner(t.lab, sql`ALTER TABLE app.report_versions DISABLE TRIGGER report_version_rules`);
     try {

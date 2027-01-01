@@ -44,6 +44,8 @@ let running: RunningWorker | null = null;
 let stored: Map<string, Buffer>;
 let calls: string[];
 let down: boolean;
+/** What the bucket says it stored it as. */
+let version: string | null;
 let lines: string[];
 
 type Row = Record<string, unknown>;
@@ -64,7 +66,7 @@ const storage: S3Options = {
     if (down) return Promise.resolve(new Response(null, { status: 503 }));
     if (init?.method === 'PUT') {
       stored.set(key, Buffer.from(init.body as Uint8Array));
-      return Promise.resolve(new Response(null, { status: 200 }));
+      return Promise.resolve(new Response(null, { status: 200, headers: version === null ? {} : { 'x-amz-version-id': version } })); // prettier-ignore
     }
     const found = stored.get(key);
     return Promise.resolve(new Response(found ? new Uint8Array(found) : null, { status: found ? 200 : 404 })); // prettier-ignore
@@ -175,7 +177,8 @@ async function issued() {
   const files = () =>
     asOwner(
       lab,
-      sql`SELECT f.storage_key, f.sha256, f.size_bytes::int AS size, f.uploaded_by, v.id
+      sql`SELECT f.storage_key, f.sha256, f.size_bytes::int AS size, f.uploaded_by, v.id,
+                 f.storage_version
             FROM app.report_versions v JOIN app.files f ON f.id = v.file_id`,
     );
   const outcome = async () =>
@@ -195,6 +198,7 @@ beforeEach(async () => {
   stored = new Map();
   calls = [];
   down = false;
+  version = 'version-1';
   lines = [];
 });
 afterEach(async () => {
@@ -226,7 +230,7 @@ describe('a report PDF', () => {
     const [file] = await t.files();
     const pdf = stored.get(String(file?.['storage_key']));
     expect(pdf?.subarray(0, 5).toString()).toBe('%PDF-');
-    expect(file).toMatchObject({ sha256: sha(pdf ?? Buffer.alloc(0)), size: pdf?.length, uploaded_by: null }); // prettier-ignore
+    expect(file).toMatchObject({ sha256: sha(pdf ?? Buffer.alloc(0)), size: pdf?.length, uploaded_by: null, storage_version: 'version-1' }); // prettier-ignore
     // It reads what it draws, and writes one report.
     expect(calls).toEqual(['GET signature', 'PUT report_pdf']);
     expect(await t.outcome()).toBe('done');
@@ -251,6 +255,18 @@ describe('a report PDF', () => {
     expect(await renderReport(deps(), { ...t.job, outboxId: again }, randomUUID())).toBe('done');
     expect(await t.files()).toEqual([first]);
     expect(calls.filter((c) => c.startsWith('PUT'))).toHaveLength(1);
+  });
+
+  it('is refused by a bucket that keeps no versions, where it could be swapped (SEC-C-81)', async () => {
+    const t = await issued();
+    for (const none of [null, 'null']) {
+      version = none;
+      await expect(renderReport(deps(), t.job, randomUUID())).rejects.toThrow('keeps no versions');
+    }
+    expect(await t.files()).toEqual([]);
+    version = 'version-2';
+    expect(await renderReport(deps(), t.job, randomUUID())).toBe('done');
+    expect(await t.files()).toMatchObject([{ storage_version: 'version-2' }]);
   });
 
   it('is never made without the signature it should have', async () => {

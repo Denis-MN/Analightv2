@@ -441,15 +441,15 @@ describe('lock and idle (S-06, REQ-ACC-18)', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     await inLab();
     await act(() => vi.advanceTimersByTimeAsync(13 * 60_000 + 2_000));
-    // From here: a part of the page that came late may have asked once more before.
+    // Counted at the click: a part of the page that comes late may ask once more, before or after.
     const before = api.calls('GET /me').length;
     act(() => {
       screen.getByRole('button', { name: 'Stay signed in' }).click();
     });
+    expect(api.calls('GET /me').length).toBe(before + 1);
     await act(() => vi.advanceTimersByTimeAsync(3 * 60_000));
     expect(screen.queryByRole('dialog', { name: 'Locked' })).toBeNull();
     expect(screen.queryByRole('alertdialog')).toBeNull();
-    expect(api.calls('GET /me').length).toBe(before + 1);
   });
 });
 

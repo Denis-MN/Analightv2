@@ -55,6 +55,13 @@ describe('s3Storage', () => {
     expect(() => link({ inline: true })).toThrow(StorageError);
   });
 
+  it('signs the version, so nobody can ask for another one with the same link (SEC-C-81)', () => {
+    const [one, two] = ['v-1', 'v-2'].map((version) => new URL(link({ version }).url).searchParams);
+    expect(one?.get('versionId')).toBe('v-1');
+    expect(one?.get('X-Amz-Signature')).not.toBe(two?.get('X-Amz-Signature'));
+    expect(new URL(link({ version: null }).url).searchParams.has('versionId')).toBe(false);
+  });
+
   it.each([
     ["another lab's key", { tenantId: randomUUID() }],
     ['a path that climbs out', { key: `tenants/${lab}/logo/../../x.png` }],

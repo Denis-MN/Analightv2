@@ -429,6 +429,30 @@ describe('the storage keys (SEC-C-36, architecture/20)', () => {
     ).toEqual([200, 200, 200, 403, 403, 403, 403, 403, 403, 403]);
   });
 
+  it('a PDF written over by a stolen key is still served as it was issued (SEC-C-81)', () => {
+    const lab = 'tenants/00000000-0000-4000-8000-00000000000a';
+    const report = `${lab}/report_pdf/2030/01/00000000-0000-4000-8000-000000000005.pdf`;
+    const form = `${lab}/request_form/2030/01/00000000-0000-4000-8000-000000000006.jpg`;
+    const call = (key: 'S3' | 'REPORTS', method: string, path: string, more: object) =>
+      script(
+        key === 'S3' ? 'api' : 'worker',
+        `import { s3Request, versionOf } from '@labflow/storage';
+         const e = process.env;
+         const r = await s3Request({ endpoint: e.S3_ENDPOINT, region: e.S3_REGION, bucket: e.S3_BUCKET,
+           accessKey: e.${key}_ACCESS_KEY, secretKey: e.${key}_SECRET_KEY },
+           { method: '${method}', key: '${path}', ...${JSON.stringify(more)} });
+         console.log(JSON.stringify({ status: r.status, version: versionOf(r), text: await r.text() }));`,
+      ) as { status: number; version: string | null; text: string };
+    const { version } = call('REPORTS', 'PUT', report, { body: 'issued' });
+    expect(version).not.toBeNull();
+    expect(call('REPORTS', 'PUT', report, { body: 'forged' }).status).toBe(200);
+    expect(call('S3', 'GET', report, { query: { versionId: version } })).toMatchObject({ status: 200, text: 'issued' }); // prettier-ignore
+    // Only PDFs: an older version of a request form stays out of reach.
+    const old = call('S3', 'PUT', form, { body: 'photo' }).version;
+    expect(call('S3', 'GET', form, { query: { versionId: old } }).status).toBe(403);
+    expect(call('REPORTS', 'GET', report, { query: { versionId: version } }).status).toBe(403);
+  });
+
   it('anchors are written and read, and never deleted', () => {
     const file = 'anchors/key-check/first.json';
     expect(

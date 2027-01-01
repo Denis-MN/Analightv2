@@ -12,6 +12,7 @@ import {
   s3Request,
   signature,
   StorageError,
+  versionOf,
   type S3Options,
 } from '@labflow/storage';
 
@@ -23,9 +24,10 @@ export interface StoredObject {
 }
 
 export interface FileStorage {
+  /** Gives the version it was stored as, or null if the bucket keeps none. */
   put(
     object: StoredObject & { readonly body: Uint8Array; readonly mimeType: string },
-  ): Promise<void>;
+  ): Promise<string | null>;
   /** The bytes of one small file, for the API's own use. */
   get(object: StoredObject): Promise<Uint8Array>;
   /** A link that works without a session until it expires. Never log it. */
@@ -36,6 +38,8 @@ export interface FileStorage {
       readonly expiresInSeconds: number;
       /** Opens in the browser instead of being saved. Only a PDF we made (security/57). */
       readonly inline?: boolean;
+      /** This version and no other, whatever was stored since (SEC-C-81). */
+      readonly version?: string | null;
     },
   ): { readonly url: string; readonly expiresAt: Date };
   /**
@@ -81,6 +85,7 @@ export function s3Storage(options: S3Options): FileStorage {
       if (!response.ok) {
         throw new StorageError(`object storage refused the file (${String(response.status)})`);
       }
+      return versionOf(response);
     },
 
     async get(object) {
@@ -112,6 +117,7 @@ export function s3Storage(options: S3Options): FileStorage {
         'response-cache-control': 'private, no-store',
         'response-content-disposition': `${object.inline ? 'inline' : 'attachment'}; filename="${object.filename}"`,
         'response-content-type': object.mimeType,
+        ...(object.version ? { versionId: object.version } : {}),
       };
       const signed = signature({
         method: 'GET',

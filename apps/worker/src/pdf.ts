@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { files, type TenantDb } from '@labflow/db';
 import { finishOutbox, lockOutbox, type Outcome, type WorkerDatabase } from '@labflow/db/worker';
-import { s3Request, sha256Hex, StorageError, type S3Options } from '@labflow/storage';
+import { s3Request, sha256Hex, StorageError, versionOf, type S3Options } from '@labflow/storage';
 import { JobRefused } from './refused.js';
 import type { JobPayload } from './topics.js';
 
@@ -60,6 +60,9 @@ export async function storePdf(
   });
   await put.body?.cancel();
   if (!put.ok) throw new StorageError(`object storage refused the file (${String(put.status)})`);
+  // Without one, another file could take its place and nobody would know (SEC-C-81).
+  const storageVersion = versionOf(put);
+  if (storageVersion === null) throw new StorageError('the bucket keeps no versions');
   await files.insertFile(db, {
     id,
     kind,
@@ -67,6 +70,7 @@ export async function storePdf(
     mimeType: PDF,
     sizeBytes: pdf.length,
     sha256: sha256Hex(pdf),
+    storageVersion,
   });
   return id;
 }
