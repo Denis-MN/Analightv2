@@ -3,6 +3,7 @@
 // D-36, SEC-C-51. Made-up people only (D-73).
 import {
   cancelInvoice,
+  changePayer,
   downloadInvoice,
   getInvoice,
   HEADERS,
@@ -57,6 +58,8 @@ const invoice: Invoice = {
   visit: { id: id(801), visitNumber: 'VIS-2030-0001' },
   patient: { id: id(9), patientNumber: 'TST-0001', fullName: 'Test Patient 1' },
   billTo: null,
+  payerChanged: null,
+  requester: null,
   issueDate: '2030-01-09',
   dueDate: '2030-01-16',
   lines: [line(1), line(2)],
@@ -323,6 +326,56 @@ describe('changing it', () => {
     expect(sent?.body).toEqual({ price: '1250.50', reason: 'Synthetic deal' });
     expect(api.calls(`GET ${URL}`)).toHaveLength(2);
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('moves the visit to a provider and back, with a reason (REQ-PRV-02, D-87)', async () => {
+    inLabAs('finance_officer');
+    api.answer(listProviders, { data: [
+      { id: id(41), name: 'Test Provider 1', kind: 'clinic', termsDays: 30, active: true },
+      { id: id(42), name: 'Test Provider 2', kind: 'clinic', termsDays: 30, active: false },
+    ] }, `${LAB}/providers`); // prettier-ignore
+    shows({ ...invoice, requester: { name: 'Test Provider 1', keptFrom: false } });
+    api.on(`PUT ${URL}/payer`, { status: 204 });
+    expect(changePayer.path).toContain('/payer');
+    await openIt();
+    await user.click(await button('Change who pays'));
+    const dialog = within(screen.getByRole('dialog'));
+    const save = () => user.click(dialog.getByRole('button', { name: 'Save' }));
+    await save();
+    expect(dialog.getByText('They already pay for this visit.')).toBeTruthy();
+    await user.click(dialog.getByRole('radio', { name: 'Credit' }));
+    await save();
+    expect(dialog.getByText('Pick a provider.')).toBeTruthy();
+    expect(dialog.queryByRole('option', { name: /Test Provider 2/ })).toBeNull();
+    await user.selectOptions(dialog.getByLabelText('Bill to'), id(41));
+    await user.type(dialog.getByLabelText('Member number'), 'TST-0042');
+    await user.click(dialog.getByLabelText("Don't share results with Test Provider 1"));
+    await user.type(dialog.getByLabelText('Reason'), 'Synthetic mistake');
+    shows({
+      ...invoice,
+      dueDate: null,
+      billTo: { providerId: id(41), name: 'Test Provider 1', kind: 'clinic', memberNumber: null },
+      payerChanged: { at: '2030-01-10T08:00:00.000Z', by: 'Test User 1', reason: 'Synthetic mistake', from: null }, // prettier-ignore
+      requester: { name: 'Test Provider 1', keptFrom: true },
+    });
+    await save();
+    expect(await screen.findByText('Saved who pays')).toBeTruthy();
+    expect(screen.getByText('Changed from cash by Test User 1: Synthetic mistake')).toBeTruthy();
+    expect(api.calls(`PUT ${URL}/payer`)[0]?.body).toEqual({
+      payment: { mode: 'credit', providerId: id(41), memberNumber: 'TST-0042', keepFromRequester: true }, // prettier-ignore
+      reason: 'Synthetic mistake',
+    });
+
+    await user.click(await button('Change who pays'));
+    const again = within(screen.getByRole('dialog'));
+    expect(again.getByText(/^Results are not shared with Test Provider 1/)).toBeTruthy();
+    await user.click(again.getByRole('radio', { name: 'Cash' }));
+    expect(again.getByText('The patient pays at the lab, within 7 days from today.')).toBeTruthy();
+    await user.type(again.getByLabelText('Reason'), 'Synthetic');
+    await user.click(again.getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(api.calls(`PUT ${URL}/payer`)[1]?.body).toEqual({ payment: { mode: 'cash' }, reason: 'Synthetic' }); // prettier-ignore
+    });
   });
 
   it('adds a discount, and takes it off', async () => {

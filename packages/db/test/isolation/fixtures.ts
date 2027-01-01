@@ -239,6 +239,13 @@ export const FIXTURES: Readonly<Record<string, FixtureEntry>> = {
     reason: 'Synthetic reason',
     made_by: '00000000-0000-4000-8000-000000000001',
   }),
+  // P1-12e. As the owner with nobody at work, so nothing moves.
+  'app.visit_payer_changes': () => ({
+    number: 1,
+    payment_mode: 'credit',
+    reason: 'Synthetic reason',
+    made_by: '00000000-0000-4000-8000-000000000001',
+  }),
   // P1-12d. As the owner with nobody at work, so what it says is what is here.
   'app.invoice_documents': () => ({
     number: 1,

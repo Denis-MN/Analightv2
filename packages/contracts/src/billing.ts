@@ -37,6 +37,10 @@ const invoice = z.strictObject({
       memberNumber: z.string().nullable(),
     })
     .nullable(),
+  /** The last time who pays was changed. from: the provider before, or null for cash. */
+  payerChanged: z.strictObject({ ...stamp, from: z.string().nullable() }).nullable(),
+  /** The provider who asked for the tests. keptFrom: the patient asked not to share (D-87). */
+  requester: z.strictObject({ name: z.string(), keptFrom: z.boolean() }).nullable(),
   issueDate: z.iso.date(),
   /** null: on credit. */
   dueDate: z.iso.date().nullable(),
@@ -214,6 +218,30 @@ export const setDiscount = defineRoute({
   response: z.null(),
 });
 
+export const changePayer = defineRoute({
+  id: 'changePayer',
+  method: 'PUT',
+  path: `${INVOICE}/payer`,
+  summary:
+    'Who pays for this visit: the patient, or a provider for all of it (REQ-PRV-02). With a reason, and only while nothing is paid. Moved to cash, it is due in 7 days. INVOICE_PAID once anything is paid, INVOICE_STATE_CONFLICT when the invoice is cancelled. A wish not to share with the provider who asked stays, whoever pays (D-87).',
+  access: adjusts,
+  body: z.strictObject({
+    payment: z.discriminatedUnion('mode', [
+      z.strictObject({ mode: z.literal('cash') }),
+      z.strictObject({
+        mode: z.literal('credit'),
+        providerId: z.uuid(),
+        memberNumber: line(40).nullable(),
+        /** true: the patient asked for it now. false leaves it as it is. */
+        keepFromRequester: z.boolean(),
+      }),
+    ]),
+    reason: why,
+  }),
+  status: 204,
+  response: z.null(),
+});
+
 export const recordPayment = defineRoute({
   id: 'recordPayment',
   method: 'POST',
@@ -271,6 +299,7 @@ export const BILLING_ROUTES = [
   searchInvoices,
   setLinePrice,
   setDiscount,
+  changePayer,
   recordPayment,
   voidPayment,
   cancelInvoice,

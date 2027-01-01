@@ -21,6 +21,7 @@ import { Button, LinkButton } from '../../shared/ui/button.js';
 import { Badge, Card, ErrorNote, QuietNote, textLink } from '../../shared/ui/surface.js';
 import { DownloadInvoice } from './download.js';
 import { CancelInvoiceDialog, DiscountDialog, PriceDialog, VoidDialog } from './dialogs.js';
+import { PayerDialog } from './payer-dialog.js';
 import { PaymentPanel } from './payment-panel.js';
 
 type Line = Invoice['lines'][number];
@@ -86,7 +87,7 @@ export function InvoicePage({
 type Open =
   | { readonly kind: 'price'; readonly line: Line }
   | { readonly kind: 'void'; readonly payment: Payment }
-  | { readonly kind: 'discount' | 'cancel' };
+  | { readonly kind: 'discount' | 'cancel' | 'payer' };
 
 function Loaded({
   labId,
@@ -173,8 +174,27 @@ function Loaded({
                   </>
                 )}
               </>
+            )}{' '}
+            {adjusts && (
+              <>
+                <span aria-hidden>· </span>
+                <LinkButton
+                  aria-label="Change who pays"
+                  onClick={() => {
+                    setOpen({ kind: 'payer' });
+                  }}
+                >
+                  Change
+                </LinkButton>
+              </>
             )}
           </p>
+          {n.payerChanged && (
+            <p className="break-words text-muted">
+              Changed from {n.payerChanged.from ?? 'cash'}
+              {by(n.payerChanged.by)}: {n.payerChanged.reason}
+            </p>
+          )}
           <p className="flex flex-wrap gap-x-5 gap-y-1 text-muted">
             <span>Issued {dayOf(n.issueDate)}</span>
             {n.dueDate !== null && <span>Due {dayOf(n.dueDate)}</span>}
@@ -233,6 +253,9 @@ function Loaded({
       </div>
       {open?.kind === 'price' && <PriceDialog {...dialog} line={open.line} />}
       {open?.kind === 'discount' && <DiscountDialog {...dialog} discount={n.discount} />}
+      {open?.kind === 'payer' && (
+        <PayerDialog labId={labId} invoice={n} seesProviders={seesProvider} onClose={close} />
+      )}
       {open?.kind === 'void' && <VoidDialog {...dialog} payment={open.payment} />}
       {open?.kind === 'cancel' && <CancelInvoiceDialog {...dialog} number={n.invoiceNumber} />}
     </>
