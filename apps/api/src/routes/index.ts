@@ -68,7 +68,7 @@ export function registerRoutes(
   registerProviderBillingRoutes(app, deps, identity.email, storage, add);
   registerProviderLinkRoutes(app, deps, identity, storage, add);
   registerResultRoutes(app, deps, identity.email, add);
-  registerTrendRoutes(app, deps, add);
+  registerTrendRoutes(app, deps, storage, add);
   registerApprovalRoutes(app, deps, identity.checkCodes, add);
   registerReportRoutes(app, deps, identity, storage, add);
   registerRequestFormRoutes(app, deps, storage, pictures, add);

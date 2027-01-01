@@ -172,7 +172,7 @@ describe('pages (W-12)', () => {
       for (const m of marks) {
         const [w, h] =
           m.kind === 'text' ? [m.pieces.reduce((a, p) => a + p.width, 0), 4]
-          : m.kind === 'shape' ? [0, 0]
+          : m.kind === 'shape' || m.kind === 'line' ? [0, 0]
           : [m.w, m.h]; // prettier-ignore
         expect(m.x).toBeGreaterThanOrEqual(0);
         expect(m.x + w).toBeLessThanOrEqual(794.5);

@@ -838,6 +838,12 @@ test('the visit has its report, and anyone can check it (REQ-REP-04, REQ-REP-06)
   ]);
   // The patient ID, never the name (REQ-LAB-14).
   expect(picture.suggestedFilename()).toMatch(/^[A-Z0-9-]+-trend\.png$/);
+  await adminPage.getByRole('button', { name: 'Export' }).click();
+  const [paper] = await Promise.all([
+    adminPage.waitForEvent('download'),
+    adminPage.getByRole('menuitem', { name: 'PDF, A4' }).click(),
+  ]);
+  expect(paper.suggestedFilename()).toMatch(/^[A-Z0-9-]+-trend\.pdf$/);
   await fitsPhones();
   await adminPage.getByRole('link', { name: /^VIS-/ }).first().click();
   const report = adminPage.locator('section', {

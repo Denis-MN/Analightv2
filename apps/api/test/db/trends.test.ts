@@ -182,8 +182,18 @@ it('records every export before it answers, without a name (REQ-LAB-14)', async 
   });
   expect(await events()).toEqual([event(null, 2), event('2026-02-01', 1)]);
 
+  // A PDF comes back in the answer. Nothing is stored.
+  const pdf = await take({ format: 'pdf' });
+  expect(pdf.statusCode, pdf.body).toBe(200);
+  expect(pdf.headers['content-disposition']).toBe('attachment; filename="trend.pdf"');
+  expect(pdf.headers['cache-control']).toBe('no-store');
+  const bytes = Buffer.from(pdf.json<{ pdf: string }>().pdf, 'base64');
+  expect(bytes.subarray(0, 5).toString()).toBe('%PDF-');
+  expect(await asOwner(t.lab, sql`SELECT 1 FROM app.files WHERE kind NOT IN ('signature', 'logo')`)).toEqual([]); // prettier-ignore
+  expect((await events()).at(-1)).toMatchObject({ changes: { format: 'pdf', results: 2 } });
+
   // Ten an hour for each person. Another one still can.
-  for (let i = 2; i < 10; i++) expect((await take()).statusCode).toBe(200);
+  for (let i = 3; i < 10; i++) expect((await take()).statusCode).toBe(200);
   const over = await take();
   expect([over.statusCode, Number(over.headers['retry-after']) > 3500]).toEqual([429, true]);
   const other = await join(t.lab, 'pathologist');
