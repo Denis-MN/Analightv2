@@ -10,10 +10,10 @@ import { centsOf, visitsLabel } from '../../shared/data/provider-billing.js';
 import { useCleared, useTitle } from '../../shared/lib/hooks.js';
 import { dayOf } from '../../shared/lib/labels.js';
 import { actionError } from '../../shared/lib/step-up.js';
-import { Button, buttonClass, LinkButton } from '../../shared/ui/button.js';
+import { Button, buttonClass } from '../../shared/ui/button.js';
+import { DayCard } from '../../shared/ui/day-chart.js';
 import { Badge, Card, ErrorNote, textLink } from '../../shared/ui/surface.js';
 import { Tile, TILES } from '../../shared/ui/tile.js';
-import { DayChart } from './day-chart.js';
 
 type Days = (typeof FINANCE_DAYS)[number];
 interface Props {
@@ -144,8 +144,6 @@ const METHODS = [
 
 function Collected({ data: { days: all, periods, today } }: { readonly data: FinanceOverview }) {
   const [period, setPeriod] = useState<Days>(7);
-  const [table, setTable] = useState(false);
-  const days = all.slice(-period);
   const now = periods.find((p) => p.days === period);
   if (all.every((d) => centsOf(d.collected) === 0)) {
     return (
@@ -156,61 +154,17 @@ function Collected({ data: { days: all, periods, today } }: { readonly data: Fin
   }
   return (
     <div className="grid items-start gap-4 min-[1180px]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-      <Card
+      <DayCard
         title="Collected per day"
-        end={
-          <LinkButton
-            onClick={() => {
-              setTable(!table);
-            }}
-          >
-            {table ? 'Show as chart' : 'Show as table'}
-          </LinkButton>
-        }
-      >
-        <div role="group" aria-label="Period" className="flex flex-wrap gap-2">
-          {FINANCE_DAYS.map((d) => (
-            <button
-              key={d}
-              type="button"
-              aria-pressed={period === d}
-              onClick={() => {
-                setPeriod(d);
-              }}
-              className="rounded-full border border-line-strong bg-surface px-3 py-1.5 font-medium hover:bg-sunken aria-pressed:border-primary aria-pressed:bg-primary-subtle aria-pressed:text-primary-strong"
-            >
-              {d} days
-            </button>
-          ))}
-        </div>
-        {table ? (
-          <table aria-label="Collected per day" className="w-full border-collapse text-left">
-            <thead>
-              <tr className="border-b border-line text-small text-subtle">
-                <th scope="col" className="py-2">
-                  Date
-                </th>
-                <th scope="col" className="py-2 text-right">
-                  Amount
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {[...days].reverse().map((d) => (
-                <tr key={d.date} className="border-b border-line last:border-0">
-                  <td className="py-2">
-                    {dayOf(d.date)}
-                    {d.date === today && ' (so far)'}
-                  </td>
-                  <td className="py-2 text-right font-mono">{priceLabel(d.collected)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        ) : (
-          <DayChart key={period} days={days} today={today} />
-        )}
-      </Card>
+        column="Amount"
+        say={(shillings) => priceLabel(shillings.toFixed(2))}
+        unit={{ name: 'KES thousands', per: 1000 }}
+        days={all.map((d) => ({ date: d.date, value: centsOf(d.collected) / 100 }))}
+        today={today}
+        periods={FINANCE_DAYS}
+        period={period}
+        onPeriod={setPeriod}
+      />
       {now && (
         <Card title="By payment method">
           <ul className="flex flex-col gap-4">

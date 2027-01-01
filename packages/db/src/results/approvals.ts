@@ -128,6 +128,24 @@ export async function queue(tx: TenantDb, list: QueueList, may: May, most: numbe
   };
 }
 
+/** What waits for an approval by this person, as the queue counts it. null: no such step here. */
+export async function waitingFor(
+  tx: TenantDb,
+  may: May,
+): Promise<{ readonly visits: number; readonly abnormal: number } | null> {
+  const [r] = await rows(
+    tx,
+    sql`SELECT count(DISTINCT o.visit_id)::int AS visits,
+               count(DISTINCT o.visit_id) FILTER (WHERE r.flag <> 'normal')::int AS abnormal,
+               (SELECT s.approval_mode FROM app.lab_approval_settings s) AS mode
+          FROM ${listed('approve', may)}`,
+  );
+  const visits = r?.['visits'] as number;
+  return visits === 0 && r?.['mode'] === 'none'
+    ? null
+    : { visits, abnormal: r?.['abnormal'] as number };
+}
+
 /** That the queue was opened, and how many visits it showed. */
 export const recordQueue = (tx: TenantDb, labId: string, shown: number) =>
   recordRead(tx, {

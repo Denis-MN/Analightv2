@@ -403,12 +403,14 @@ const dashboardRoute = createRoute({
     const { lab } = active;
     const seesVoids = useCan()('audit.read');
     const { day } = dashboardRoute.useSearch();
+    const { me } = dashboardRoute.useRouteContext();
     if (landsOnFinance(active)) {
       return <Navigate to="/l/$labSlug/finance" params={{ labSlug: lab.slug }} replace />;
     }
     return (
       <DashboardPage
-        labName={lab.name}
+        active={active}
+        fullName={me.user.fullName}
         moneyCheck={
           seesVoids ? <MoneyCheckCard labId={lab.id} labSlug={lab.slug} day={day} /> : null
         }

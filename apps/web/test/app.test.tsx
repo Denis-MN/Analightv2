@@ -77,7 +77,9 @@ describe('sign in (P-06)', () => {
       return { body: { next: 'done', csrfToken: 'csrf-signed-in' } };
     });
     await typeSignIn(user);
-    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeTruthy();
+    expect(
+      await screen.findByRole('heading', { name: /^Good (morning|afternoon|evening), / }),
+    ).toBeTruthy();
     expect(router.state.location.pathname).toBe('/l/test-lab-b/dashboard');
     const sent = api.calls(loginPath)[0];
     expect(sent?.headers['X-CSRF-Token'] ?? sent?.headers['x-csrf-token']).toBe('csrf-signed-out');
@@ -132,7 +134,9 @@ describe('sign in (P-06)', () => {
       return { body: { next: 'done', csrfToken: 'csrf-2', codesLeft: 7 } };
     });
     await user.click(screen.getByRole('button', { name: 'Verify' }));
-    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeTruthy();
+    expect(
+      await screen.findByRole('heading', { name: /^Good (morning|afternoon|evening), / }),
+    ).toBeTruthy();
     expect(api.calls('POST /auth/mfa/verify').at(-1)?.body).toEqual({ backupCode: 'TEST-CODE' });
   });
 
@@ -153,7 +157,9 @@ describe('choosing a lab (S-03, S-04)', () => {
     withLabs(api, labA);
     signedIn();
     const router = open('/labs');
-    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeTruthy();
+    expect(
+      await screen.findByRole('heading', { name: /^Good (morning|afternoon|evening), / }),
+    ).toBeTruthy();
     expect(router.state.location.pathname).toBe('/l/test-lab-a/dashboard');
     expect(screen.queryByRole('button', { name: /Switch lab/ })).toBeNull();
   });
@@ -181,12 +187,12 @@ describe('choosing a lab (S-03, S-04)', () => {
     withLabs(api, labA);
     signedIn();
     open('/labs');
-    await screen.findByRole('heading', { name: 'Dashboard' });
+    await screen.findByRole('heading', { name: /^Good (morning|afternoon|evening), / });
     expect(localStorage.getItem('labflow.lastLab')).toBe(LAB_A);
     cleanup();
     api.on('GET /me', { body: meAs('active', true) });
     open('/labs');
-    await screen.findByRole('heading', { name: 'Dashboard' });
+    await screen.findByRole('heading', { name: /^Good (morning|afternoon|evening), / });
     expect(localStorage.length).toBe(0);
   });
 });
@@ -205,7 +211,7 @@ describe('inside a lab (S-01, S-02)', () => {
     withLabs(api, labA, labB);
     signedIn();
     const router = open('/l/test-lab-a/dashboard');
-    await screen.findByRole('heading', { name: 'Dashboard' });
+    await screen.findByRole('heading', { name: /^Good (morning|afternoon|evening), / });
     client.setQueryData(['lab', LAB_A, 'patients'], ['Test Patient 1']);
     await user.click(screen.getByRole('button', { name: /Switch lab/ }));
     await user.click(await screen.findByRole('menuitem', { name: /Test Lab B/ }));
@@ -312,7 +318,9 @@ describe('two-step setup (O-07)', () => {
     expect(done.disabled).toBe(true);
     await user.click(screen.getByLabelText("I've saved them somewhere safe"));
     await user.click(done);
-    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeTruthy();
+    expect(
+      await screen.findByRole('heading', { name: /^Good (morning|afternoon|evening), / }),
+    ).toBeTruthy();
     expect(api.calls('POST /auth/mfa/enroll')).toHaveLength(1);
   });
 });
@@ -326,7 +334,7 @@ describe('lock and idle (S-06, REQ-ACC-18)', () => {
       return { status: 204 };
     });
     const router = open('/l/test-lab-a/dashboard');
-    await screen.findByRole('heading', { name: 'Dashboard' });
+    await screen.findByRole('heading', { name: /^Good (morning|afternoon|evening), / });
     return router;
   };
 
@@ -336,8 +344,12 @@ describe('lock and idle (S-06, REQ-ACC-18)', () => {
     await user.click(screen.getByRole('button', { name: 'Lock screen' }));
     expect(await screen.findByRole('dialog', { name: 'Locked' })).toBeTruthy();
     // Hidden from people and screen readers, but still there.
-    expect(screen.queryByRole('heading', { name: 'Dashboard' })).toBeNull();
-    expect(screen.getByRole('heading', { name: 'Dashboard', hidden: true })).toBeTruthy();
+    expect(
+      screen.queryByRole('heading', { name: /^Good (morning|afternoon|evening), / }),
+    ).toBeNull();
+    expect(
+      screen.getByRole('heading', { name: /^Good (morning|afternoon|evening), /, hidden: true }),
+    ).toBeTruthy();
     expect(screen.getByText(/Test Lab A · Test User was signed in/)).toBeTruthy();
     api.on('POST /auth/unlock', () => {
       signedIn();
@@ -345,7 +357,9 @@ describe('lock and idle (S-06, REQ-ACC-18)', () => {
     });
     await user.type(screen.getByLabelText('Password'), 'not a real one');
     await user.click(screen.getByRole('button', { name: 'Continue as Test' }));
-    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeTruthy();
+    expect(
+      await screen.findByRole('heading', { name: /^Good (morning|afternoon|evening), / }),
+    ).toBeTruthy();
     await waitFor(() => {
       expect(api.calls('GET /me').length).toBeGreaterThan(1);
     });
@@ -416,7 +430,7 @@ describe('lock and idle (S-06, REQ-ACC-18)', () => {
     signedIn();
     api.on('POST /auth/lock', { status: 204 });
     open('/l/test-lab-a/dashboard');
-    await screen.findByRole('heading', { name: 'Dashboard' });
+    await screen.findByRole('heading', { name: /^Good (morning|afternoon|evening), / });
     await act(() => vi.advanceTimersByTimeAsync(3 * 60_000 + 2_000));
     expect(screen.getByRole('alertdialog', { name: 'Still there?' })).toBeTruthy();
     await act(() => vi.advanceTimersByTimeAsync(2 * 60_000));
@@ -540,7 +554,7 @@ describe("today's voids, write offs and cancellations (W-01, D-125)", () => {
     signedIn();
     inLab('billing.read');
     open('/l/test-lab-a/dashboard');
-    await screen.findByRole('heading', { name: 'Dashboard' });
+    await screen.findByRole('heading', { name: /^Good (morning|afternoon|evening), / });
     expect(screen.queryByText(/voids, write offs/i)).toBeNull();
     expect(api.calls(`GET ${PATH}`)).toEqual([]);
   });

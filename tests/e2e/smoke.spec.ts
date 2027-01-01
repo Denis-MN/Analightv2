@@ -160,7 +160,9 @@ test('an admin picks a lab and must turn on two-step sign in first', async () =>
   await adminPage.getByLabel("I've saved them somewhere safe").check();
   await adminPage.getByRole('button', { name: 'Done' }).click();
   await expect(adminPage).toHaveURL(new RegExp(`/l/${world.labA.slug}/dashboard$`));
-  await expect(adminPage.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+  await expect(
+    adminPage.getByRole('heading', { name: /^Good (morning|afternoon|evening), / }),
+  ).toBeVisible();
 });
 
 test('the session cookie is as designed (architecture/21 section 3)', async () => {
@@ -1312,7 +1314,9 @@ test('one lab can never reach another', async ({ page }) => {
   await signIn(page, world.outsider);
   await expect(page).toHaveURL(new RegExp(`/l/${world.labB.slug}/dashboard$`));
   await page.goto(`/l/${world.labA.slug}/dashboard`);
-  await expect(page.getByRole('heading', { name: 'Dashboard' })).toHaveCount(0);
+  await expect(
+    page.getByRole('heading', { name: /^Good (morning|afternoon|evening), / }),
+  ).toHaveCount(0);
   await expect(page.getByText(world.labA.name)).toHaveCount(0);
   // Asked directly, the API doesn't even say the lab exists.
   for (const path of ASKED) {

@@ -16,7 +16,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { makeClient } from '../src/app/client.js';
 import { makeRouter } from '../src/app/router.js';
 import { itemsOf } from '../src/features/workspace/navigation.js';
-import { topOf } from '../src/features/billing/day-chart.js';
+import { topOf } from '../src/shared/ui/day-chart.js';
 import { setCsrfToken } from '../src/shared/lib/api.js';
 import { locked } from '../src/shared/lib/session.js';
 import { FakeApi, LAB_A, labA, meAs, withLabs } from './fake-api.js';
@@ -242,8 +242,8 @@ describe('the Finance overview (W-13)', () => {
 
 describe('the top of the chart', () => {
   it('is a round number that holds the highest day', () => {
-    expect([0, 1, 950, 4000, 4001, 61_000, 1_234_567].map(topOf)).toEqual([
-      1, 1, 1000, 4000, 8000, 80_000, 2_000_000,
+    expect([0, 1, 0.95, 4, 4.001, 61, 1234].map((n) => topOf(n))).toEqual([
+      1, 1, 1, 4, 8, 80, 2000,
     ]);
   });
 });

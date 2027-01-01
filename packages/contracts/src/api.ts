@@ -9,6 +9,7 @@ import { CATALOG_ROUTES } from './catalog.js';
 import { FILE_ROUTES } from './files.js';
 import { LAB_SETTINGS_ROUTES } from './lab-settings.js';
 import { PATIENT_ROUTES } from './patients.js';
+import { getBenchOverview, getDashboard } from './dashboard.js';
 import { getFinanceOverview } from './finance.js';
 import { PROVIDER_BILLING_ROUTES } from './provider-billing.js';
 import { PROVIDER_ROUTES } from './providers.js';
@@ -65,6 +66,8 @@ export const API_ROUTES: readonly RouteContract[] = [
   ...BILLING_ROUTES,
   ...PROVIDER_BILLING_ROUTES,
   getFinanceOverview,
+  getDashboard,
+  getBenchOverview,
   ...RESULT_ROUTES,
   ...TREND_ROUTES,
   ...APPROVAL_ROUTES,

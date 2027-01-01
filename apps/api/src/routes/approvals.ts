@@ -17,7 +17,8 @@ import { visitView } from './results.js';
 
 type QueueView = ResponseOf<typeof listApprovals>;
 
-const may = ({ permissions }: LabContext): approvals.May => ({
+/** The steps this person's roles allow. */
+export const may = ({ permissions }: LabContext): approvals.May => ({
   check: permissions.has('results.check'),
   approve: permissions.has('results.approve'),
 });
