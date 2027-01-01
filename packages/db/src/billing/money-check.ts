@@ -10,9 +10,10 @@ export const MONEY_KINDS = [
   'cancelled_order',
   'moved_to_credit',
   'large_discount',
+  'changed_split',
 ] as const;
 /** On the card, not in the email (D-128, security on #78). */
-const CARD_ONLY = sql`('large_discount', 'moved_to_credit')`;
+const CARD_ONLY = sql`('large_discount', 'moved_to_credit', 'changed_split')`;
 export type MoneyKind = (typeof MONEY_KINDS)[number];
 
 export interface MoneyCheck {
@@ -86,7 +87,14 @@ const events = (from: SQL, to: SQL): SQL => sql`
       FROM days d
       JOIN app.visit_payer_changes c ON c.made_at >= d.starts AND c.made_at < d.ends
       JOIN app.invoices n ON n.tenant_id = c.tenant_id AND n.visit_id = c.visit_id
-     WHERE c.payment_mode = 'credit' AND c.from_provider_id IS NULL)`;
+     WHERE c.payment_mode = 'credit' AND c.from_provider_id IS NULL
+    UNION ALL
+    -- A provider's payment shared out again, once for each time (SEC-B-38, security/60).
+    SELECT 'changed_split', s.made_at, sum(s.amount), s.made_by
+      FROM days d
+      JOIN app.payment_splits s ON s.made_at >= d.starts AND s.made_at < d.ends
+     WHERE s.round > 1
+     GROUP BY s.payment_id, s.round, s.made_at, s.made_by)`;
 
 const TODAY = sql`app.lab_today(app.current_tenant_id())`;
 

@@ -4,6 +4,7 @@
 // Everyone with billing.read sees these answers. They hold test names and prices, and
 // never a result (REQ-ACC-23). The server works out every sum.
 import { z } from 'zod';
+import { PROVIDER_PAYMENT_METHODS } from './provider-billing.js';
 import { PROVIDER_KINDS } from './providers.js';
 import { defineRoute } from './routes.js';
 import { line } from './text.js';
@@ -89,6 +90,19 @@ const invoice = z.strictObject({
       recordedAt: z.iso.datetime(),
       recordedBy: z.string().nullable(),
       voided: z.strictObject(stamp).nullable(),
+    }),
+  ),
+  /** What the provider paid for this visit, through its own invoice. Oldest first. */
+  providerPayments: z.array(
+    z.strictObject({
+      id: z.uuid(),
+      invoiceNumber: z.string(),
+      amount: money,
+      method: z.enum(PROVIDER_PAYMENT_METHODS),
+      reference: z.string(),
+      paidOn: z.iso.date(),
+      /** Who shared the payment out. */
+      by: z.string().nullable(),
     }),
   ),
   cancelled: z.strictObject(stamp).nullable(),
@@ -303,6 +317,7 @@ const MONEY_KINDS = [
   'cancelled_order',
   'moved_to_credit',
   'large_discount',
+  'changed_split',
 ] as const;
 export type MoneyKind = (typeof MONEY_KINDS)[number];
 

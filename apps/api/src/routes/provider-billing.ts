@@ -2,29 +2,61 @@
 import type { FastifyInstance } from 'fastify';
 import {
   cancelProviderInvoice,
+  changePaymentSplit,
   createProviderInvoice,
   getProviderInvoice,
   listBillable,
   listProviderInvoices,
   PROVIDER_INVOICES_MOST,
+  recordProviderPayment,
   VISITS_PER_PROVIDER_INVOICE,
   type ErrorCode,
+  type FieldError,
   type ResponseOf,
 } from '@labflow/contracts';
-import { patients, providerInvoices, providers, type TenantDb } from '@labflow/db';
+import { billing, patients, providerInvoices, providers, type TenantDb } from '@labflow/db';
 import { AppError } from '../http/errors.js';
 import type { addRoute, RouteDeps } from '../http/routes.js';
 import type { EmailQueue } from '../identity/email.js';
 import { withinPatientLimit } from './patient-limit.js';
 
 type View = ResponseOf<typeof getProviderInvoice>;
-type Visit = View['items'][number];
+type Visit = ResponseOf<typeof listBillable>['data'][number];
 
-const REFUSED: Readonly<Record<providerInvoices.ProviderInvoiceRefusal, ErrorCode>> = {
+const wrong = (field: string, code: string, message: string): FieldError => ({
+  pointer: `/body/${field}`,
+  code,
+  message,
+});
+/** The invoice's number, never whose it is (security/54). */
+const codeUsed = (on: string): FieldError =>
+  wrong('reference', 'used', `This M-Pesa code is already on ${on}. Check the code.`);
+const REFUSED: Readonly<Record<providerInvoices.ProviderInvoiceRefusal, ErrorCode | FieldError>> = {
   changed: 'BILLABLE_CHANGED',
   not_active: 'LAB_NOT_VERIFIED',
   cancelled: 'INVOICE_STATE_CONFLICT',
+  paid: 'INVOICE_PAID',
+  voided: 'PAYMENT_VOIDED',
+  over_balance: wrong('amount', 'over_balance', "That's more than the balance due."),
+  paid_on: wrong(
+    'paidOn',
+    'not_that_day',
+    'Pick today or an earlier day, at most 31 days before the invoice.',
+  ),
+  code_used: codeUsed('another payment'),
+  split_sum: wrong('split', 'sum', 'The split must equal the payment.'),
+  split_over: wrong('split', 'over', 'One of these visits gets more than it owes.'),
+  split_elsewhere: wrong('split', 'elsewhere', "One of these visits isn't on this invoice."),
 };
+function refuse(why: providerInvoices.ProviderInvoiceRefusal | 'missing'): never {
+  if (why === 'missing') throw new AppError('NOT_FOUND');
+  const answer = REFUSED[why];
+  throw typeof answer === 'string'
+    ? new AppError(answer)
+    : new AppError('VALIDATION_FAILED', [answer]);
+}
+const stamped = <S extends { readonly at: string }>(s: S | null): S | null =>
+  s && { ...s, at: iso(s.at) };
 const iso = (at: string): string => new Date(at).toISOString();
 const visit = (v: providerInvoices.BilledVisit): Visit => ({ ...v, tests: [...v.tests] });
 const status = (s: string) => s as View['status'];
@@ -59,8 +91,7 @@ export function registerProviderBillingRoutes(
   add(app, deps, createProviderInvoice, async ({ db, body }) => {
     await known(db, body.providerId);
     const made = await providerInvoices.createProviderInvoice(db, body);
-    if (typeof made === 'string') throw new AppError(REFUSED[made]);
-    return made;
+    return typeof made === 'string' ? refuse(made) : made;
   });
 
   add(app, deps, listProviderInvoices, async ({ db, params: { providerId } }) => {
@@ -93,15 +124,38 @@ export function registerProviderBillingRoutes(
       status: status(p.status),
       provider: { ...p.provider, kind: p.provider.kind as View['provider']['kind'] },
       createdAt: iso(p.createdAt),
-      cancelled: p.cancelled && { ...p.cancelled, at: iso(p.cancelled.at) },
-      items: p.items.map(visit),
+      cancelled: stamped(p.cancelled),
+      items: p.items.map((i) => ({ ...visit(i), paid: i.paid })),
+      payments: p.payments.map((y) => ({
+        ...y,
+        method: y.method as View['payments'][number]['method'],
+        recordedAt: iso(y.recordedAt),
+        voided: stamped(y.voided),
+        split: [...y.split],
+        splitChanged: stamped(y.splitChanged),
+      })),
     };
   });
 
   add(app, deps, cancelProviderInvoice, async ({ db, params: { providerInvoiceId }, body }) => {
     const done = await providerInvoices.cancelProviderInvoice(db, providerInvoiceId, body.reason);
-    if (done === 'missing') throw new AppError('NOT_FOUND');
-    if (done !== 'done') throw new AppError(REFUSED[done]);
-    return null;
+    return done === 'done' ? null : refuse(done);
+  });
+
+  add(app, deps, recordProviderPayment, async ({ db, params: { providerInvoiceId }, body }) => {
+    // M-Pesa writes its codes in capitals. One code, however it was typed.
+    const reference = body.method === 'mpesa' ? body.reference.toUpperCase() : body.reference;
+    if (body.method === 'mpesa') {
+      const on = await billing.codeUsedOn(db, reference);
+      if (on !== null) throw new AppError('VALIDATION_FAILED', [codeUsed(on)]);
+    }
+    const payment = { ...body, reference };
+    const saved = await providerInvoices.recordProviderPayment(db, providerInvoiceId, payment);
+    return typeof saved === 'string' ? refuse(saved) : saved;
+  });
+
+  add(app, deps, changePaymentSplit, async ({ db, params: { paymentId }, body }) => {
+    const done = await providerInvoices.changePaymentSplit(db, paymentId, body.split, body.reason);
+    return done === 'done' ? null : refuse(done);
   });
 }

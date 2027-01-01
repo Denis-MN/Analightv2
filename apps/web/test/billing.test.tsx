@@ -60,6 +60,7 @@ const invoice: Invoice = {
   billTo: null,
   payerChanged: null,
   providerInvoice: null,
+  providerPayments: [],
   requester: null,
   issueDate: '2030-01-09',
   dueDate: '2030-01-16',
@@ -468,6 +469,28 @@ describe('changing it', () => {
     expect(screen.getByText('PRV-2030-0001')).toBeTruthy();
     for (const name of [/^Change/, /^Add/, 'Cancel invoice']) none(name);
     expect(screen.getByText(/^Prices are locked because this visit is on a provider/)).toBeTruthy();
+  });
+
+  it('shows what the provider paid for the visit, to look at only (W-15, REQ-PRV-06)', async () => {
+    inLabAs('finance_officer');
+    shows({
+      ...invoice,
+      status: 'partially_paid',
+      billTo: { providerId: id(41), name: 'Test Provider 1', kind: 'clinic', memberNumber: null },
+      dueDate: null,
+      paid: '500.00',
+      balance: '1500.00',
+      providerInvoice: { id: id(51), invoiceNumber: 'PRV-2030-0001' },
+      providerPayments: [
+        { id: id(61), invoiceNumber: 'PRV-2030-0001', amount: '500.00', method: 'bank', reference: 'TST-77', paidOn: '2030-01-10', by: 'Test User 1' }, // prettier-ignore
+      ],
+    });
+    await openIt();
+    const item = within(screen.getByRole('list', { name: 'Payments' })).getByRole('listitem');
+    expect(item.textContent).toBe(
+      'From PRV-2030-0001, bank transfer TST-77Paid 10 Jan 2030. Split by Test User 1KES 500',
+    );
+    none(/^Void/);
   });
 
   it('cancels it with a reason from the list or in their own words', async () => {

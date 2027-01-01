@@ -64,6 +64,15 @@ export interface Invoice {
     readonly recordedBy: string | null;
     readonly voided: Stamp | null;
   }[];
+  readonly providerPayments: readonly {
+    readonly id: string;
+    readonly invoiceNumber: string;
+    readonly amount: string;
+    readonly method: string;
+    readonly reference: string;
+    readonly paidOn: string;
+    readonly by: string | null;
+  }[];
   readonly cancelled: Stamp | null;
   readonly today: string;
 }
@@ -86,6 +95,17 @@ export async function getInvoice(tx: TenantDb, id: string): Promise<Invoice | nu
                      JOIN app.provider_invoices o ON o.tenant_id = i.tenant_id
                       AND o.id = i.provider_invoice_id
                     WHERE i.tenant_id = n.tenant_id AND i.invoice_id = n.id AND i.live),
+                 'providerPayments', (
+                   SELECT coalesce(jsonb_agg(jsonb_build_object('id', s.id,
+                            'invoiceNumber', o.invoice_number, 'amount', s.amount::text,
+                            'method', y.method, 'reference', y.reference, 'paidOn', y.paid_on,
+                            'by', (SELECT full_name FROM people WHERE user_id = s.made_by))
+                            ORDER BY y.recorded_at, s.id), '[]'::jsonb)
+                     FROM app.payment_splits s
+                     JOIN app.payments y ON y.tenant_id = s.tenant_id AND y.id = s.payment_id
+                     JOIN app.provider_invoices o ON o.tenant_id = y.tenant_id
+                      AND o.id = y.provider_invoice_id
+                    WHERE s.tenant_id = n.tenant_id AND s.invoice_id = n.id AND s.live),
                  'requester', CASE WHEN v.requested_by_provider_id IS NOT NULL THEN
                    jsonb_build_object('name', v.requested_by,
                      'keptFrom', v.withhold_from_provider) END,
@@ -395,9 +415,11 @@ export async function chargesNothing(tx: TenantDb, id: string): Promise<boolean>
 /** The invoice an M-Pesa code already paid. The unique index still decides between two at once. */
 export async function codeUsedOn(tx: TenantDb, reference: string): Promise<string | null> {
   const { rows } = await tx.execute<{ number: string }>(
-    sql`SELECT n.invoice_number AS number
+    sql`SELECT coalesce(n.invoice_number, o.invoice_number) AS number
           FROM app.payments y
-          JOIN app.invoices n ON n.tenant_id = y.tenant_id AND n.id = y.invoice_id
+          LEFT JOIN app.invoices n ON n.tenant_id = y.tenant_id AND n.id = y.invoice_id
+          LEFT JOIN app.provider_invoices o ON o.tenant_id = y.tenant_id
+           AND o.id = y.provider_invoice_id
          WHERE y.method = 'mpesa' AND y.reference = ${reference} AND y.voided_at IS NULL`,
   );
   return rows[0]?.number ?? null;
