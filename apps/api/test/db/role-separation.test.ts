@@ -62,7 +62,8 @@ const RESULT_TABLES: Readonly<Record<string, (lab: string) => Promise<void>>> = 
             RETURNING id)
           SELECT id FROM test`,
     );
-    await asOwner(
+    await asRole(
+      'lab_technician',
       sql`INSERT INTO app.result_versions
             (tenant_id, order_test_id, version_no, kind, result_value, note, entered_by)
           SELECT ${id}, t.id, 1, 'text', ${RESULT}, ${RESULT}, ${id}
@@ -82,7 +83,9 @@ const RESULT_TABLES: Readonly<Record<string, (lab: string) => Promise<void>>> = 
     );
   },
   result_returns: async (id) => {
-    await asOwner(
+    // It is checked by now, so it waits for a Doctor.
+    await asRole(
+      'pathologist',
       sql`INSERT INTO app.result_returns (tenant_id, result_version_id, comment)
           SELECT ${id}, r.id, ${RESULT} FROM app.result_versions r`,
     );
@@ -354,6 +357,12 @@ async function asOwner(query: SQL): Promise<Record<string, unknown>[]> {
     rows: Record<string, unknown>[];
   };
   return result.rows;
+}
+
+/** Only someone with the role may take a step of a result (SEC-C-79). */
+async function asRole(role: RoleKey, query: SQL): Promise<void> {
+  const ctx = { tenantId: lab, userId: await join([role], []), requestId: 'test-setup' };
+  await ownerDb.withTenant(ctx, (tx) => tx.execute(query));
 }
 
 async function join(roles: readonly RoleKey[], extra: readonly string[]): Promise<string> {
