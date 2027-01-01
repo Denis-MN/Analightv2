@@ -43,9 +43,12 @@ export function yearsAgo(years: number, today: string): string {
 }
 const nameOf = (t: PatientTest): string =>
   `${t.name}${t.unit === null ? '' : `, ${t.unit}`} · ${countOf(t.results, 'result')}`;
-/** The one with the most to show. */
-const first = (tests: readonly PatientTest[]): string =>
-  tests.reduce<PatientTest | undefined>((most, t) => (most && most.results >= t.results ? most : t), undefined)?.id ?? ''; // prettier-ignore
+/** The one with the most to show. Numbers first when two have as many: they have a line. */
+const first = (tests: readonly PatientTest[]): string => {
+  const most = Math.max(...tests.map((t) => t.results));
+  const top = tests.filter((t) => t.results === most);
+  return (top.find((t) => t.kind === 'number') ?? top[0])?.id ?? '';
+};
 
 const Loading = () => (
   <p role="status" className="text-muted">

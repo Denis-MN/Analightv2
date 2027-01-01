@@ -256,6 +256,17 @@ describe('the Trends card (W-04, REQ-LAB-13)', () => {
     expect(screen.queryByText('12 H')).toBeNull();
   });
 
+  it('opens a number when two tests have as many results', async () => {
+    inLabAs('pathologist');
+    has([
+      { ...binary, results: 1 },
+      { ...number, results: 1 },
+    ]);
+    api.answer(getTrend, trend(number, three.slice(2)), `${PAGE}/trends/${NUM}`);
+    open();
+    expect(await screen.findByText('12 H')).toBeTruthy();
+  });
+
   it('asks for a period by its first day', async () => {
     inLabAs('pathologist');
     has([{ ...number, results: 3 }]);
