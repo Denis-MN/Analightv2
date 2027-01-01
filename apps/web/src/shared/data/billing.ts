@@ -6,6 +6,7 @@ import {
   type AnswerOf,
   type PaymentMethod,
   type SentBodyOf,
+  type MoneyKind,
 } from '@labflow/contracts';
 import { queryOptions } from '@tanstack/react-query';
 import { call } from '../lib/api.js';
@@ -57,3 +58,13 @@ export const plainAmount = (money: string): string => money.replace(/\.00$/, '')
 /** A day some days later, or earlier. Days only, so no time zone is in it. */
 export const plusDays = (day: string, days: number): string =>
   new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+
+/** The lines of the daily money card (D-125), and what the activity log is asked for. */
+export const MONEY_LABELS: Readonly<Record<MoneyKind, string>> = {
+  voided_payment: 'Voided payments',
+  written_off: 'Written off',
+  cancelled_order: 'Cancelled orders',
+  moved_to_credit: 'Moved from cash to credit',
+  large_discount: 'Large discounts (50% or more)',
+  changed_split: 'Payment splits changed',
+};

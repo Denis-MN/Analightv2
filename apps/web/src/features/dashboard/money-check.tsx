@@ -1,22 +1,14 @@
 // "Today's voids, write offs and cancellations" (W-01, D-125, SEC-C-82, D-128).
 // REQ-FIN-06, REQ-FIN-07. Staff names, counts and sums. Never a patient.
-import { getMoneyCheck, type MoneyKind } from '@labflow/contracts';
+import { getMoneyCheck } from '@labflow/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { billingKey } from '../../shared/data/billing.js';
+import { billingKey, MONEY_LABELS } from '../../shared/data/billing.js';
 import { priceLabel } from '../../shared/data/catalogue.js';
 import { call } from '../../shared/lib/api.js';
 import { dayOf } from '../../shared/lib/labels.js';
 import { Badge, Card, ErrorNote, textLink } from '../../shared/ui/surface.js';
 
-const KIND: Readonly<Record<MoneyKind, string>> = {
-  voided_payment: 'Voided payments',
-  written_off: 'Written off',
-  cancelled_order: 'Cancelled orders',
-  moved_to_credit: 'Moved from cash to credit',
-  large_discount: 'Large discounts (50% or more)',
-  changed_split: 'Payment splits changed',
-};
 const CELL = 'px-3 py-3';
 const RIGHT = 'text-right';
 
@@ -57,20 +49,20 @@ export function MoneyCheckCard({
       ) : (
         <>
           <p className="text-muted">
-            Only Lab Admins and Auditors see this. Lab Admins also get an email after any day with
-            some.
+            Only Lab Admins and Auditors see this. Every one is in the activity log, with who and
+            when. Lab Admins also get an email after any day with some.
           </p>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[520px] border-collapse text-left">
               <thead>
                 <tr className="border-b border-line">
-                  {(['Kind', 'Count', 'Total', 'By'] as const).map((name) => (
+                  {(['Kind', 'Count', 'Total', 'By', 'Activity'] as const).map((name) => (
                     <th
                       key={name}
                       scope="col"
                       className={`text-small text-subtle ${CELL} ${name === 'Count' || name === 'Total' ? RIGHT : ''}`}
                     >
-                      {name}
+                      {name === 'Activity' ? <span className="sr-only">{name}</span> : name}
                     </th>
                   ))}
                 </tr>
@@ -79,13 +71,23 @@ export function MoneyCheckCard({
                 {rows.map((k) => (
                   <tr key={k.kind} className="border-b border-line last:border-0">
                     <th scope="row" className={`font-medium ${CELL}`}>
-                      {KIND[k.kind]}
+                      {MONEY_LABELS[k.kind]}
                     </th>
                     <td className={`font-mono ${CELL} ${RIGHT}`}>{k.count}</td>
                     <td className={`font-mono whitespace-nowrap ${CELL} ${RIGHT}`}>
                       {priceLabel(k.total)}
                     </td>
                     <td className={CELL}>{k.by.join(', ')}</td>
+                    <td className={CELL}>
+                      <Link
+                        to="/l/$labSlug/settings/activity"
+                        params={{ labSlug }}
+                        search={{ day: check.data.day, kind: k.kind }}
+                        className={textLink}
+                      >
+                        View <span className="sr-only">{MONEY_LABELS[k.kind]}</span>
+                      </Link>
+                    </td>
                   </tr>
                 ))}
               </tbody>

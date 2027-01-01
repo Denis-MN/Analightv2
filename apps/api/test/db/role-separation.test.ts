@@ -242,6 +242,7 @@ const SAMPLES: Readonly<Record<string, () => readonly Sample[]>> = {
   getBenchOverview: () => [{}],
   getDashboardLists: () => [{}],
   getWaitingApprovals: () => [{}],
+  searchActivity: () => [{ body: { from: '2030-01-01', to: '2030-01-31', views: true } }],
   getProviderBalances: () => [{}],
   listAllProviderInvoices: () => [{}],
   getProviderActivity: () => [{ params: { providerId }, query: '?from=2030-01-01&to=2030-01-31' }],
