@@ -435,6 +435,10 @@ const RECORDS: Readonly<Record<string, (lab: string, route: string) => Promise<s
   },
 };
 
+/** The query of a route that can't do without one. */
+const QUERIES: Readonly<Record<string, string>> = {
+  getProviderActivity: '?from=2030-01-01&to=2030-01-31',
+};
 /** A body the route accepts, so a 404 is about the record and nothing else. */
 const BODIES: Record<string, object> = {
   updateMember: { version: 1, title: 'Synthetic title' },
@@ -594,7 +598,7 @@ describe("another lab's record under your own lab", () => {
           route.method,
           route.path.replace(/:([A-Za-z]+)/g, (_, p: string) =>
             p === 'labId' ? lab : (ids.get(p) ?? ''),
-          ),
+          ) + (QUERIES[id] ?? ''),
           body,
           route.idempotent === true,
         );

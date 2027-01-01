@@ -7,11 +7,14 @@ import {
   createProviderInvoice,
   downloadProviderInvoice,
   getProvider,
+  getProviderActivity,
+  getProviderBalances,
   getProviderInvoice,
   HEADERS,
   labContext,
   listBillable,
   listProviderInvoices,
+  listProviders,
   permissionsOf,
   recordProviderPayment,
   sendProviderInvoice,
@@ -180,6 +183,7 @@ beforeAll(async () => {
   await import('../src/features/billing/new-provider-invoice-page.js');
   await import('../src/features/billing/provider-tabs.js');
   await import('../src/features/providers/provider-page.js');
+  await import('../src/features/providers/providers-page.js');
 });
 beforeEach(() => {
   vi.stubGlobal('scrollTo', vi.fn());
@@ -198,6 +202,151 @@ afterEach(() => {
   });
   cleanup();
   vi.unstubAllGlobals();
+});
+
+describe('what a provider did and owes (W-34, W-33, REQ-PRV-07)', () => {
+  const ACTIVITY = `${LAB}/providers/${PROVIDER}/activity`;
+  const activity: AnswerOf<typeof getProviderActivity> = {
+    today: '2030-03-10',
+    patients: 2,
+    visits: 3,
+    pending: '1600.00',
+    overdue: '600.00',
+    collected: '1200.00',
+    notBilled: '500.00',
+    notBilledVisits: 1,
+    months: [
+      { month: '2030-02', collected: '1000.00' },
+      { month: '2030-03', collected: '200.00' },
+    ],
+    aging: {
+      notDue: '1000.00',
+      late1To30: '600.00',
+      late31To60: '0.00',
+      late61To90: '0.00',
+      lateOver90: '0.00',
+    },
+  };
+  /** Every period asked for, newest last. */
+  const periods = () =>
+    api.sent
+      .filter((s) => s.path.startsWith(ACTIVITY))
+      .map((s) => new URLSearchParams(s.path.split('?')[1]))
+      .map((q) => [q.get('from'), q.get('to')]);
+
+  it('starts with this month and follows the period that is picked', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2030, 2, 10, 9) });
+    try {
+      inLabAs('auditor');
+      api.answer(listProviderInvoices, { data: [] }, LIST);
+      for (const days of [
+        'from=2030-03-01&to=2030-03-10',
+        'from=2030-01-01&to=2030-03-10',
+        'from=2029-12-01&to=2030-03-10',
+      ]) {
+        api.answer(getProviderActivity, activity, `${ACTIVITY}?${days}`);
+      }
+      open('');
+      const tiles = await screen.findByText('Patients referred');
+      expect(tiles.closest('dl')?.textContent).toBe(
+        'Patients referred23 visitsAmount pendingKES 1,600KES 600 overdueAmount collectedKES 1,200Not billed yetKES 5001 visit',
+      );
+      expect(
+        screen.getByRole('img', {
+          name: 'Collected per month: Feb 30 KES 1,000, Mar 30 (so far) KES 200',
+        }),
+      ).toBeTruthy();
+      expect(screen.getByText('1 to 30 days late').parentElement?.textContent).toContain('KES 600');
+      await user.click(await button('Show as table'));
+      expect(
+        within(screen.getByRole('table', { name: 'Collected per month' })).getAllByRole('row'),
+      ).toHaveLength(3);
+
+      // January to March is this year and the last 3 months.
+      await user.click(await button('Last 3 months'));
+      await user.click(await button('This year'));
+      await user.click(await button('Pick dates'));
+      const from = screen.getByLabelText('From');
+      fireEvent.change(from, { target: { value: '2030-03-11' } });
+      expect(screen.getByText('The last day is before the first.')).toBeTruthy();
+      expect((await button('Show')).hasAttribute('disabled')).toBe(true);
+      fireEvent.change(from, { target: { value: '2027-01-01' } });
+      expect(screen.getByText('Pick two years at most.')).toBeTruthy();
+      fireEvent.change(from, { target: { value: '2029-12-01' } });
+      await user.click(await button('Show'));
+      await waitFor(() => {
+        expect(periods()).toEqual([
+          ['2030-03-01', '2030-03-10'],
+          ['2030-01-01', '2030-03-10'],
+          ['2029-12-01', '2030-03-10'],
+        ]);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows on the list of providers what each one owes, and picks one to bill', async () => {
+    inLabAs('finance_officer');
+    api.answer(
+      listProviders,
+      {
+        data: [
+          { id: PROVIDER, name: 'Test Provider 1', kind: 'insurance', termsDays: 30, active: true },
+          { id: id(2), name: 'Test Provider 2', kind: 'clinic', termsDays: 7, active: true },
+        ],
+      },
+      `${LAB}/providers`,
+    );
+    api.answer(
+      getProviderBalances,
+      {
+        owed: '1600.00',
+        overdue: '600.00',
+        overdueProviders: 1,
+        notBilled: '500.00',
+        notBilledVisits: 1,
+        collectedThisMonth: '1200.00',
+        providers: [
+          { providerId: PROVIDER, patientsThisMonth: 2, owed: '1600.00', overdue: '600.00' },
+        ],
+      },
+      `${LAB}/provider-balances`,
+    );
+    const client = makeClient();
+    const router = makeRouter(
+      client,
+      createMemoryHistory({ initialEntries: ['/l/test-lab-a/finance/providers'] }),
+    );
+    render(
+      <QueryClientProvider client={client}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    );
+    expect((await screen.findByText('Owed by providers')).closest('dl')?.textContent).toBe(
+      'Owed by providersKES 1,600OverdueKES 6001 providerNot billed yetKES 5001 visitCollected this monthKES 1,200',
+    );
+    const rows = within(screen.getByRole('table')).getAllByRole('row').slice(1);
+    expect(
+      rows.map((r) =>
+        within(r)
+          .getAllByRole('cell')
+          .slice(3, 6)
+          .map((c) => c.textContent),
+      ),
+    ).toEqual([
+      ['2', 'KES 1,600', 'KES 600'],
+      ['0', 'KES 0', 'KES 0'],
+    ]);
+    await user.click(await button('Make provider invoice'));
+    const dialog = screen.getByRole('dialog', { name: 'Make provider invoice' });
+    await user.type(within(dialog).getByLabelText('Provider'), 'provider 2{Enter}');
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(
+        `/l/test-lab-a/finance/providers/${id(2)}/invoices/new`,
+      );
+    });
+  });
 });
 
 describe('one provider invoice (W-35)', () => {

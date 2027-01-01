@@ -232,6 +232,8 @@ const SAMPLES: Readonly<Record<string, () => readonly Sample[]>> = {
   cancelInvoice: () => [
     { params: { invoiceId: randomUUID() }, body: { reason: 'Synthetic reason' }, status: 404 },
   ],
+  getProviderBalances: () => [{}],
+  getProviderActivity: () => [{ params: { providerId }, query: '?from=2030-01-01&to=2030-01-31' }],
   listBillable: () => [{ params: { providerId } }],
   listProviderInvoices: () => [{ params: { providerId } }],
   createProviderInvoice: () => [
