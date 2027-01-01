@@ -213,6 +213,15 @@ test('the admin sets how patients pay and when screens lock', async ({ request }
   await adminPage.getByRole('button', { name: 'Save' }).click();
   await expect(adminPage.getByText(/^Last changed .* by Test Admin$/)).toBeVisible();
   await mailTo(request, world.admin.email, /Test Admin changed how patients pay Test Lab A/);
+  // The bell tells every Lab Admin too (REQ-CMP-12).
+  await adminPage.getByRole('button', { name: /^Notifications/ }).click();
+  const bell = adminPage.getByRole('dialog', { name: 'Notifications' });
+  await expect(bell.getByText('Payment details were changed by Test Admin')).toBeVisible();
+  await adminPage.screenshot({ path: '/private/tmp/claude-501/s/687626846360/scratchpad/shots/bell.png' }); // prettier-ignore
+  await bell.getByRole('button', { name: 'Mark all as read' }).click();
+  await expect(bell.getByRole('button', { name: 'Unread (0)' })).toBeVisible();
+  await adminPage.keyboard.press('Escape');
+  await expect(adminPage.getByRole('button', { name: 'Notifications', exact: true })).toBeFocused();
 
   await adminPage.getByRole('link', { name: 'Security', exact: true }).click();
   await expect(adminPage.getByText(/^1 of 2 staff hasn't set up/)).toBeVisible();
@@ -759,8 +768,17 @@ test('a Doctor sends a result back, and approves it once it is entered again', a
   await expect(dialog).toHaveCount(0);
   await expect(visit.getByText('1 test not entered yet', { exact: true })).toBeVisible();
 
-  await adminPage.getByRole('link', { name: 'Workbench' }).click();
-  await adminPage.getByRole('button', { name: 'Returned · 1' }).click();
+  // Whoever entered it hears about it, on a phone as well.
+  await adminPage.setViewportSize({ width: 375, height: 760 });
+  await adminPage.getByRole('button', { name: /^Notifications/ }).click();
+  const bell = adminPage.getByRole('dialog', { name: 'Notifications' });
+  await expect(bell.getByText('1 result was sent back for correction')).toBeVisible();
+  await expect(bell).not.toContainText('Test Patient');
+  await adminPage.screenshot({ path: '/private/tmp/claude-501/s/687626846360/scratchpad/shots/bell-phone.png' }); // prettier-ignore
+  await bell.getByRole('link', { name: 'Open Returned' }).click();
+  await expect(bell).toHaveCount(0);
+  await adminPage.setViewportSize({ width: 1280, height: 720 });
+  await expect(adminPage.getByRole('button', { name: 'Returned · 1' })).toBeVisible();
   await expect(adminPage.getByText('“Synthetic comment”')).toBeVisible();
   await fitsPhones();
   await adminPage.getByRole('button', { name: /^Re-enter results/ }).click();
