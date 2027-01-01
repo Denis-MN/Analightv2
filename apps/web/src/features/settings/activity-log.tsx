@@ -2,11 +2,12 @@
 // and what, never what was written: the page a line links to shows that, and records the look.
 import {
   ACTIVITY,
+  ACTIVITY_AREA_LABELS,
   ACTIVITY_AREAS,
+  ACTIVITY_WORDS,
+  exportActivity,
   MONEY_EVENTS,
   searchActivity,
-  type ActivityArea,
-  type ActivityEvent,
   type AnswerOf,
   type MoneyKind,
   type Permission,
@@ -25,98 +26,12 @@ import { FIRST_DAY, isDay, todayHere } from '../../shared/lib/days.js';
 import { useCleared } from '../../shared/lib/hooks.js';
 import { actionError } from '../../shared/lib/step-up.js';
 import { Button } from '../../shared/ui/button.js';
+import { ExportButton } from '../../shared/ui/export-button.js';
 import { Checkbox, Field, SelectField } from '../../shared/ui/field.js';
 import { Badge, Card, ErrorNote, QuietNote, textLink } from '../../shared/ui/surface.js';
 
 type Line = AnswerOf<typeof searchActivity>['data'][number];
 
-const AREAS: Readonly<Record<ActivityArea, string>> = {
-  patients: 'Patients',
-  bookings: 'Bookings',
-  visits: 'Visits',
-  results: 'Results',
-  reports: 'Reports',
-  billing: 'Billing',
-  providers: 'Providers',
-  catalogue: 'Catalogue',
-  staff: 'Staff',
-  settings: 'Lab settings',
-};
-const WORDS: Readonly<Record<ActivityEvent, string>> = {
-  'patient.registered': 'Registered a patient',
-  'patient.changed': "Changed a patient's details",
-  'patient.deactivated': 'Deactivated a patient',
-  'patient.reactivated': 'Reactivated a patient',
-  'patient.limit_reached': 'Reached the hourly limit of patients shown',
-  'booking.made': 'Booked a patient',
-  'booking.changed': 'Changed a booking',
-  'booking.arrived': 'Marked a booking as arrived',
-  'booking.cancelled': 'Cancelled a booking',
-  'visit.opened': 'Opened a visit',
-  'visit.payer_changed': 'Changed who pays for a visit',
-  'visit.form_added': 'Added a request form',
-  'visit.form_erased': 'Erased a request form',
-  'order.cancelled': 'Cancelled an order',
-  'result.entered': 'Entered a result',
-  'result.amended': 'Amended a result',
-  'result.withdrawn': 'Withdrew an amendment',
-  'result.returned': 'Sent back a result',
-  'result.checked': 'Checked a result',
-  'result.approved': 'Approved a result',
-  'result.released': 'Released a result',
-  'trend.exported': 'Saved a trend chart',
-  'report.issued': 'Issued a report',
-  'invoice.price_changed': 'Changed a price or discount',
-  'invoice.sent': 'Printed or sent an invoice',
-  'invoice.cancelled': 'Cancelled an invoice',
-  'payment.recorded': 'Recorded a payment',
-  'payment.voided': 'Voided a payment',
-  'payment.split_changed': 'Changed how a payment is split',
-  'provider_invoice.made': 'Made a provider invoice',
-  'provider_invoice.sent': 'Sent a provider invoice',
-  'provider_invoice.cancelled': 'Cancelled a provider invoice',
-  'provider.added': 'Added a provider',
-  'provider.changed': "Changed a provider's details",
-  'provider.deactivated': 'Deactivated a provider',
-  'provider.reactivated': 'Reactivated a provider',
-  'test.added': 'Added a test or package',
-  'test.changed': 'Changed a test or package',
-  'test.price_changed': 'Changed the price of a test',
-  'test.deactivated': 'Deactivated a test or package',
-  'test.reactivated': 'Reactivated a test or package',
-  'test.imported': 'Imported tests from a file',
-  'category.changed': 'Changed the test categories',
-  'member.invited': 'Invited someone',
-  'member.invite_withdrawn': 'Withdrew an invite',
-  'member.joined': 'Joined the lab',
-  'member.changed': "Changed someone's details on reports",
-  'member.suspended': 'Suspended someone',
-  'member.reactivated': 'Reactivated someone',
-  'member.removed': 'Removed someone',
-  'member.signed_out': 'Signed someone out',
-  'member.roles_changed': "Changed someone's roles",
-  'member.permission_changed': "Changed someone's extra permissions",
-  'doctor.asked': 'Asked a Doctor to be the designated Doctor',
-  'doctor.opted_in': 'Accepted being the designated Doctor',
-  'doctor.ended': 'Ended the designated Doctor',
-  'settings.profile': 'Changed the lab profile',
-  'settings.branding': 'Changed the branding',
-  'settings.numbering': 'Changed the numbering',
-  'settings.payments': 'Changed the payment details',
-  'settings.approval': 'Changed result approval',
-  'settings.roles': 'Changed the role settings',
-  'settings.security': 'Changed the security settings',
-  'settings.privacy_draft': 'Changed the privacy notice draft',
-  'settings.privacy_published': 'Published the privacy notice',
-  'view.patient': "Looked at a patient's page",
-  'view.patients': 'Looked at a list with patients',
-  'view.visit': 'Looked at a visit',
-  'view.result': 'Looked at results',
-  'view.report': 'Looked at a report',
-  'view.invoice': 'Looked at an invoice',
-  'view.provider': "Looked at a provider's page",
-  'view.page': 'Looked at a page',
-};
 const CELL = 'px-3 py-3 align-top';
 
 export function ActivityLog({
@@ -159,15 +74,15 @@ export function ActivityLog({
       : addDays(from, 365) < to
         ? 'Choose a year or less.'
         : null;
-  const body = {
+  const filters = {
     from,
     to,
     membershipId: membershipId === '' ? null : membershipId,
     area: ACTIVITY_AREAS.find((a) => a === area) ?? null,
     views: only === undefined && views,
     events: only === undefined ? null : [...MONEY_EVENTS[only]],
-    before: pages.at(-1) ?? null,
   };
+  const body = { ...filters, before: pages.at(-1) ?? null };
   return (
     <Card title="Activity log">
       <p className="text-muted">
@@ -193,7 +108,7 @@ export function ActivityLog({
             onChange={ask(setArea)}
             options={[
               { value: '', label: 'All' },
-              ...ACTIVITY_AREAS.map((value) => ({ value, label: AREAS[value] })),
+              ...ACTIVITY_AREAS.map((value) => ({ value, label: ACTIVITY_AREA_LABELS[value] })),
             ]}
           />
         )}
@@ -236,6 +151,11 @@ export function ActivityLog({
       {(only === 'written_off' || only === 'large_discount') && (
         <QuietNote>Every price and discount change is listed, the small ones too.</QuietNote>
       )}
+      <ExportButton
+        name="activity"
+        disabled={!days || wrong !== null || lab.status === 'suspended'}
+        ask={() => call(exportActivity, { params: { labId: lab.id }, body: filters })}
+      />
       {cleared ? null : !days || wrong !== null ? (
         <p role="status" className="text-muted">
           Choose both dates.
@@ -327,13 +247,13 @@ function Found({
                   <td className={`break-words ${CELL}`}>{l.by ?? 'Laki Health'}</td>
                   <td className={CELL}>
                     <p>
-                      {WORDS[l.event]}
+                      {ACTIVITY_WORDS[l.event]}
                       {l.times > 1 && ` (${String(l.times)} times)`}
                     </p>
                     <Open line={l} labSlug={lab.slug} can={(p) => permissions.includes(p)} />
                   </td>
                   <td className={CELL}>
-                    <Badge tone="neutral">{AREAS[ACTIVITY[l.event]]}</Badge>
+                    <Badge tone="neutral">{ACTIVITY_AREA_LABELS[ACTIVITY[l.event]]}</Badge>
                   </td>
                 </tr>
               ))}

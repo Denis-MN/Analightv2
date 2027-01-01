@@ -111,6 +111,16 @@ export const ERRORS = {
     title: 'Conflict',
     detail: 'Your lab already uses this name. Choose a different one.',
   },
+  EXPORT_TOO_LARGE: {
+    status: 422,
+    title: 'Too many rows',
+    detail: 'Too many rows. Choose fewer days.',
+  },
+  EXPORT_LIMIT: {
+    status: 429,
+    title: 'Too many requests',
+    detail: "You've exported 10 files this hour. Try again later.",
+  },
   CATALOG_IMPORT_CHANGED: {
     status: 409,
     title: 'Conflict',

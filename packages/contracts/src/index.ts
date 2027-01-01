@@ -24,6 +24,8 @@ export * from './results.js';
 export * from './trends.js';
 export * from './finance.js';
 export * from './activity.js';
+export * from './activity-words.js';
+export * from './exports.js';
 export * from './notifications.js';
 export * from './dashboard.js';
 export * from './trend-layout.js';

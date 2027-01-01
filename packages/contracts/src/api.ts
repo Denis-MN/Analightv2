@@ -3,6 +3,7 @@
 import { z } from 'zod';
 import { AUTH_ROUTES } from './auth.js';
 import { searchActivity } from './activity.js';
+import { exportActivity, exportInvoices } from './exports.js';
 import { getNotifications, readNotifications } from './notifications.js';
 import { BILLING_ROUTES } from './billing.js';
 import { BOOKING_ROUTES } from './bookings.js';
@@ -80,6 +81,8 @@ export const API_ROUTES: readonly RouteContract[] = [
   searchActivity,
   getNotifications,
   readNotifications,
+  exportInvoices,
+  exportActivity,
   ...RESULT_ROUTES,
   ...TREND_ROUTES,
   ...APPROVAL_ROUTES,

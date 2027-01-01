@@ -46,6 +46,7 @@ export const ACTIVITY = {
   'result.released': 'results',
   'trend.exported': 'results',
   'report.issued': 'reports',
+  'invoices.exported': 'billing',
   'invoice.price_changed': 'billing',
   'invoice.sent': 'billing',
   'invoice.cancelled': 'billing',
@@ -88,6 +89,7 @@ export const ACTIVITY = {
   'settings.security': 'settings',
   'settings.privacy_draft': 'settings',
   'settings.privacy_published': 'settings',
+  'activity.exported': 'settings',
   // Someone looked. Only when asked for: these are most of the log.
   'view.patient': 'patients',
   'view.patients': 'patients',
@@ -116,6 +118,24 @@ export const ACTIVITY_PER_PAGE = 50;
 /** The most days one search may look through. */
 export const ACTIVITY_DAYS = 366;
 
+export const activityFilters = {
+  /** Days in the lab, both included. */
+  from: z.iso.date(),
+  to: z.iso.date(),
+  membershipId: z.uuid().nullable().default(null),
+  area: z.enum(ACTIVITY_AREAS).nullable().default(null),
+  events: z.array(z.enum(ACTIVITY_EVENTS)).min(1).max(10).nullable().default(null),
+  views: z.boolean().default(false),
+};
+/** From before To, and a year at most. */
+export const inDays = <T extends z.ZodType<{ from: string; to: string }>>(body: T): T =>
+  body
+    .refine((b) => b.from <= b.to, { path: ['to'], error: 'Choose a day after From.' })
+    .refine((b) => Date.parse(b.to) - Date.parse(b.from) < ACTIVITY_DAYS * 86_400_000, {
+      path: ['from'],
+      error: 'Choose a year or less.',
+    });
+
 export const searchActivity = defineRoute({
   id: 'searchActivity',
   method: 'POST',
@@ -125,27 +145,17 @@ export const searchActivity = defineRoute({
   access: { kind: 'lab', permission: 'audit.read' },
   reads: true,
   recordsItself: true,
-  body: z
-    .strictObject({
-      /** Days in the lab, both included. */
-      from: z.iso.date(),
-      to: z.iso.date(),
-      membershipId: z.uuid().nullable().default(null),
-      area: z.enum(ACTIVITY_AREAS).nullable().default(null),
-      events: z.array(z.enum(ACTIVITY_EVENTS)).min(1).max(10).nullable().default(null),
-      views: z.boolean().default(false),
+  body: inDays(
+    z.strictObject({
+      ...activityFilters,
       /** next of the page before. */
       before: z
         .string()
         .regex(/^\d{1,18}$/)
         .nullable()
         .default(null),
-    })
-    .refine((b) => b.from <= b.to, { path: ['to'], error: 'Choose a day after From.' })
-    .refine((b) => Date.parse(b.to) - Date.parse(b.from) < ACTIVITY_DAYS * 86_400_000, {
-      path: ['from'],
-      error: 'Choose a year or less.',
     }),
+  ),
   response: z.strictObject({
     data: z.array(
       z.strictObject({

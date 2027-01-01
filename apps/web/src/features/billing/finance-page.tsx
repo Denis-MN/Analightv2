@@ -1,17 +1,19 @@
 // W-13: what came in and what is owed. REQ-DSH-02, REQ-PRV-07. Sums, invoice numbers and
 // patient IDs only. The server works out every figure.
-import { FINANCE_DAYS } from '@labflow/contracts';
+import { exportInvoices, FINANCE_DAYS } from '@labflow/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { financeQuery, type FinanceOverview } from '../../shared/data/billing.js';
 import { priceLabel, type ActiveLab } from '../../shared/data/catalogue.js';
 import { centsOf, visitsLabel } from '../../shared/data/provider-billing.js';
+import { call } from '../../shared/lib/api.js';
 import { useCleared, useTitle } from '../../shared/lib/hooks.js';
 import { actionError } from '../../shared/lib/step-up.js';
 import { Button, buttonClass } from '../../shared/ui/button.js';
 import { DayCard } from '../../shared/ui/day-chart.js';
 import { Badge, Card, ErrorNote, textLink } from '../../shared/ui/surface.js';
+import { ExportButton } from '../../shared/ui/export-button.js';
 import { Tile, TILES } from '../../shared/ui/tile.js';
 
 type Days = (typeof FINANCE_DAYS)[number];
@@ -36,13 +38,26 @@ export function FinancePage({ active }: { readonly active: ActiveLab }) {
           </p>
         </div>
         {permissions.includes('billing.read') && (
-          <Link
-            to="/l/$labSlug/finance/invoices"
-            params={{ labSlug: lab.slug }}
-            className={buttonClass('secondary')}
-          >
-            Open invoices
-          </Link>
+          <div className="flex flex-wrap items-start gap-3">
+            <Link
+              to="/l/$labSlug/finance/invoices"
+              params={{ labSlug: lab.slug }}
+              className={buttonClass('secondary')}
+            >
+              Open invoices
+            </Link>
+            {/* This month, as the list would show it. */}
+            <ExportButton
+              name="invoices"
+              disabled={lab.status === 'suspended'}
+              ask={() =>
+                call(exportInvoices, {
+                  params: { labId: lab.id },
+                  body: { issued: { kind: 'this', period: 'month' } },
+                })
+              }
+            />
+          </div>
         )}
       </div>
       {cleared ? (
