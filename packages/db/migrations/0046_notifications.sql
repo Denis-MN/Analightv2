@@ -25,8 +25,8 @@ CREATE FUNCTION app.tg_notification_read() RETURNS trigger
   SET search_path = pg_catalog
   AS $$
 BEGIN
-  IF NEW.user_id IS DISTINCT FROM coalesce(app.current_user_id(), NEW.user_id) THEN
-    RAISE EXCEPTION 'only your own' USING ERRCODE = '42501';
+  IF TG_OP = 'INSERT' THEN
+    NEW.user_id := coalesce(app.current_user_id(), NEW.user_id);
   END IF;
   NEW.seen_at := least(NEW.seen_at, now());
   IF TG_OP = 'UPDATE' THEN

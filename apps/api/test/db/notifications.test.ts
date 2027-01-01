@@ -117,15 +117,15 @@ describe('notifications (S-05)', () => {
     expect((await t.read(other.doctor, [{ kind: 'to_approve', at: new Date().toISOString() }])).statusCode).toBe(404); // prettier-ignore
     const kept = await asOwner(t.lab, sql`SELECT user_id, kind FROM app.notification_reads`);
     expect(kept).toEqual([{ user_id: t.doctor, kind: 'to_approve' }]);
-    // The database refuses a row for somebody else.
-    await expect(
-      db.withTenant({ tenantId: t.lab, userId: t.doctor, requestId: randomUUID() }, (tx) =>
-        tx.execute(
-          sql`INSERT INTO app.notification_reads (tenant_id, user_id, kind, seen_at)
-              VALUES (${t.lab}, ${t.desk}, 'sent_back', now())`,
-        ),
+    // Whatever it is told, the database writes it for the person at work.
+    await db.withTenant({ tenantId: t.lab, userId: t.doctor, requestId: randomUUID() }, (tx) =>
+      tx.execute(
+        sql`INSERT INTO app.notification_reads (tenant_id, user_id, kind, seen_at)
+            VALUES (${t.lab}, ${t.desk}, 'sent_back', now())`,
       ),
-    ).rejects.toThrow();
+    );
+    const whose = await asOwner(t.lab, sql`SELECT DISTINCT user_id FROM app.notification_reads`);
+    expect(whose).toEqual([{ user_id: t.doctor }]);
     for (const body of [{ upTo: [] }, { upTo: [{ kind: 'x', at: new Date().toISOString() }] }, { upTo: [{ kind: 'sent_back', at: 'x' }] }]) {
       expect((await call(t.doctor, 'POST', `/labs/${t.lab}/notifications/read`, body)).statusCode).toBe(400);
     } // prettier-ignore
