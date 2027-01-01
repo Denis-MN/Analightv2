@@ -52,7 +52,7 @@ export function MoneyCheckCard({
             Only Lab Admins and Auditors see this. Every one is in the activity log, with who and
             when. Lab Admins also get an email after any day with some.
           </p>
-          <div className="overflow-x-auto">
+          <div className="relative overflow-x-auto">
             <table className="w-full min-w-[520px] border-collapse text-left">
               <thead>
                 <tr className="border-b border-line">
