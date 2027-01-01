@@ -2,6 +2,7 @@
 // One test over time on a patient's page (W-04) against a fake API. REQ-LAB-13,
 // REQ-ACC-23, SEC-C-51. Made-up people only (D-73).
 import {
+  exportTrend,
   getPatient,
   getTrend,
   labContext,
@@ -12,17 +13,18 @@ import {
 } from '@labflow/contracts';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router';
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeClient } from '../src/app/client.js';
 import { makeRouter } from '../src/app/router.js';
 import { layoutOf, WIDTH } from '../src/features/trends/layout.js';
+import { savePicture } from '../src/features/trends/picture.js';
 import { yearsAgo } from '../src/features/trends/trends-card.js';
 import type { Trend, TrendPoint } from '../src/shared/data/trends.js';
 import { setCsrfToken } from '../src/shared/lib/api.js';
 import { locked } from '../src/shared/lib/session.js';
-import { FakeApi, LAB_A, labA, meAs, withLabs } from './fake-api.js';
+import { FakeApi, LAB_A, labA, meAs, problem, withLabs } from './fake-api.js';
 
 const LAB = `/labs/${LAB_A}`;
 const id = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -129,6 +131,10 @@ describe('where everything goes', () => {
     expect(yearsAgo(1, '2028-02-29')).toBe('2027-03-01');
   });
 });
+
+vi.mock('../src/features/trends/picture.js', () => ({
+  savePicture: vi.fn(() => Promise.resolve()),
+}));
 
 let api: FakeApi;
 let user: ReturnType<typeof userEvent.setup>;
@@ -284,6 +290,38 @@ describe('the Trends card (W-04, REQ-LAB-13)', () => {
     });
     expect(screen.queryByText('12 H')).toBeNull();
     expect(screen.queryByRole('option')).toBeNull();
+  });
+
+  it('makes the picture only once the export is recorded (REQ-LAB-14)', async () => {
+    inLabAs('pathologist');
+    has([{ ...number, results: 3 }]);
+    api.answer(getTrend, trend(number, three), `${PAGE}/trends/${NUM}`);
+    const path = `POST ${PAGE}/trends/${NUM}/export`;
+    api.on(path, problem('FORBIDDEN'));
+    open();
+    await screen.findByText('12 H');
+    const take = async () => {
+      await user.click(screen.getByRole('button', { name: 'Export' }));
+      await user.click(screen.getByRole('menuitem', { name: /^PNG image/ }));
+    };
+    await take();
+    await screen.findByRole('alert');
+    expect(savePicture).not.toHaveBeenCalled();
+    api.answer(exportTrend, { lab: 'Test Lab A', patientNumber: 'TST-0001', exported: { date: '2030-01-09', time: '08:00' } }, `${PAGE}/trends/${NUM}/export`); // prettier-ignore
+    // Behind the table the chart is still there to draw.
+    await user.click(screen.getByRole('button', { name: 'Show as table' }));
+    await take();
+    await waitFor(() => {
+      expect(savePicture).toHaveBeenCalledTimes(1);
+    });
+    expect(api.calls(path).map((c) => c.body)).toEqual(Array(2).fill({ format: 'png', from: null })); // prettier-ignore
+    const [chart, words, file] = vi.mocked(savePicture).mock.calls[0] ?? [];
+    expect(chart?.textContent).toContain('12 H');
+    expect(words).toEqual({
+      head: ['Test Lab A', 'Synthetic test 1, g/L · 1 Jan 2028 to 1 Jan 2030'],
+      foot: 'Patient ID TST-0001 · Exported 9 Jan 2030, 08:00',
+    });
+    expect(file).toBe('TST-0001-TST-1-trend.png');
   });
 
   it('is never there for the front desk or Finance (REQ-ACC-23)', async () => {

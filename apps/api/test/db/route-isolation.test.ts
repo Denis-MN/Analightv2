@@ -221,7 +221,7 @@ const RECORDS: Readonly<Record<string, (lab: string, route: string) => Promise<s
     return r.json<{ data: { id: string }[] }>().data[0]?.id ?? '';
   },
   patientId: async (lab, route) => {
-    if (route === 'getTrend') {
+    if (route === 'getTrend' || route === 'exportTrend') {
       // A test with a released result, and whose it is.
       const test = await RECORDS['orderTestId']?.(lab, 'amendResult');
       const [found] = await asOwner(
@@ -458,6 +458,7 @@ const QUERIES: Readonly<Record<string, string>> = {
 };
 /** A body the route accepts, so a 404 is about the record and nothing else. */
 const BODIES: Record<string, object> = {
+  exportTrend: { format: 'png', from: null },
   updateMember: { version: 1, title: 'Synthetic title' },
   setMemberRoles: { roles: ['lab_technician'] },
   suspendMember: {},

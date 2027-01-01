@@ -7,6 +7,8 @@ import { defineRoute } from './routes.js';
 
 /** Points in one answer. The newest ones. */
 export const TREND_POINTS_MOST = 500;
+/** Exports of one person in an hour (security/65). */
+export const TREND_EXPORTS_MOST = 10;
 
 const PATIENT = '/labs/:labId/patients/:patientId';
 const read = { kind: 'lab', permission: 'results.read' } as const;
@@ -63,4 +65,20 @@ export const getTrend = defineRoute({
   }),
 });
 
-export const TREND_ROUTES = [listPatientTests, getTrend] as const;
+export const exportTrend = defineRoute({
+  id: 'exportTrend',
+  method: 'POST',
+  path: `${PATIENT}/trends/:testId/export`,
+  summary:
+    'Records that someone takes the chart out as a picture, and answers what to write on it (REQ-LAB-14). Their browser draws it. No patient name: the picture and its file carry the patient ID. Only a verified lab, and 10 an hour for each person.',
+  access: read,
+  body: z.strictObject({ format: z.literal('png'), from: z.iso.date().nullable() }),
+  response: z.strictObject({
+    lab: z.string(),
+    patientNumber: z.string(),
+    /** Now, in the lab. */
+    exported: z.strictObject({ date: z.iso.date(), time: z.string() }),
+  }),
+});
+
+export const TREND_ROUTES = [listPatientTests, getTrend, exportTrend] as const;

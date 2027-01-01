@@ -1,7 +1,14 @@
 // One test of one patient over time (P1-14). REQ-LAB-13, REQ-ACC-23.
 import type { FastifyInstance } from 'fastify';
-import { getTrend, listPatientTests, TREND_POINTS_MOST, type ResponseOf } from '@labflow/contracts';
-import { trends } from '@labflow/db';
+import {
+  exportTrend,
+  getTrend,
+  listPatientTests,
+  TREND_EXPORTS_MOST,
+  TREND_POINTS_MOST,
+  type ResponseOf,
+} from '@labflow/contracts';
+import { exportWait, recordExport, trends } from '@labflow/db';
 import { AppError } from '../http/errors.js';
 import type { addRoute, RouteDeps } from '../http/routes.js';
 
@@ -41,5 +48,29 @@ export function registerTrendRoutes(
       };
     });
     return { test: { id, code, name, kind, unit }, more: found.length > TREND_POINTS_MOST, points };
+  });
+
+  add(app, deps, exportTrend, async ({ db, params: { patientId, testId }, body }) => {
+    const facts = await trends.exportFacts(db, patientId);
+    if (!facts) throw new AppError('NOT_FOUND');
+    // Nothing with the lab's name on it leaves before it is verified (D-02).
+    if (!facts.active) throw new AppError('LAB_NOT_VERIFIED');
+    const wait = await exportWait(db, TREND_EXPORTS_MOST);
+    if (wait > 0) throw new AppError('RATE_LIMITED', undefined, { retryAfter: wait });
+    const found = await trends.trend(db, patientId, testId, body.from, TREND_POINTS_MOST);
+    if (found.length === 0) throw new AppError('NOT_FOUND');
+    await recordExport(db, {
+      action: 'export.trend',
+      entityType: 'patients',
+      entityId: patientId,
+      counts: {
+        testId,
+        format: body.format,
+        from: body.from,
+        results: Math.min(found.length, TREND_POINTS_MOST),
+      },
+    });
+    const { lab, patientNumber, exported } = facts;
+    return { lab, patientNumber, exported };
   });
 }

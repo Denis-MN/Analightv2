@@ -1,4 +1,5 @@
 // Numbers as a line with the reference range behind it (W-04). REQ-LAB-13.
+import type { Ref } from 'react';
 import { limitsLabel, valueLabel } from '../../shared/data/results.js';
 import type { Trend, TrendPoint } from '../../shared/data/trends.js';
 import { dayOf } from '../../shared/lib/labels.js';
@@ -15,7 +16,13 @@ const letterOf = ({ flag }: TrendPoint): string => (flag === null ? '' : LETTER[
 export const changeLabel = ({ changed, collected }: TrendPoint): string =>
   `${changed.length === 2 ? 'Unit and range' : changed[0] === 'unit' ? 'Unit' : 'Range'} changed ${dayOf(collected.date)}`;
 
-export function TrendChart({ trend: { test, points } }: { readonly trend: Trend }) {
+export function TrendChart({
+  trend: { test, points },
+  chartRef,
+}: {
+  readonly trend: Trend;
+  readonly chartRef?: Ref<SVGSVGElement>;
+}) {
   const { spots, lines, bands, changes } = layoutOf(points);
   const ends = [points[0], points.at(-1)].flatMap((p) => (p ? [dayOf(p.collected.date)] : []));
   const out = points.filter(isOut).length;
@@ -23,6 +30,7 @@ export function TrendChart({ trend: { test, points } }: { readonly trend: Trend 
     <div className="flex flex-col gap-3">
       <div className="overflow-x-auto">
         <svg
+          ref={chartRef}
           role="img"
           aria-label={`${test.name}, ${String(points.length)} ${points.length === 1 ? 'result' : 'results'}, ${[...new Set(ends)].join(' to ')}. ${String(out)} high or low. "Show as table" lists each one.`}
           viewBox={`0 0 ${String(WIDTH)} ${String(HEIGHT)}`}
