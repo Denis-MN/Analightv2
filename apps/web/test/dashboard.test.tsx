@@ -222,7 +222,7 @@ describe('the lists of the dashboard (W-01)', () => {
 
   it('asks for no names when nothing waits, or without the permission', async () => {
     open('pathologist', { bench: { approval: { visits: 0, abnormal: 0 } } });
-    expect((await card('Waiting for your approval')).getByText('Nothing waiting. Well done.')).toBeTruthy(); // prettier-ignore
+    expect((await card('Waiting for your approval')).getByText('Nothing waiting for approval.')).toBeTruthy(); // prettier-ignore
     expect(api.calls(`GET ${LAB}/analytics/bench/approvals`)).toHaveLength(0);
     cleanup();
     // "No separate approval": there is no such step.
