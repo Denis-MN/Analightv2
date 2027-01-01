@@ -4,15 +4,17 @@ import { randomUUID } from 'node:crypto';
 import type { LightMyRequestResponse } from 'fastify';
 import { sql, type SQL } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
-import type {
-  getInvoice,
-  getProviderInvoice,
-  getVisit,
-  listBillable,
-  listProviderInvoices,
-  ResponseOf,
-  searchInvoices,
+import {
+  PATIENTS_SHOWN_PER_HOUR,
+  type getInvoice,
+  type getProviderInvoice,
+  type getVisit,
+  type listBillable,
+  type listProviderInvoices,
+  type ResponseOf,
+  type searchInvoices,
 } from '@labflow/contracts';
+import { patients } from '@labflow/db';
 import { asOwner, call, code, daysAgo, db, join, setUp, useBench } from './bench.js';
 
 useBench();
@@ -330,6 +332,46 @@ describe('a visit on a provider invoice stands (REQ-PRV-04, W-15)', () => {
       onCredit: '100.00',
       creditVisits: 1,
     });
+  });
+});
+
+describe('the limit of patients shown in an hour (SEC-C-71, security/60)', () => {
+  const limited = [429, 'PATIENT_SEARCH_LIMIT'];
+  type Lab = Awaited<ReturnType<typeof withProvider>>;
+  const room = (t: Lab, left: number) =>
+    db.withTenant({ tenantId: t.lab, userId: t.finance, requestId: 'test' }, (tx) =>
+      patients.recordSearch(tx, t.lab, PATIENTS_SHOWN_PER_HOUR - left, 5000),
+    );
+  const search = (t: Lab) => call(t.finance, 'POST', t.at('patients/search'), {});
+
+  it('the visits to bill count every patient they show', async () => {
+    const t = await withProvider();
+    await t.visit();
+    await t.visit();
+    await room(t, 2);
+    // Two visits of one patient.
+    expect((await t.billable()).data).toHaveLength(2);
+    expect((await t.billable()).data).toHaveLength(2);
+    const list = t.at(`providers/${t.providerId}/billable`);
+    expect(answer(await call(t.finance, 'GET', list))).toEqual(limited);
+    expect(answer(await search(t))).toEqual(limited);
+  });
+
+  it('a provider invoice counts once an hour. Opening it again is free, another is not', async () => {
+    const t = await withProvider();
+    const made: string[] = [];
+    for (let i = 0; i < 3; i++) made.push(await t.created([(await t.visit()).invoiceId]));
+    const [first = '', second = '', third = ''] = made;
+    await room(t, 2);
+    for (let i = 0; i < 3; i++) await t.get(first);
+    await t.get(second);
+    // No room left: what was opened stays open, and nothing new does.
+    await t.get(first);
+    const url = t.at(`provider-invoices/${third}`);
+    expect(answer(await call(t.finance, 'GET', url))).toEqual(limited);
+    expect(answer(await search(t))).toEqual(limited);
+    // It is each person's own.
+    expect((await call(await join(t.lab, 'lab_admin'), 'GET', url)).statusCode).toBe(200);
   });
 });
 

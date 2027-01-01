@@ -11,9 +11,11 @@ import {
   type ErrorCode,
   type ResponseOf,
 } from '@labflow/contracts';
-import { providerInvoices, providers, type TenantDb } from '@labflow/db';
+import { patients, providerInvoices, providers, type TenantDb } from '@labflow/db';
 import { AppError } from '../http/errors.js';
 import type { addRoute, RouteDeps } from '../http/routes.js';
+import type { EmailQueue } from '../identity/email.js';
+import { withinPatientLimit } from './patient-limit.js';
 
 type View = ResponseOf<typeof getProviderInvoice>;
 type Visit = View['items'][number];
@@ -30,25 +32,28 @@ const status = (s: string) => s as View['status'];
 export function registerProviderBillingRoutes(
   app: FastifyInstance,
   deps: RouteDeps,
+  email: EmailQueue,
   add: typeof addRoute,
 ): void {
   const known = async (db: TenantDb, id: string): Promise<void> => {
     if (!(await providers.getProvider(db, id))) throw new AppError('NOT_FOUND');
   };
 
-  add(app, deps, listBillable, async ({ db, params: { providerId }, query: { from, to } }) => {
+  /** A patient with two visits is shown once. */
+  const people = (visits: readonly providerInvoices.BilledVisit[]): number =>
+    new Set(visits.map((v) => v.patient.id)).size;
+
+  add(app, deps, listBillable, async ({ db, lab, params: { providerId }, query: { from, to } }) => {
     await known(db, providerId);
     const days = { from: from ?? null, to: to ?? null };
-    const found = await providerInvoices.billable(
-      db,
-      providerId,
-      days,
-      VISITS_PER_PROVIDER_INVOICE,
-    );
-    return {
-      data: found.slice(0, VISITS_PER_PROVIDER_INVOICE).map(visit),
-      more: found.length > VISITS_PER_PROVIDER_INVOICE,
-    };
+    const most = VISITS_PER_PROVIDER_INVOICE;
+    return withinPatientLimit(db, email, lab, async () => {
+      const found = await providerInvoices.billable(db, providerId, days, most);
+      const data = found.slice(0, most);
+      const shown = people(data);
+      await patients.recordBillable(db, lab.labId, shown);
+      return { shown, answer: { data: data.map(visit), more: found.length > most } };
+    });
   });
 
   add(app, deps, createProviderInvoice, async ({ db, body }) => {
@@ -68,9 +73,21 @@ export function registerProviderBillingRoutes(
     return { data: found.map((p) => ({ ...p, status: status(p.status) })) };
   });
 
-  add(app, deps, getProviderInvoice, async ({ db, params: { providerInvoiceId } }) => {
-    const p = await providerInvoices.getProviderInvoice(db, providerInvoiceId);
-    if (!p) throw new AppError('NOT_FOUND');
+  add(app, deps, getProviderInvoice, async ({ db, lab, params: { providerInvoiceId } }) => {
+    const read = async () => {
+      const found = await providerInvoices.getProviderInvoice(db, providerInvoiceId);
+      if (!found) throw new AppError('NOT_FOUND');
+      return found;
+    };
+    // Each one counts once an hour. Opening it again is free, also at the limit.
+    const p = (await patients.providerInvoiceCounted(db, providerInvoiceId))
+      ? await read()
+      : await withinPatientLimit(db, email, lab, async () => {
+          const answer = await read();
+          const shown = people(answer.items);
+          await patients.recordProviderInvoice(db, lab.labId, answer.id, shown);
+          return { shown, answer };
+        });
     return {
       ...p,
       status: status(p.status),

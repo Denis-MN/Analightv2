@@ -50,7 +50,7 @@ export const listBillable = defineRoute({
   method: 'GET',
   path: `${PROVIDER}/billable`,
   summary:
-    "The provider's credit visits on no provider invoice yet, oldest first, 500 at most. from and to are days in the lab, both included. more: there are others, so pick fewer days. Every look is recorded (SEC-B-15).",
+    "The provider's credit visits on no provider invoice yet, oldest first, 500 at most. from and to are days in the lab, both included. more: there are others, so pick fewer days. Every look is recorded (SEC-B-15), and counts toward the 3,000 patients an hour of the patient search (SEC-C-71).",
   access: makes,
   recordsView: true,
   query: z.strictObject({ from: z.iso.date().optional(), to: z.iso.date().optional() }),
@@ -94,7 +94,7 @@ export const getProviderInvoice = defineRoute({
   method: 'GET',
   path: PROVIDER_INVOICE,
   summary:
-    'One provider invoice with each visit, its tests and prices. Never a result. Every look is recorded (SEC-B-15).',
+    'One provider invoice with each visit, its tests and prices. Never a result. Every look is recorded (SEC-B-15). Its patients count toward the 3,000 an hour, once an hour for each person (SEC-C-71).',
   access: { kind: 'lab', permission: 'billing.read' },
   recordsView: true,
   response: z.strictObject({
