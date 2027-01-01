@@ -191,6 +191,12 @@ export const FIXTURES: Readonly<Record<string, FixtureEntry>> = {
     numeric_value: 1,
     entered_by: '00000000-0000-4000-8000-000000000001',
   }),
+  // P1-15e. How far one person read.
+  'app.notification_reads': () => ({
+    user_id: randomUUID(),
+    kind: 'sent_back',
+    seen_at: '2026-01-01T00:00:00Z',
+  }),
   // P1-10a. The version above, checked, and then sent back. The suite makes them in
   // this order.
   'app.result_approvals': () => ({

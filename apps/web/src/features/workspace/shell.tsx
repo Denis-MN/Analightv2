@@ -13,6 +13,7 @@ import { AccountMenu, LabSwitcher } from './menus.js';
 import { NavLink } from './nav-link.js';
 import { PhoneBar } from './phone-bar.js';
 import { itemsOf } from './navigation.js';
+import { Notifications } from './notifications.js';
 
 export function Shell({
   labs,
@@ -81,6 +82,7 @@ export function Shell({
           />
           {/* On a computer the sidebar already has it. */}
           <p className="min-w-0 flex-1 truncate font-semibold">{!wide && lab.name}</p>
+          <Notifications />
           <button
             type="button"
             aria-label="Lock screen"

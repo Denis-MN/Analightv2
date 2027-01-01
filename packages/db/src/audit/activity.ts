@@ -152,6 +152,8 @@ export const QUIET_TABLES = [
   'invoice_documents',
   'tenant_counters',
   'daily_money_emails',
+  // How far someone read.
+  'notification_reads',
 ] as const;
 export const TOLD_TABLES = Object.keys(TABLES);
 

@@ -546,6 +546,7 @@ async function everythingIn(lab: string): Promise<unknown> {
     'app.invoice_documents',
     'app.visit_payer_changes',
     'app.daily_money_emails',
+    'app.notification_reads',
     'app.provider_invoices',
     'app.provider_invoice_items',
     'app.payment_splits',

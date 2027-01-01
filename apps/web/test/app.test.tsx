@@ -440,8 +440,9 @@ describe('lock and idle (S-06, REQ-ACC-18)', () => {
   it('stays open when asked to, and tells the API', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     await inLab();
-    const before = api.calls('GET /me').length;
     await act(() => vi.advanceTimersByTimeAsync(13 * 60_000 + 2_000));
+    // From here: a part of the page that came late may have asked once more before.
+    const before = api.calls('GET /me').length;
     act(() => {
       screen.getByRole('button', { name: 'Stay signed in' }).click();
     });

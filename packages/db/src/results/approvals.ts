@@ -79,6 +79,10 @@ const SINCE = sql`coalesce(
     WHERE a.tenant_id = r.tenant_id AND a.result_version_id = r.id),
   r.entered_at)`;
 
+/** Each test that waits for a step this person may do: its visit, and since when. */
+export const waitingSince = (step: Step, may: May): SQL =>
+  sql`SELECT o.visit_id, ${SINCE} AS at FROM ${listed(step, may)}`;
+
 /** One more than `most` visits when there are more. */
 export async function queue(tx: TenantDb, list: QueueList, may: May, most: number): Promise<Queue> {
   const count = (l: QueueList) =>
