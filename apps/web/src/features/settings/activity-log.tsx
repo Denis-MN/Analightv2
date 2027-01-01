@@ -67,7 +67,7 @@ const WORDS: Readonly<Record<ActivityEvent, string>> = {
   'trend.exported': 'Saved a trend chart',
   'report.issued': 'Issued a report',
   'invoice.price_changed': 'Changed a price or discount',
-  'invoice.sent': 'Gave out an invoice',
+  'invoice.sent': 'Printed or sent an invoice',
   'invoice.cancelled': 'Cancelled an invoice',
   'payment.recorded': 'Recorded a payment',
   'payment.voided': 'Voided a payment',
