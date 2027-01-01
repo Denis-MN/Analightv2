@@ -776,7 +776,7 @@ test('a Doctor sends a result back, and approves it once it is entered again', a
   await visit.getByRole('button', { name: /^Test Patient/ }).click();
   await approve.click();
   await expect(adminPage.getByText('Approved. Results released.')).toBeVisible();
-  await expect(adminPage.getByText('Nothing waiting. Well done.')).toBeVisible();
+  await expect(adminPage.getByText('Nothing waiting for approval.')).toBeVisible();
   await adminPage.getByRole('button', { name: 'Approved today · 1' }).click();
   await visit.getByRole('button', { name: /^Test Patient/ }).click();
   await expect(visit.getByText(/^Approved .* by Test Admin$/)).toBeVisible();
