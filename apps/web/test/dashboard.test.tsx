@@ -117,6 +117,7 @@ describe('the dashboard (W-01)', () => {
   it('shows the front desk its own tiles, and never asks about the bench', async () => {
     open('receptionist');
     expect(await tiles()).toEqual(['Patients today', 'Unpaid cash invoices', 'Bookings today', 'Cash collected today']); // prettier-ignore
+    expect(tile('Cash collected today')?.textContent).toContain('Cash payments only, to match the drawer.'); // prettier-ignore
     expect(screen.queryByText('Results released per day')).toBeNull();
     expect(api.calls(`GET ${LAB}/analytics/bench`)).toHaveLength(0);
   });

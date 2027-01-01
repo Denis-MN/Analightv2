@@ -155,7 +155,11 @@ function Tiles({
     tiles.push(<Tile key="bookings" title="Bookings today" value={String(bookings)} />);
   }
   if (cash !== null) {
-    tiles.push(<Tile key="cash" title="Cash collected today" value={priceLabel(cash)} />);
+    tiles.push(
+      <Tile key="cash" title="Cash collected today" value={priceLabel(cash)}>
+        <span className="text-small text-muted">Cash payments only, to match the drawer.</span>
+      </Tile>,
+    );
   }
   return <dl className={TILES}>{tiles.slice(0, 4)}</dl>;
 }
