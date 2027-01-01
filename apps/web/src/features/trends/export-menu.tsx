@@ -13,7 +13,7 @@ import { buttonClass } from '../../shared/ui/button.js';
 import { usePortal } from '../../shared/ui/portal.js';
 import { ErrorNote } from '../../shared/ui/surface.js';
 import { savePicture } from './picture.js';
-import { saveFile } from './save-file.js';
+import { saveFile } from '../../shared/lib/save-file.js';
 
 interface Props {
   readonly labId: string;

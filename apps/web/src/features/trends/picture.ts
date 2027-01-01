@@ -1,7 +1,7 @@
 // The chart on screen as a PNG (REQ-LAB-14). Drawn here, so no result leaves the computer on
 // the way. It copies what the page shows: each shape and its colours.
 import { TREND_HEIGHT, TREND_WIDTH } from '@labflow/contracts';
-import { saveFile } from './save-file.js';
+import { saveFile } from '../../shared/lib/save-file.js';
 
 const SCALE = 2;
 const SIDE = 24;

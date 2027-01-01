@@ -198,6 +198,19 @@ export interface InvoiceRow {
   readonly total: string;
   readonly balance: string;
 }
+/** A row of the file. No name of a patient. */
+export interface InvoiceExportRow {
+  readonly number: string;
+  readonly issued: string;
+  readonly due: string | null;
+  readonly patientNumber: string;
+  /** null: the patient. */
+  readonly provider: string | null;
+  readonly total: string;
+  readonly paid: string;
+  readonly balance: string;
+  readonly status: string;
+}
 export interface InvoiceSums {
   readonly invoiced: string;
   readonly collected: string;
@@ -208,15 +221,10 @@ export interface InvoiceSums {
 }
 
 /** Every value is bound. The words are only letters here, never a pattern (security/54). */
-export async function searchInvoices(
-  tx: TenantDb,
-  search: InvoiceSearch,
-  perPage: number,
-): Promise<{
-  readonly found: readonly InvoiceRow[];
-  readonly total: number;
-  readonly sums: InvoiceSums;
-}> {
+function matching(search: Omit<InvoiceSearch, 'page'>): {
+  readonly matches: SQL;
+  readonly only: SQL;
+} {
   const words = search.term.split(/\s+/).filter(Boolean);
   const { issued } = search;
   const where = [sql`true`];
@@ -240,7 +248,7 @@ export async function searchInvoices(
   }
   // OFFSET 0: the day is worked out once, not for every invoice. Five times faster (REQ-NFR-01).
   const matches = sql`
-    SELECT n.id, n.invoice_number, n.issue_date, n.created_at, n.total, n.amount_paid,
+    SELECT n.id, n.invoice_number, n.issue_date, n.due_date, n.created_at, n.total, n.amount_paid,
            n.payment_mode, n.bill_to_provider_id, i.id IS NOT NULL AS billed,
            i.provider_invoice_id, p.id AS patient_id, p.patient_number, p.full_name,
            app.invoice_status(n, t.today) AS status,
@@ -253,6 +261,19 @@ export async function searchInvoices(
        AND i.invoice_id = n.id AND i.live
      WHERE ${sql.join(where, sql` AND `)}`;
   const only = search.status === null ? sql`true` : sql`f.status = ${search.status}`;
+  return { matches, only };
+}
+
+export async function searchInvoices(
+  tx: TenantDb,
+  search: InvoiceSearch,
+  perPage: number,
+): Promise<{
+  readonly found: readonly InvoiceRow[];
+  readonly total: number;
+  readonly sums: InvoiceSums;
+}> {
+  const { matches, only } = matching(search);
   const money = (of: SQL, when: SQL) =>
     sql`(coalesce(sum(${of}) FILTER (WHERE ${when}), 0)::numeric(18, 2))::text`;
   const cash = sql`f.payment_mode = 'cash'`;
@@ -288,6 +309,28 @@ export async function searchInvoices(
   const [all] = summed;
   if (!all) throw new Error('A count always has a row');
   return { found: found.map((r) => r.invoice), ...all };
+}
+
+/** As the list, for a file. One more than `most` rows when there are more. */
+export async function exportInvoices(
+  tx: TenantDb,
+  search: Omit<InvoiceSearch, 'page'>,
+  most: number,
+): Promise<readonly InvoiceExportRow[]> {
+  const { matches, only } = matching(search);
+  const { rows } = await tx.execute<{ line: InvoiceExportRow }>(
+    sql`SELECT jsonb_build_object(
+                 'number', f.invoice_number, 'issued', f.issue_date, 'due', f.due_date,
+                 'patientNumber', f.patient_number, 'provider', b.name,
+                 'total', f.total::text, 'paid', f.amount_paid::text,
+                 'balance', f.balance::numeric(14, 2)::text, 'status', f.status) AS line
+          FROM (${matches}) f
+          LEFT JOIN app.providers b ON b.id = f.bill_to_provider_id
+         WHERE ${only}
+         ORDER BY f.issue_date DESC, f.created_at DESC, f.id
+         LIMIT ${most + 1}`,
+  );
+  return rows.map((r) => r.line);
 }
 
 /** Why nothing was written. After any of them the transaction can't go on. */

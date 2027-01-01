@@ -21,7 +21,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { makeClient } from '../src/app/client.js';
 import { makeRouter } from '../src/app/router.js';
 import { savePicture } from '../src/features/trends/picture.js';
-import { saveFile } from '../src/features/trends/save-file.js';
+import { saveFile } from '../src/shared/lib/save-file.js';
 import { yearsAgo } from '../src/features/trends/trends-card.js';
 import type { Trend, TrendPoint } from '../src/shared/data/trends.js';
 import { setCsrfToken } from '../src/shared/lib/api.js';
@@ -136,7 +136,7 @@ describe('where everything goes', () => {
   });
 });
 
-vi.mock('../src/features/trends/save-file.js', () => ({ saveFile: vi.fn() }));
+vi.mock('../src/shared/lib/save-file.js', () => ({ saveFile: vi.fn() }));
 vi.mock('../src/features/trends/picture.js', () => ({
   savePicture: vi.fn(() => Promise.resolve()),
 }));

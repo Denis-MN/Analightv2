@@ -1,5 +1,5 @@
 // W-14: every patient invoice, and every provider invoice. REQ-FIN-01, REQ-FIN-02, REQ-FIN-03, SEC-B-06, SEC-C-51.
-import { INVOICE_STATUSES, INVOICES_PER_PAGE } from '@labflow/contracts';
+import { exportInvoices, INVOICE_STATUSES, INVOICES_PER_PAGE } from '@labflow/contracts';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -12,12 +12,14 @@ import { priceLabel, type ActiveLab } from '../../shared/data/catalogue.js';
 import { allProviderInvoicesQuery } from '../../shared/data/provider-billing.js';
 import { providersQuery } from '../../shared/data/providers.js';
 import { INVOICE_STATUS } from '../../shared/data/visits.js';
+import { call } from '../../shared/lib/api.js';
 import { FIRST_DAY, isDay } from '../../shared/lib/days.js';
 import { useCleared, useSettled, useTitle, useWide } from '../../shared/lib/hooks.js';
 import { dayOf } from '../../shared/lib/labels.js';
 import { actionError } from '../../shared/lib/step-up.js';
 import { Button, buttonClass } from '../../shared/ui/button.js';
 import { Field, SelectField } from '../../shared/ui/field.js';
+import { ExportButton } from '../../shared/ui/export-button.js';
 import { Tile } from '../../shared/ui/tile.js';
 import { Badge, ErrorNote, textLink, WarnNote } from '../../shared/ui/surface.js';
 import { ProviderInvoiceList } from './provider-invoice-list.js';
@@ -141,7 +143,7 @@ function PatientInvoices({
   const providers = useQuery({ ...providersQuery(lab.id), enabled: seesProviders }).data ?? [];
   const { status, payment, provider, when, from, to } = form;
   const between = when === 'pick' && isDay(from) && isDay(to) && from <= to;
-  const search: InvoiceSearch = {
+  const filters = {
     // Cleared at once, typed after a pause.
     term: form.typed === '' ? '' : term,
     status: INVOICE_STATUSES.find((s) => s === status) ?? null,
@@ -152,8 +154,8 @@ function PatientInvoices({
       : when === 'day' || when === 'week' || when === 'month'
         ? { kind: 'this', period: when }
         : null,
-    page,
-  };
+  } satisfies InvoiceSearch;
+  const search: InvoiceSearch = { ...filters, page };
   /** A new question starts at the first page. */
   const ask = (field: keyof typeof NONE) => (e: { target: { value: string } }) => {
     setForm({ ...form, [field]: e.target.value });
@@ -229,6 +231,11 @@ function PatientInvoices({
             Clear filters
           </Button>
         )}
+        <ExportButton
+          name="invoices"
+          disabled={lab.status === 'suspended'}
+          ask={() => call(exportInvoices, { params: { labId: lab.id }, body: filters })}
+        />
       </section>
       {!cleared &&
         (when === 'pick' && !between ? (

@@ -160,6 +160,8 @@ export const TOLD_TABLES = Object.keys(TABLES);
 /** Events that are no change to a row. The first that fits. */
 const ACTIONS = [
   { event: 'trend.exported', when: (e: SQL) => sql`${e}.action = 'export.trend'` },
+  { event: 'invoices.exported', when: (e: SQL) => sql`${e}.action = 'export.invoices'` },
+  { event: 'activity.exported', when: (e: SQL) => sql`${e}.action = 'export.activity'` },
   {
     event: 'patient.limit_reached',
     when: (e: SQL) => sql`${e}.action = 'read.patient_limit_reached'`,
@@ -315,9 +317,10 @@ const listOf = (values: readonly string[], type: SQL): SQL =>
     sql`, `,
   )})`;
 
-/** Lines read at a time, and how often before a page is given as it is. */
+/** Lines read at a time. */
 const BATCH = 500;
-const BATCHES = 20;
+/** How often, before a page is given as it is. A file may take longer than a page. */
+const batchesFor = (most: number): number => Math.max(20, Math.ceil(most / 50));
 
 interface Group {
   readonly id: string;
@@ -353,9 +356,10 @@ export async function searchActivity(
   if (events.length === 0) return nothing;
   if ((membershipId !== null && who === null) || (before !== null && at === null)) return nothing;
 
+  const batches = batchesFor(most);
   const groups = new Map<string, Group>();
   let next: string | null = null;
-  for (let batch = 0; batch < BATCHES && next === null; batch += 1) {
+  for (let batch = 0; batch < batches && next === null; batch += 1) {
     const found = await rows(
       tx,
       sql`SELECT e.id::text AS id, e.occurred_at::text AS at, e.request_id, ${eventOf(sql`e`)} AS event
@@ -382,7 +386,7 @@ export async function searchActivity(
     }
     if (found.length < BATCH) break;
     // Given as it is. The next page goes on from here.
-    if (batch === BATCHES - 1) next = id;
+    if (batch === batches - 1) next = id;
   }
   if (groups.size === 0) return { ...nothing, next };
 

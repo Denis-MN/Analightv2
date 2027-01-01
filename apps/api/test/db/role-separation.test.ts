@@ -243,6 +243,8 @@ const SAMPLES: Readonly<Record<string, () => readonly Sample[]>> = {
   getDashboardLists: () => [{}],
   getWaitingApprovals: () => [{}],
   getNotifications: () => [{}],
+  exportInvoices: () => [{ body: {} }],
+  exportActivity: () => [{ body: { from: '2030-01-01', to: '2030-01-31', views: true } }],
   readNotifications: () => [
     { body: { upTo: [{ kind: 'sent_back', at: '2030-01-01T00:00:00.000Z' }] } },
   ],

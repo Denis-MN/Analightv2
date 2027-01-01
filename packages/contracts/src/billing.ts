@@ -142,6 +142,21 @@ export const INVOICES_PER_PAGE = 25;
 /** Sums of many invoices. */
 const sum = z.string().regex(/^\d{1,16}\.\d{2}$/);
 
+export const invoiceFilters = {
+  term: z.string().trim().max(100).default(''),
+  status: z.enum(INVOICE_STATUSES).nullable().default(null),
+  payment: z.enum(['cash', 'credit']).nullable().default(null),
+  providerId: z.uuid().nullable().default(null),
+  /** The day it was issued, in the lab's own days. A week starts on Monday. */
+  issued: z
+    .discriminatedUnion('kind', [
+      z.strictObject({ kind: z.literal('this'), period: z.enum(['day', 'week', 'month']) }),
+      z.strictObject({ kind: z.literal('between'), from: z.iso.date(), to: z.iso.date() }),
+    ])
+    .nullable()
+    .default(null),
+};
+
 export const searchInvoices = defineRoute({
   id: 'searchInvoices',
   method: 'POST',
@@ -152,18 +167,7 @@ export const searchInvoices = defineRoute({
   reads: true,
   recordsItself: true,
   body: z.strictObject({
-    term: z.string().trim().max(100).default(''),
-    status: z.enum(INVOICE_STATUSES).nullable().default(null),
-    payment: z.enum(['cash', 'credit']).nullable().default(null),
-    providerId: z.uuid().nullable().default(null),
-    /** The day it was issued, in the lab's own days. A week starts on Monday. */
-    issued: z
-      .discriminatedUnion('kind', [
-        z.strictObject({ kind: z.literal('this'), period: z.enum(['day', 'week', 'month']) }),
-        z.strictObject({ kind: z.literal('between'), from: z.iso.date(), to: z.iso.date() }),
-      ])
-      .nullable()
-      .default(null),
+    ...invoiceFilters,
     page: z.number().int().min(1).max(10_000).default(1),
   }),
   response: z.strictObject({

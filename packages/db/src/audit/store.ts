@@ -30,7 +30,8 @@ async function insertEvent(
 }
 
 /**
- * Seconds until this person may take a trend out again: `most` an hour (security/65). Read
+ * Seconds until this person may take something out again: `most` an hour, of every kind
+ * together (security/65, security/70). Read
  * from the log, so what is counted is what is recorded. One at a time for each person.
  */
 export async function exportWait(tx: TenantDb, most: number): Promise<number> {
@@ -42,7 +43,7 @@ export async function exportWait(tx: TenantDb, most: number): Promise<number> {
     sql`SELECT greatest(1, ceil(extract(epoch FROM
                  e.occurred_at + interval '1 hour' - clock_timestamp())))::int AS wait
           FROM audit.audit_events e
-         WHERE e.tenant_id = app.current_tenant_id() AND e.action = 'export.trend'
+         WHERE e.tenant_id = app.current_tenant_id() AND e.action LIKE 'export.%'
            AND e.actor_user_id = app.current_user_id()
            AND e.occurred_at > clock_timestamp() - interval '1 hour'
          ORDER BY e.occurred_at DESC OFFSET ${most - 1} LIMIT 1`,
