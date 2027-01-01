@@ -10,6 +10,7 @@ import {
   type getInvoice,
   type getMoneyCheck,
   type downloadProviderInvoice,
+  type getFinanceOverview,
   type getProviderActivity,
   type getProviderBalances,
   type getProviderInvoice,
@@ -107,12 +108,22 @@ async function withProvider() {
   };
   const cancel = (id: string, as = finance, mfaAge = 0) =>
     call(as, 'POST', at(`provider-invoices/${id}/cancel`), { reason }, undefined, mfaAge);
+  /** As if it was issued that many days ago. It is due 45 days after. */
+  const age = async (id: string, days: number) => {
+    const rules = (on: SQL) => asOwner(lab.lab, sql`ALTER TABLE app.provider_invoices ${on} TRIGGER USER`); // prettier-ignore
+    await rules(sql`DISABLE`);
+    try {
+      await asOwner(lab.lab, sql`UPDATE app.provider_invoices SET issue_date = issue_date - ${days}::int, due_date = due_date - ${days}::int WHERE id = ${id}`); // prettier-ignore
+    } finally {
+      await rules(sql`ENABLE`);
+    }
+  };
   /** As the API's own role. */
   const as = (query: SQL) =>
     db.withTenant({ tenantId: lab.lab, userId: finance, requestId: 'test-app' }, (tx) =>
       tx.execute(query),
     );
-  return { ...lab, finance, providerId, addProvider, visitOf, visit, at, billable, create, created, get, cancel, as }; // prettier-ignore
+  return { ...lab, finance, providerId, addProvider, visitOf, visit, at, billable, create, created, get, cancel, age, as }; // prettier-ignore
 }
 const ids = (visits: readonly Visit[]) => visits.map((v) => v.invoiceId);
 /** The rule that refused, wherever drizzle put it. */
@@ -784,6 +795,147 @@ describe('its PDF (P1-13d, REQ-PRV-05, REQ-FIN-08)', () => {
   });
 });
 
+describe('the Finance overview (P1-15a, REQ-DSH-02)', () => {
+  async function opened() {
+    const t = await withProvider();
+    const overview = async (as = t.finance) => {
+      const r = await call(as, 'GET', t.at('analytics/finance'));
+      expect(r.statusCode, r.body).toBe(200);
+      return r.json<ResponseOf<typeof getFinanceOverview>>();
+    };
+    const pay = async (path: string, amount: string, days: number, more: object) => {
+      const r = await call(t.finance, 'POST', t.at(`${path}/payments`), {
+        amount, method: 'cash', reference: null, paidOn: daysAgo(days), ...more,
+      }, key()); // prettier-ignore
+      expect(r.statusCode, r.body).toBe(201);
+      return r.json<{ id: string }>().id;
+    };
+    /** A cash visit of 100.00, its invoice as if it was made that many days ago. */
+    const cash = async (days = 0): Promise<string> => {
+      const v = await t.visitOf(await t.order([t.itemId]));
+      const rule = (on: SQL) => asOwner(t.lab, sql`ALTER TABLE app.invoices ${on} TRIGGER invoice_payer`); // prettier-ignore
+      await rule(sql`DISABLE`);
+      try {
+        await asOwner(t.lab, sql`UPDATE app.invoices SET issue_date = issue_date - ${days}::int, due_date = due_date - ${days}::int WHERE id = ${v.invoice.id}`); // prettier-ignore
+      } finally {
+        await rule(sql`ENABLE`);
+      }
+      return v.invoice.id;
+    };
+    return { ...t, overview, pay, cash };
+  }
+
+  it('is all zeros in a new lab', async () => {
+    const t = await opened();
+    const now = await t.overview();
+    expect(now).toMatchObject({
+      today: daysAgo(0),
+      collected: { today: '0.00', paymentsToday: 0, week: '0.00', weekChange: null },
+      patients: { owed: '0.00', invoices: 0 },
+      providers: { owed: '0.00', overdueInvoices: 0 },
+      notBilled: { total: '0.00', visits: 0, providers: 0 },
+      overdue: { invoices: 0, longest: [] },
+    });
+    expect(now.days).toHaveLength(90);
+    expect(now.days[0]?.date).toBe(daysAgo(89));
+    expect(now.days[89]).toEqual({ date: daysAgo(0), collected: '0.00' });
+    expect(now.periods.map((p) => [p.days, p.collected])).toEqual([[7, '0.00'], [30, '0.00'], [90, '0.00']]); // prettier-ignore
+  });
+
+  it('adds up every payment by its day, and no voided one', async () => {
+    const t = await opened();
+    const [a, b] = [await t.cash(100), await t.cash(100)];
+    await t.pay(`invoices/${a}`, '40', 0, {});
+    await t.pay(`invoices/${a}`, '10', 6, { method: 'card', reference: 'TST-1' });
+    await t.pay(`invoices/${b}`, '5', 7, { method: 'mpesa', reference: 'TST0000001' });
+    await t.pay(`invoices/${b}`, '3', 89, {});
+    await t.pay(`invoices/${b}`, '2', 90, {});
+    const gone = await t.pay(`invoices/${b}`, '50', 0, {});
+    expect((await call(t.finance, 'POST', t.at(`payments/${gone}/void`), { reason })).statusCode).toBe(204); // prettier-ignore
+    const bill = await t.created([(await t.visit()).invoiceId]);
+    await t.pay(`provider-invoices/${bill}`, '30', 0, { method: 'cheque', reference: 'TST-2', split: null }); // prettier-ignore
+
+    const now = await t.overview();
+    expect(now.collected).toMatchObject({ today: '70.00', paymentsToday: 2 });
+    expect(now.periods).toEqual([
+      { days: 7, collected: '80.00', methods: { cash: '40.00', card: '10.00', mpesa: '0.00', bank: '30.00' } },
+      { days: 30, collected: '85.00', methods: { cash: '40.00', card: '10.00', mpesa: '5.00', bank: '30.00' } },
+      { days: 90, collected: '88.00', methods: { cash: '43.00', card: '10.00', mpesa: '5.00', bank: '30.00' } },
+    ]); // prettier-ignore
+    expect(now.days.filter((d) => d.collected !== '0.00')).toEqual([
+      { date: daysAgo(89), collected: '3.00' },
+      { date: daysAgo(7), collected: '5.00' },
+      { date: daysAgo(6), collected: '10.00' },
+      { date: daysAgo(0), collected: '70.00' },
+    ]);
+    // The week starts on Monday, and is held against the same days of the one before.
+    const monday = (new Date(`${daysAgo(0)}T00:00:00Z`).getUTCDay() + 6) % 7;
+    const week = monday === 6 ? 80 : 70;
+    const before = 5; // A week ago to the day.
+    expect(now.collected.week).toBe(`${String(week)}.00`);
+    expect(now.collected.weekChange).toBe(Math.round(((week - before) * 100) / before));
+  });
+
+  it('owes what the lists say, and has the longest overdue first', async () => {
+    const t = await opened();
+    await t.cash();
+    const [late, later] = [await t.cash(60), await t.cash(70)];
+    await t.pay(`invoices/${later}`, '25', 0, {});
+    const paid = await t.cash(80);
+    await t.pay(`invoices/${paid}`, '100', 0, {});
+    await call(t.finance, 'POST', t.at(`invoices/${await t.cash(90)}/cancel`), { reason });
+    const other = await t.addProvider('Test Provider 2');
+    await t.visit();
+    await t.visit(0, other);
+    const bill = await t.created([(await t.visit()).invoiceId]);
+    await t.age(bill, 200);
+
+    const now = await t.overview();
+    const list = await call(t.finance, 'POST', t.at('invoices/search'), {
+      term: '', status: null, payment: null, providerId: null, issued: null, page: 1,
+    }); // prettier-ignore
+    expect(list.statusCode, list.body).toBe(200);
+    const { sums } = list.json<ResponseOf<typeof searchInvoices>>();
+    expect(now.patients).toEqual({ owed: sums.owedByPatients, invoices: 3 });
+    expect(now.patients.owed).toBe('275.00');
+    expect(now.notBilled).toEqual({ total: '200.00', visits: 2, providers: 2 });
+    expect(now.notBilled.total).toBe(sums.onCredit);
+    expect(now.providers).toEqual({ owed: '100.00', overdueInvoices: 1 });
+    expect(now.overdue.invoices).toBe(sums.overdue + 1);
+    expect(now.overdue.longest.map((o) => [o.kind, o.id, o.owedBy, o.balance])).toEqual([
+      ['provider', bill, 'Test Provider 1', '100.00'],
+      ['patient', later, 'TST-0001', '75.00'],
+      ['patient', late, 'TST-0001', '100.00'],
+    ]);
+    expect(now.overdue.longest[0]).toMatchObject({ providerId: t.providerId, daysOverdue: 155 });
+    // Ids and sums only (REQ-ACC-23, SEC-B-06).
+    const [person] = await asOwner(t.lab, sql`SELECT full_name FROM app.patients`);
+    expect(JSON.stringify(now)).not.toContain(String(person?.['full_name']));
+  });
+
+  it('names no provider to someone who may not see them, and is closed to the rest', async () => {
+    const t = await opened();
+    const tech = await join(t.lab, 'lab_technician');
+    expect((await call(tech, 'GET', t.at('analytics/finance'))).statusCode).toBe(403);
+    await t.cash(60);
+    const bill = await t.created([(await t.visit()).invoiceId]);
+    await t.age(bill, 200);
+    await asOwner(
+      t.lab,
+      sql`INSERT INTO app.membership_permission_grants
+            (tenant_id, membership_id, permission, reason, granted_by)
+          SELECT tenant_id, id, 'analytics.financial', ${reason}, ${t.finance}
+            FROM app.memberships WHERE user_id = ${tech}`,
+    );
+    expect((await t.overview(tech)).overdue.longest).toMatchObject([
+      { kind: 'provider', id: bill, owedBy: null, providerId: null },
+      { kind: 'patient', owedBy: 'TST-0001' },
+    ]);
+    const other = await withProvider();
+    expect((await call(other.finance, 'GET', t.at('analytics/finance'))).statusCode).toBe(404);
+  });
+});
+
 describe('what providers owe and did (P1-13g, REQ-PRV-07)', () => {
   async function busy() {
     const t = await withProvider();
@@ -791,16 +943,6 @@ describe('what providers owe and did (P1-13g, REQ-PRV-07)', () => {
       call(t.finance, 'POST', t.at(`provider-invoices/${id}/payments`), {
         amount, method: 'cheque', reference: `TST-${randomUUID().slice(0, 8)}`, paidOn, split: null,
       }, key()); // prettier-ignore
-    /** As if it was issued that many days ago. It is due 45 days after. */
-    const age = async (id: string, days: number) => {
-      const rules = (on: SQL) => asOwner(t.lab, sql`ALTER TABLE app.provider_invoices ${on} TRIGGER USER`); // prettier-ignore
-      await rules(sql`DISABLE`);
-      try {
-        await asOwner(t.lab, sql`UPDATE app.provider_invoices SET issue_date = issue_date - ${days}::int, due_date = due_date - ${days}::int WHERE id = ${id}`); // prettier-ignore
-      } finally {
-        await rules(sql`ENABLE`);
-      }
-    };
     const activity = async (from: number, to = 0, as = t.finance) => {
       const r = await call(as, 'GET', t.at(`providers/${t.providerId}/activity?from=${daysAgo(from)}&to=${daysAgo(to)}`)); // prettier-ignore
       expect(r.statusCode, r.body).toBe(200);
@@ -810,7 +952,7 @@ describe('what providers owe and did (P1-13g, REQ-PRV-07)', () => {
       (await call(t.finance, 'GET', t.at('provider-balances'))).json<
         ResponseOf<typeof getProviderBalances>
       >();
-    return { ...t, pay, age, activity, balances };
+    return { ...t, pay, activity, balances };
   }
 
   it('adds up to the invoices and the payments of the period', async () => {

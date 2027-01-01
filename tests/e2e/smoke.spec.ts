@@ -1169,6 +1169,20 @@ test('a visit on credit is billed to its provider, who pays in two parts (REQ-PR
   await fitsPhones();
 });
 
+test('the finance overview has the money of today (REQ-DSH-02)', async () => {
+  const main = adminPage.getByRole('navigation', { name: 'Main' });
+  await main.getByRole('link', { name: 'Finance', exact: true }).click();
+  // What the provider paid. The patient's own payment was voided before that.
+  await expect(adminPage.getByText('Collected today').locator('..')).toContainText('KES 1,8002 payments'); // prettier-ignore
+  await expect(adminPage.getByRole('group', { name: /^Collected per day\. Highest: / })).toBeVisible(); // prettier-ignore
+  await expect(adminPage.getByText('Nothing is overdue.')).toBeVisible();
+  await adminPage.getByRole('button', { name: '90 days' }).click();
+  await fitsPhones();
+  // The longest menu, on a low screen: its last page is still in reach.
+  await main.getByRole('link', { name: 'Lab settings' }).click();
+  await expect(adminPage).toHaveURL(/\/settings\//);
+});
+
 test('a lab without a separate approval: the Doctor opts in, results are released, the Doctor withdraws', async () => {
   // The lab's own name for the Doctor, chosen earlier (REQ-ACC-22).
   const none = adminPage.getByRole('radio', { name: 'No separate approval' });

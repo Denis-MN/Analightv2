@@ -33,6 +33,7 @@ export function NavLink({ item, labSlug }: { readonly item: NavItem; readonly la
         <Link
           to={`/l/$labSlug/${pathOf(item)}` as '/l/$labSlug/dashboard'}
           params={{ labSlug }}
+          activeOptions={{ exact: item.exact === true }}
           // Focus from the keyboard shows the name. Focus left by a touch or a click doesn't.
           onFocus={(e) => {
             if (!e.currentTarget.matches(':focus-visible')) e.preventDefault();
