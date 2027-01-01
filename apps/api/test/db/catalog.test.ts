@@ -170,6 +170,10 @@ afterAll(async () => {
   await ownerDb.close();
 });
 
+/** What emails say, without the clock and the made-up address: either can hold any digits. */
+const told = (sent: readonly object[]): string =>
+  JSON.stringify(sent.map((m) => ({ ...m, at: null, to: null })));
+
 describe('tests (REQ-CAT-01, REQ-CAT-02)', () => {
   it('keeps a test as typed, and lists it with its price', async () => {
     const { admin, url, add, categoryId } = await setUp();
@@ -441,7 +445,7 @@ describe('importing a CSV file (REQ-CAT-06, D-110)', () => {
         prices: 2,
         item: null,
       });
-      expect(JSON.stringify(m)).not.toMatch(/TST-|Synthetic|250|300/);
+      expect(told([m])).not.toMatch(/TST-|Synthetic|250|300/);
     }
   });
 
@@ -602,7 +606,7 @@ describe('who may change what (REQ-ACC-24, REQ-CMP-01)', () => {
     expect(identity.email.sent.slice(from)).toMatchObject([
       { kind: 'prices_changed', to: emailOf(admin), prices: 1, item: { code: 'TST-1' } },
     ]);
-    expect(JSON.stringify(identity.email.sent.slice(from))).not.toMatch(/1[67]00/);
+    expect(told(identity.email.sent.slice(from))).not.toMatch(/1[67]00/);
 
     // One email for this person's changes in an hour (security/42). Each is audited.
     const sent = () => identity.email.sent.length - from;

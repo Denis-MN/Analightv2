@@ -160,7 +160,9 @@ test('an admin picks a lab and must turn on two-step sign in first', async () =>
   await adminPage.getByLabel("I've saved them somewhere safe").check();
   await adminPage.getByRole('button', { name: 'Done' }).click();
   await expect(adminPage).toHaveURL(new RegExp(`/l/${world.labA.slug}/dashboard$`));
-  await expect(adminPage.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+  await expect(
+    adminPage.getByRole('heading', { name: /^Good (morning|afternoon|evening), / }),
+  ).toBeVisible();
 });
 
 test('the session cookie is as designed (architecture/21 section 3)', async () => {
@@ -175,7 +177,9 @@ test('the session cookie is as designed (architecture/21 section 3)', async () =
 
 test('an invite is emailed by the worker, and its link opens', async ({ browser, request }) => {
   const invited = `invited-${world.run}@example.test`;
-  await adminPage.getByRole('link', { name: 'Staff' }).click();
+  // A new lab has the card as well as the menu.
+  await expect(adminPage.getByRole('heading', { name: 'Get started' })).toBeVisible();
+  await adminPage.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Staff' }).click(); // prettier-ignore
   await expect(adminPage.getByRole('heading', { name: 'Staff', level: 1 })).toBeVisible();
   await adminPage.getByRole('button', { name: /^Invite/ }).first().click(); // prettier-ignore
   const dialog = adminPage.getByRole('dialog');
@@ -1028,6 +1032,9 @@ test('the invoice list adds up, and the words stay out of the address (REQ-FIN-0
 test('a Lab Admin sees what took money off the books today (D-125)', async () => {
   const main = adminPage.getByRole('navigation', { name: 'Main' });
   await main.getByRole('link', { name: 'Dashboard' }).click();
+  // One patient, one test that is out, and nothing waits (REQ-DSH-01).
+  await expect(adminPage.getByText('Patients today').locator('..')).toContainText('1');
+  await expect(adminPage.getByRole('group', { name: /^Results released per day\. Highest: / })).toBeVisible(); // prettier-ignore
   await expect(
     adminPage.getByRole('heading', { name: "Today's voids, write offs and cancellations" }),
   ).toBeVisible();
@@ -1326,7 +1333,9 @@ test('one lab can never reach another', async ({ page }) => {
   await signIn(page, world.outsider);
   await expect(page).toHaveURL(new RegExp(`/l/${world.labB.slug}/dashboard$`));
   await page.goto(`/l/${world.labA.slug}/dashboard`);
-  await expect(page.getByRole('heading', { name: 'Dashboard' })).toHaveCount(0);
+  await expect(
+    page.getByRole('heading', { name: /^Good (morning|afternoon|evening), / }),
+  ).toHaveCount(0);
   await expect(page.getByText(world.labA.name)).toHaveCount(0);
   // Asked directly, the API doesn't even say the lab exists.
   for (const path of ASKED) {
