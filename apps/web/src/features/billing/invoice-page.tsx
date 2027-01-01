@@ -197,7 +197,21 @@ function Loaded({
           {n.providerInvoice && (
             <p className="text-muted">
               On provider invoice{' '}
-              <span className="font-mono">{n.providerInvoice.invoiceNumber}</span>
+              {n.billTo ? (
+                <Link
+                  to="/l/$labSlug/finance/providers/$providerId/invoices/$prvId"
+                  params={{
+                    labSlug,
+                    providerId: n.billTo.providerId,
+                    prvId: n.providerInvoice.id,
+                  }}
+                  className={`font-mono ${textLink}`}
+                >
+                  {n.providerInvoice.invoiceNumber}
+                </Link>
+              ) : (
+                <span className="font-mono">{n.providerInvoice.invoiceNumber}</span>
+              )}
             </p>
           )}
           {n.payerChanged && (
@@ -267,7 +281,9 @@ function Loaded({
       {open?.kind === 'payer' && (
         <PayerDialog labId={labId} invoice={n} seesProviders={seesProvider} onClose={close} />
       )}
-      {open?.kind === 'void' && <VoidDialog {...dialog} payment={open.payment} />}
+      {open?.kind === 'void' && (
+        <VoidDialog {...dialog} payment={open.payment} method={METHOD[open.payment.method].label} />
+      )}
       {open?.kind === 'cancel' && <CancelInvoiceDialog {...dialog} number={n.invoiceNumber} />}
     </>
   );
