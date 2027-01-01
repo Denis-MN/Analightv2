@@ -406,6 +406,8 @@ const SEARCHED_INVOICES = 'read.search_invoices';
 /** So do a provider's visits to bill, and a provider invoice (security/60). */
 const BILLABLE = 'read.list_billable_patients';
 const PROVIDER_INVOICE = 'read.provider_invoice_patients';
+/** And the patients a provider pays for. */
+const PROVIDER_PATIENTS = 'read.list_provider_patients';
 const COUNTED_INVOICE = 'read.provider_invoice_counted';
 const LIMIT_REACHED = 'read.patient_limit_reached';
 
@@ -434,7 +436,8 @@ export async function shownLastHour(
          WHERE e.entity_type = 'lab' AND e.entity_id = app.current_tenant_id()
            AND e.occurred_at > now() - interval '1 hour'
            AND e.action IN (${SEARCHED}, ${PAST_BOOKINGS}, ${PAST_WORKLIST}, ${SEARCHED_REPORTS},
-                            ${SEARCHED_INVOICES}, ${BILLABLE}, ${PROVIDER_INVOICE})
+                            ${SEARCHED_INVOICES}, ${BILLABLE}, ${PROVIDER_INVOICE},
+                            ${PROVIDER_PATIENTS})
            AND e.actor_user_id = app.current_user_id()`,
   );
   return {
@@ -481,6 +484,14 @@ export const recordInvoiceSearch = (
 /** How many patients a provider's visits to bill showed (security/60). */
 export const recordBillable = (tx: TenantDb, labId: string, shown: number) =>
   recordRead(tx, { action: BILLABLE, entityType: 'lab', entityId: labId, counts: { shown } });
+
+export const recordProviderPatients = (tx: TenantDb, labId: string, shown: number) =>
+  recordRead(tx, {
+    action: PROVIDER_PATIENTS,
+    entityType: 'lab',
+    entityId: labId,
+    counts: { shown },
+  });
 
 /** This person already opened it in the last hour, and it counted then (security/60). */
 export async function providerInvoiceCounted(tx: TenantDb, id: string): Promise<boolean> {

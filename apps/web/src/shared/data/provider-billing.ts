@@ -6,6 +6,7 @@ import {
   getProviderInvoice,
   listBillable,
   listProviderInvoices,
+  listProviderPatients,
   type AnswerOf,
   type PROVIDER_INVOICE_STATUSES,
   type ProviderPaymentMethod,
@@ -19,6 +20,7 @@ export type ProviderInvoiceRow = AnswerOf<typeof listProviderInvoices>['data'][n
 export type ProviderBalances = AnswerOf<typeof getProviderBalances>;
 export type ProviderActivity = AnswerOf<typeof getProviderActivity>;
 export type BillableVisit = AnswerOf<typeof listBillable>['data'][number];
+export type Dates = Readonly<Record<'from' | 'to', string>>;
 /** from and to, when someone picked them. */
 export type Days = Readonly<Record<string, string>>;
 
@@ -38,11 +40,14 @@ export const providerBalancesQuery = (labId: string) =>
     queryKey: [...billingKey(labId), 'provider-balances'],
     queryFn: () => call(getProviderBalances, { params: { labId } }),
   });
-export const providerActivityQuery = (
-  labId: string,
-  providerId: string,
-  days: { readonly from: string; readonly to: string },
-) =>
+/** Patient names: counted too, and never useKept(). */
+export const providerPatientsQuery = (labId: string, providerId: string, days: Dates) =>
+  queryOptions({
+    queryKey: [...billingKey(labId), 'provider-patients', providerId, days],
+    queryFn: () => call(listProviderPatients, { params: { labId, providerId }, query: days }),
+    staleTime: 60_000,
+  });
+export const providerActivityQuery = (labId: string, providerId: string, days: Dates) =>
   queryOptions({
     queryKey: [...billingKey(labId), 'provider-activity', providerId, days],
     queryFn: () => call(getProviderActivity, { params: { labId, providerId }, query: days }),

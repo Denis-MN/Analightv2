@@ -70,6 +70,35 @@ export async function providerBalances(tx: TenantDb): Promise<ProviderBalances> 
   return r.answer;
 }
 
+export interface ProviderPatient {
+  readonly id: string;
+  readonly patientNumber: string;
+  readonly fullName: string;
+  readonly visits: number;
+  readonly amount: string;
+}
+/** Whose visits it pays for in the period, most money first. most + 1 at most. */
+export async function providerPatients(
+  tx: TenantDb,
+  providerId: string,
+  { from, to }: { readonly from: string; readonly to: string },
+  most: number,
+): Promise<ProviderPatient[]> {
+  const { rows } = await tx.execute<{ patient: ProviderPatient }>(
+    sql`SELECT jsonb_build_object('id', p.id, 'patientNumber', p.patient_number,
+                 'fullName', p.full_name, 'visits', count(*),
+                 'amount', sum(n.total)::numeric(18, 2)::text) AS patient
+          FROM app.invoices n
+          JOIN app.visits v ON v.tenant_id = n.tenant_id AND v.id = n.visit_id
+          JOIN app.patients p ON p.tenant_id = v.tenant_id AND p.id = v.patient_id
+         WHERE ${ON_CREDIT} AND n.bill_to_provider_id = ${providerId}
+           AND n.issue_date BETWEEN ${from}::date AND ${to}::date
+         GROUP BY p.id, p.patient_number, p.full_name
+         ORDER BY sum(n.total) DESC, p.patient_number LIMIT ${most + 1}`,
+  );
+  return rows.map((r) => r.patient);
+}
+
 export interface ProviderActivity {
   readonly today: string;
   readonly patients: number;

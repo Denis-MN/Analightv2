@@ -1,5 +1,4 @@
 // The money of one provider, under its account (W-34). REQ-PRV-04, REQ-PRV-05.
-// Its patients come later in P1-13.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -11,15 +10,20 @@ import {
   pickedKey,
   PROVIDER_INVOICE_STATUS,
   providerInvoicesQuery,
+  providerPatientsQuery,
   visitsLabel,
+  type BillableVisit,
+  type Dates,
   type ProviderInvoiceRow,
 } from '../../shared/data/provider-billing.js';
+import { todayHere } from '../../shared/lib/days.js';
 import { useCleared, useWide } from '../../shared/lib/hooks.js';
 import { dayOf } from '../../shared/lib/labels.js';
 import { actionError } from '../../shared/lib/step-up.js';
 import { Button, buttonClass } from '../../shared/ui/button.js';
 import { Badge, ErrorNote, textLink, WarnNote } from '../../shared/ui/surface.js';
-import { ProviderActivity } from './provider-activity.js';
+import { EditPricesDialog } from './edit-prices.js';
+import { periodOf, ProviderActivity } from './provider-activity.js';
 import { VisitsToBill } from './provider-visits.js';
 
 interface Props {
@@ -34,14 +38,20 @@ export function ProviderBilling({ active, providerId }: Props) {
     ...(active.permissions.includes('billing.read')
       ? [{ key: 'invoices', label: 'Provider invoices' }]
       : []),
+    { key: 'patients', label: 'Patients' },
   ];
   const [tab, setTab] = useState(tabs[0]?.key);
+  const [days, setDays] = useState(() => periodOf('month', todayHere()));
   const wide = useWide();
   const client = useQueryClient();
-  if (tabs.length === 0) return null;
   return (
     <>
-      <ProviderActivity labId={active.lab.id} providerId={providerId} />
+      <ProviderActivity
+        labId={active.lab.id}
+        providerId={providerId}
+        days={days}
+        onDays={setDays}
+      />
       <section
         aria-label="Billing"
         className="flex flex-col gap-5 rounded-lg border border-line bg-surface p-6 shadow-sm"
@@ -78,8 +88,10 @@ export function ProviderBilling({ active, providerId }: Props) {
         </div>
         {tab === 'visits' ? (
           <NotBilled active={active} providerId={providerId} />
-        ) : (
+        ) : tab === 'invoices' ? (
           <Invoices active={active} providerId={providerId} />
+        ) : (
+          <Patients active={active} providerId={providerId} days={days} />
         )}
       </section>
     </>
@@ -100,12 +112,13 @@ const Failed = ({ error, again }: { readonly error: Error; readonly again: () =>
   </>
 );
 
-function NotBilled({ active: { lab }, providerId }: Props) {
+function NotBilled({ active: { lab, permissions }, providerId }: Props) {
   const wide = useWide();
   const cleared = useCleared();
   const client = useQueryClient();
   const navigate = useNavigate();
   const query = useQuery({ ...billableQuery(lab.id, providerId, {}), enabled: !cleared });
+  const [pricing, setPricing] = useState<BillableVisit | null>(null);
   const [unticked, setUnticked] = useState<ReadonlySet<string>>(new Set());
   if (cleared) return <Loading />;
   if (query.error) return <Failed error={query.error} again={query.refetch} />;
@@ -120,7 +133,21 @@ function NotBilled({ active: { lab }, providerId }: Props) {
       {more && (
         <WarnNote>Only the first {visits.length} visits are here. Bill these first.</WarnNote>
       )}
-      <VisitsToBill visits={visits} unticked={makes ? unticked : null} onChange={setUnticked} />
+      <VisitsToBill
+        visits={visits}
+        unticked={makes ? unticked : null}
+        onChange={setUnticked}
+        onPrices={makes && permissions.includes('billing.adjust') ? setPricing : undefined}
+      />
+      {pricing && (
+        <EditPricesDialog
+          labId={lab.id}
+          visit={pricing}
+          onClose={() => {
+            setPricing(null);
+          }}
+        />
+      )}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p role="status">
           {visitsLabel(chosen.length)}
@@ -146,6 +173,50 @@ function NotBilled({ active: { lab }, providerId }: Props) {
           </Button>
         )}
       </div>
+    </>
+  );
+}
+
+/** Of the period picked above. */
+function Patients({ active: { lab }, providerId, days }: Props & { readonly days: Dates }) {
+  const cleared = useCleared();
+  const query = useQuery({ ...providerPatientsQuery(lab.id, providerId, days), enabled: !cleared });
+  if (cleared) return <Loading />;
+  if (query.error) return <Failed error={query.error} again={query.refetch} />;
+  if (!query.data) return <Loading />;
+  const { data, more } = query.data;
+  if (data.length === 0) return <p role="status">No patients in this period.</p>;
+  return (
+    <>
+      <p className="text-muted">
+        {days.from === days.to ? dayOf(days.from) : `${dayOf(days.from)} to ${dayOf(days.to)}`}
+      </p>
+      {more && (
+        <WarnNote>Only the first {data.length} patients are here. Pick fewer days.</WarnNote>
+      )}
+      <ul aria-label="Patients" className="flex flex-col">
+        {data.map((p) => (
+          <li
+            key={p.id}
+            className="relative flex items-start justify-between gap-4 border-b border-line py-3 last:border-0 hover:bg-sunken"
+          >
+            <span className="min-w-0 break-words">
+              <Link
+                to="/l/$labSlug/patients/$patientId"
+                params={{ labSlug: lab.slug, patientId: p.id }}
+                className={`${textLink} after:absolute after:inset-0`}
+              >
+                {p.fullName}
+              </Link>
+              <span className="block font-mono text-muted">{p.patientNumber}</span>
+            </span>
+            <span className="shrink-0 text-right">
+              <span className="block font-mono">{priceLabel(p.amount)}</span>
+              <span className="text-muted">{visitsLabel(p.visits)}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
     </>
   );
 }

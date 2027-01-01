@@ -18,6 +18,7 @@ export interface BilledVisit {
   };
   readonly memberNumber: string | null;
   readonly tests: readonly {
+    readonly lineId: string;
     readonly code: string;
     readonly name: string;
     readonly listPrice: string;
@@ -35,7 +36,7 @@ const VISIT = sql`jsonb_build_object(
     'fullName', p.full_name),
   'memberNumber', v.provider_member_number,
   'discount', n.discount::text, 'total', n.total::text,
-  'tests', (SELECT coalesce(jsonb_agg(jsonb_build_object('code', l.code, 'name', l.description,
+  'tests', (SELECT coalesce(jsonb_agg(jsonb_build_object('lineId', l.id, 'code', l.code, 'name', l.description,
                      'listPrice', l.list_price::text, 'price', l.price::text)
                      ORDER BY l.sort_order), '[]'::jsonb)
               FROM app.invoice_lines l
