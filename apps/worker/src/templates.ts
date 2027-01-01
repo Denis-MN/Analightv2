@@ -193,9 +193,33 @@ function words(email: Email): { subject: string; body: string[] } {
         subject: "A provider's billing email was changed",
         body: [
           `${quiet(email.changedBy)} changed where ${quiet(email.labName)} sends invoices and statements for ${quiet(email.providerName)}.`,
+          `It was: ${email.from ?? 'no address'}\nIt is now: ${email.now ?? 'no address'}`,
           when(email.at),
+          'Links to invoices sent to the old address have stopped working.',
           'Every Lab Admin and Finance Officer gets this email. If you did not expect the change, open Providers and check the billing email now.',
           "If it is wrong, correct it and talk to the person named above. If that person didn't make the change, they should set a new password at once.",
+        ],
+      };
+    case 'provider_invoice_link': {
+      const [from, to] = email.period;
+      const days = from === to ? dayWords(from) : `${dayWords(from)} to ${dayWords(to)}`;
+      return {
+        subject: `Invoice ${email.invoiceNumber}`,
+        body: [
+          `${quiet(email.labName)} has sent you invoice ${email.invoiceNumber} for ${quiet(email.providerName)}, ${days}.`,
+          `Open it here:\n${email.link}`,
+          `The link works until ${clock.format(new Date(email.until))} (East Africa Time). You'll get a 6 digit code to this address to open it.`,
+          `${PRODUCT_NAME} never asks for a password or payment by email. If you weren't expecting this, ignore it.`,
+        ],
+      };
+    }
+    case 'provider_invoice_code':
+      return {
+        subject: `Your code for invoice ${email.invoiceNumber}`,
+        body: [
+          `Your code is ${email.code}`,
+          `Enter it on the page where you asked for it. It works for 10 minutes.`,
+          `${PRODUCT_NAME} never asks for a password or payment by email. If you didn't ask for a code, ignore this.`,
         ],
       };
     case 'prices_changed': {

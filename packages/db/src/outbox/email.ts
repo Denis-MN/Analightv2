@@ -77,7 +77,27 @@ export type IdentityEmail =
       labName: string;
       providerName: string;
       changedBy: string;
+      /** Provider addresses, before and after. null: none (security/50). */
+      from: string | null;
+      now: string | null;
     }
+  /**
+   * To a provider's billing address: an invoice is ready (P1-13e, D-120). Never a patient,
+   * a test, a total or how many visits.
+   */
+  | {
+      kind: 'provider_invoice_link';
+      to: string;
+      labName: string;
+      providerName: string;
+      invoiceNumber: string;
+      /** The first and the last visit, YYYY-MM-DD. */
+      period: readonly [string, string];
+      link: string;
+      until: string;
+    }
+  /** To the same address: the code that opens it. */
+  | { kind: 'provider_invoice_code'; to: string; invoiceNumber: string; code: string }
   /** To every Lab Admin: prices changed by an import, or by someone else (SEC-C-75). */
   | {
       kind: 'prices_changed';

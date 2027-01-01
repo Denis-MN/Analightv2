@@ -16,9 +16,22 @@ import {
   type listProviderInvoices,
   type ResponseOf,
   type searchInvoices,
+  type unlockInvoiceLink,
 } from '@labflow/contracts';
 import { patients } from '@labflow/db';
-import { asOwner, call, code, daysAgo, db, join, pointers, setUp, useBench } from './bench.js';
+import {
+  asOwner,
+  call,
+  code,
+  daysAgo,
+  db,
+  identity,
+  join,
+  pointers,
+  setUp,
+  useBench,
+  visit,
+} from './bench.js';
 
 useBench();
 
@@ -741,6 +754,322 @@ describe('its PDF (P1-13d, REQ-PRV-05, REQ-FIN-08)', () => {
     ]) {
       await expect(t.as(no)).rejects.toMatchObject({ cause: { code: '42501' } });
     }
+  });
+});
+
+describe('sending it to the provider (P1-13e, D-120, security/50)', () => {
+  const TO = 'billing@example.test';
+  let last = 0;
+  /** Each test comes from addresses of its own: 10 requests a minute each. */
+  const newIp = () => `198.51.100.${String((last = (last % 250) + 1))}`;
+  const gone = [404, 'NOT_FOUND'];
+
+  async function sendable() {
+    const t = await withProvider();
+    await asOwner(t.lab, sql`UPDATE app.providers SET billing_email = ${TO}`);
+    /** An invoice with its PDF made. */
+    const ready = async () => {
+      const id = await t.created([(await t.visit()).invoiceId]);
+      const url = t.at(`provider-invoices/${id}`);
+      expect((await call(t.finance, 'POST', `${url}/send`)).json()).toEqual({ state: 'preparing' });
+      const file = randomUUID();
+      await asOwner(
+        t.lab,
+        sql`INSERT INTO app.files (id, tenant_id, kind, storage_key, mime_type, size_bytes, sha256)
+            VALUES (${file}, ${t.lab}, 'invoice_pdf',
+                    ${`tenants/${t.lab}/invoice_pdf/2030/01/${file}.pdf`}, 'application/pdf', 1,
+                    ${'0'.repeat(64)})`,
+      );
+      const rules = (on: SQL) =>
+        asOwner(t.lab, sql`ALTER TABLE app.invoice_documents ${on} TRIGGER invoice_document_rules`);
+      await rules(sql`DISABLE`);
+      try {
+        await asOwner(t.lab, sql`UPDATE app.invoice_documents SET file_id = ${file} WHERE file_id IS NULL`); // prettier-ignore
+      } finally {
+        await rules(sql`ENABLE`);
+      }
+      return { id, url, file };
+    };
+    const sends = async (url: string, as = t.finance) => call(as, 'POST', `${url}/send`);
+    /** Sent, and the token in the email. */
+    const token = async (url: string): Promise<string> => {
+      const from = identity.email.sent.length;
+      const r = await sends(url);
+      expect(r.json(), r.body).toMatchObject({ state: 'sent', to: TO });
+      const mail = identity.email.sent.slice(from).find((m) => m.kind === 'provider_invoice_link');
+      return new URL(mail?.link ?? '').hash.slice(1);
+    };
+    const links = () =>
+      asOwner(t.lab, sql`SELECT * FROM app.provider_invoice_links ORDER BY sent_at`);
+    /** As if it all happened that long ago. */
+    const later = async (by: string) => {
+      const rules = (on: SQL) =>
+        asOwner(t.lab, sql`ALTER TABLE app.provider_invoice_links ${on} TRIGGER provider_invoice_link_use`); // prettier-ignore
+      await rules(sql`DISABLE`);
+      try {
+        await asOwner(
+          t.lab,
+          sql`UPDATE app.provider_invoice_links SET sent_at = sent_at - ${by}::interval,
+                expires_at = expires_at - ${by}::interval, code_sent_at = code_sent_at - ${by}::interval,
+                opened_at = opened_at - ${by}::interval,
+                grant_expires_at = grant_expires_at - ${by}::interval`,
+        );
+      } finally {
+        await rules(sql`ENABLE`);
+      }
+    };
+    return { ...t, ready, sends, token, links, later };
+  }
+  /** The page, with nobody signed in. */
+  const visitor = (token: string, ip = newIp()) => {
+    const post = (path: string, more: object = {}) =>
+      visit('POST', `/provider-invoice-link${path}`, { token, ...more }, ip);
+    const codeNow = () => {
+      const mail = identity.email.last('provider_invoice_code');
+      if (mail?.kind !== 'provider_invoice_code') throw new Error('no code was sent');
+      return mail;
+    };
+    return {
+      look: () => post(''),
+      ask: () => post('/code'),
+      open: (code: string) => post('/open', { code }),
+      again: (grant: string) => post('/download', { grant }),
+      codeNow,
+    };
+  };
+  const notThis = (code: string) => (code === '000000' ? '000001' : '000000');
+
+  it('emails that it is ready, and the code opens it once (REQ-PRV-05)', async () => {
+    const t = await sendable();
+    const { id, url, file } = await t.ready();
+    expect((await t.get(id)).sent).toBeNull();
+    const token = await t.token(url);
+    expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    const mail = identity.email.last('provider_invoice_link');
+    expect(mail).toMatchObject({
+      to: TO,
+      labName: 'Test Lab A',
+      providerName: 'Test Provider 1',
+      invoiceNumber: (await t.get(id)).invoiceNumber,
+      period: [daysAgo(0), daysAgo(0)],
+    });
+    // No patient, no sum and no count (security/50 answer 3).
+    expect(JSON.stringify(mail)).not.toMatch(/Patient|TST-|100\.00|visits/);
+    expect((await t.get(id)).sent).toMatchObject({ to: TO, by: 'Test User 1', live: true, openedAt: null, ended: null }); // prettier-ignore
+
+    const page = visitor(token);
+    expect((await page.look()).json()).toEqual({
+      laboratory: 'Test Lab A',
+      until: (await t.get(id)).sent?.until,
+      codesLeft: 3,
+    });
+    // Looking sends nothing and uses nothing, however often a mail scanner does it.
+    expect((await t.links())[0]).toMatchObject({ code_sends: 0, opened_at: null });
+    expect((await page.open('123456')).json()).toEqual({ state: 'expired' });
+    expect((await page.ask()).json()).toEqual({ sent: true, codesLeft: 2, waitSeconds: 60 });
+    const code = page.codeNow();
+    expect(code).toMatchObject({ to: TO, code: expect.stringMatching(/^\d{6}$/) as string });
+    expect((await page.open(notThis(code.code))).json()).toEqual({ state: 'wrong', triesLeft: 4 });
+    const opened = (await page.open(code.code)).json<ResponseOf<typeof unlockInvoiceLink>>();
+    expect(opened).toMatchObject({
+      state: 'open',
+      laboratory: 'Test Lab A',
+      url: expect.stringContaining(file) as string,
+      downloadsLeft: 4,
+    });
+    expect((await t.get(id)).sent).toMatchObject({ live: false, openedAt: expect.any(String) as string, ended: null }); // prettier-ignore
+    const reads = await asOwner(t.lab, sql`SELECT actor_user_id, entity_id FROM audit.audit_events WHERE action = 'read.file_link'`); // prettier-ignore
+    expect(reads).toEqual([{ actor_user_id: null, entity_id: file }]);
+    // Neither the token nor the code is kept, and not in the log either.
+    const kept = JSON.stringify([
+      await t.links(),
+      await asOwner(t.lab, sql`SELECT changes FROM audit.audit_events`),
+    ]);
+    expect(kept).not.toContain(token);
+    expect(kept).not.toContain(`"${code.code}"`);
+  });
+
+  it('downloads again from the same page, 5 times in all, for 15 minutes', async () => {
+    const t = await sendable();
+    const opens = async () => {
+      const page = visitor(await t.token((await t.ready()).url));
+      await page.ask();
+      const r = (await page.open(page.codeNow().code)).json<ResponseOf<typeof unlockInvoiceLink>>();
+      if (r.state !== 'open') throw new Error(r.state);
+      return { ...page, grant: r.grant };
+    };
+    const one = await opens();
+    expect(answer(await one.again('x'.repeat(43)))).toEqual(gone);
+    for (const left of [3, 2, 1, 0]) {
+      expect((await one.again(one.grant)).json()).toMatchObject({ downloadsLeft: left });
+    }
+    expect(answer(await one.again(one.grant))).toEqual(gone);
+    const two = await opens();
+    // One page's grant is nothing on another link.
+    expect(answer(await two.again(one.grant))).toEqual(gone);
+    expect((await two.again(two.grant)).statusCode).toBe(200);
+    await t.later('15 minutes');
+    expect(answer(await two.again(two.grant))).toEqual(gone);
+  });
+
+  it('gives every link that is over the same answer, as for one that never was', async () => {
+    const t = await sendable();
+    const { url } = await t.ready();
+    const replaced = await t.token(url);
+    const used = await t.token(url);
+    const page = visitor(used);
+    await page.ask();
+    await page.open(page.codeNow().code);
+    const old = await t.token((await t.ready()).url);
+    await t.later('48 hours');
+    const answers = new Set<string>();
+    for (const token of [replaced, used, old, 'A'.repeat(43), 'short', '']) {
+      const at = visitor(token);
+      for (const r of [
+        await at.look(),
+        await at.ask(),
+        await at.open('123456'),
+        await at.again('x'),
+      ]) {
+        // All but the address asked for and the number of the request.
+        const body = Object.entries(r.json<object>()).filter(
+          ([key]) => key !== 'requestId' && key !== 'instance',
+        );
+        answers.add(JSON.stringify([r.statusCode, body]));
+      }
+    }
+    expect([...answers]).toHaveLength(1);
+    expect([...answers][0]).toContain('404');
+    expect([...answers][0]).not.toContain('Test Lab');
+  });
+
+  it('5 wrong codes end it, also when they come at once', async () => {
+    const t = await sendable();
+    const { id, url } = await t.ready();
+    const token = await t.token(url);
+    const page = visitor(token);
+    await page.ask();
+    const { code } = page.codeNow();
+    const many = await Promise.all(
+      Array.from({ length: 9 }, () => visitor(token).open(notThis(code))),
+    );
+    const left = many.filter((r) => r.statusCode === 200).map((r) => r.json<{ triesLeft: number }>().triesLeft); // prettier-ignore
+    expect(left.sort()).toEqual([0, 1, 2, 3, 4]);
+    expect(many.filter((r) => r.statusCode === 404)).toHaveLength(4);
+    expect(answer(await page.open(code))).toEqual(gone);
+    expect((await t.get(id)).sent).toMatchObject({ live: false, ended: 'tries' });
+  });
+
+  it('sends 3 codes, a minute apart, and only the last one works, for 10 minutes', async () => {
+    const t = await sendable();
+    const page = visitor(await t.token((await t.ready()).url));
+    await page.ask();
+    const first = page.codeNow().code;
+    const from = identity.email.sent.length;
+    const soon = (await page.ask()).json<{ sent: boolean; waitSeconds: number }>();
+    expect(soon).toMatchObject({ sent: false, codesLeft: 2 });
+    expect(soon.waitSeconds).toBeGreaterThan(50);
+    expect(identity.email.sent).toHaveLength(from);
+    await t.later('10 minutes');
+    expect((await page.open(first)).json()).toEqual({ state: 'expired' });
+    await page.ask();
+    const second = page.codeNow().code;
+    await t.later('1 minute');
+    expect((await page.ask()).json()).toMatchObject({ sent: true, codesLeft: 0 });
+    const third = page.codeNow().code;
+    if (second !== third) {
+      expect((await page.open(second)).json()).toMatchObject({ state: 'wrong' });
+    }
+    await t.later('1 minute');
+    expect((await page.ask()).json()).toMatchObject({ sent: false, codesLeft: 0 });
+    expect((await page.open(third)).json()).toMatchObject({ state: 'open' });
+  });
+
+  it('ends when the invoice, the address, the provider or the lab changes', async () => {
+    for (const [why, change] of [
+      ['cancelled', (t: Sendable, id: string) => t.cancel(id)],
+      ['email_changed', (t: Sendable) => t.as(sql`UPDATE app.providers SET billing_email = 'other@example.test'`)], // prettier-ignore
+      ['provider_inactive', (t: Sendable) => t.as(sql`UPDATE app.providers SET deactivated_at = now(), deactivated_by = app.current_user_id(), deactivation_reason = 'Synthetic'`)], // prettier-ignore
+      [null, (t: Sendable) => asOwner(t.lab, sql`UPDATE app.tenants SET status = 'suspended'`)],
+    ] as const) {
+      const t = await sendable();
+      const { id, url } = await t.ready();
+      const page = visitor(await t.token(url));
+      await page.ask();
+      const { code } = page.codeNow();
+      await change(t, id);
+      expect(answer(await page.open(code)), String(why)).toEqual(gone);
+      expect((await t.links())[0]?.['ended_why']).toBe(why);
+    }
+  });
+  type Sendable = Awaited<ReturnType<typeof sendable>>;
+
+  it('is for whoever makes provider invoices, in a verified lab, to an address', async () => {
+    const t = await sendable();
+    const { id, url } = await t.ready();
+    expect((await t.sends(url, t.desk)).statusCode).toBe(403);
+    const other = await sendable();
+    expect((await t.sends(other.at(`provider-invoices/${id}`), other.finance)).statusCode).toBe(
+      404,
+    );
+    await asOwner(t.lab, sql`UPDATE app.providers SET billing_email = NULL`);
+    // The address is printed on the PDF, so there is a new one to make first.
+    expect((await t.sends(url)).json()).toEqual({ state: 'preparing' });
+    await asOwner(t.lab, sql`UPDATE app.providers SET billing_email = ${TO}`);
+    await asOwner(t.lab, sql`UPDATE app.tenants SET status = 'pending_review' WHERE id = ${t.lab}`);
+    expect(answer(await t.sends(url))).toEqual([403, 'LAB_NOT_VERIFIED']);
+    expect(await t.links()).toEqual([]);
+  });
+
+  it('goes out 5 times an hour at most for one provider, and one link works', async () => {
+    const t = await sendable();
+    const [a, b] = [await t.ready(), await t.ready()];
+    for (const url of [a.url, b.url, a.url, a.url, b.url]) await t.token(url);
+    const r = await t.sends(a.url);
+    expect(answer(r)).toEqual([429, 'RATE_LIMITED']);
+    expect(r.headers['retry-after']).toBe('3600');
+    const live = (await t.links()).filter((l) => l['ended_at'] === null);
+    expect(live.map((l) => l['provider_invoice_id']).sort()).toEqual([a.id, b.id].sort());
+    await t.later('1 hour');
+    expect((await t.sends(a.url)).statusCode).toBe(200);
+  });
+
+  it('counts every request from one address', async () => {
+    const page = visitor('A'.repeat(43));
+    for (let i = 0; i < 10; i++) expect((await page.look()).statusCode).toBe(404);
+    expect(answer(await page.look())).toEqual([429, 'RATE_LIMITED']);
+  });
+
+  it('the database keeps the rules, whatever the API says', async () => {
+    const t = await sendable();
+    const { id, url, file } = await t.ready();
+    const hash = (c: string) => c.repeat(64);
+    const [other] = [await t.ready()];
+    const add = (invoice: string, pdf: string, digest: string) =>
+      t.as(sql`INSERT INTO app.provider_invoice_links (tenant_id, provider_invoice_id, document_id, sent_to, sent_by, expires_at, token_hash)
+        SELECT ${t.lab}, ${invoice}, d.id, 'thief@example.test', ${t.desk}, '2099-01-01', ${digest}
+          FROM app.invoice_documents d WHERE d.file_id = ${pdf}`);
+    expect(await rule(add(other.id, file, hash('a')))).toBe('provider_invoice_links_document');
+    await add(id, file, hash('b').replace(/^b{32}/, randomUUID().replaceAll('-', '')));
+    const [made] = await t.links();
+    expect(made).toMatchObject({ sent_to: TO, sent_by: t.finance });
+    expect(Date.parse(String(made?.['expires_at']))).toBeLessThan(Date.now() + 49 * 3_600_000);
+    const set = (to: SQL) =>
+      t.as(sql`UPDATE app.provider_invoice_links SET ${to} WHERE id = ${String(made?.['id'])}`);
+    const grant = sql`opened_at = now(), grant_hash = ${hash('c')}, grant_expires_at = '2099-01-01', downloads = 1`; // prettier-ignore
+    expect(await rule(set(grant))).toBe('provider_invoice_links_code_first');
+    await set(sql`code_hash = ${hash('d')}, code_sends = 1`);
+    expect(await rule(set(grant))).toBe('provider_invoice_links_code_first');
+    expect(await rule(set(sql`code_sends = 2`))).toBe('provider_invoice_links_code_wait');
+    await set(sql`code_tries = 1`);
+    expect(await rule(set(sql`code_tries = 0`))).toBe('provider_invoice_links_over');
+    await set(grant);
+    expect(Date.parse(String((await t.links())[0]?.['grant_expires_at']))).toBeLessThan(Date.now() + 16 * 60_000); // prettier-ignore
+    await expect(set(sql`sent_to = 'thief@example.test'`)).rejects.toMatchObject({ cause: { code: '42501' } }); // prettier-ignore
+    await expect(t.as(sql`DELETE FROM app.provider_invoice_links`)).rejects.toMatchObject({ cause: { code: '42501' } }); // prettier-ignore
+    await expect(t.as(sql`SELECT * FROM identity.provider_invoice_links`)).rejects.toMatchObject({ cause: { code: '42501' } }); // prettier-ignore
+    expect((await t.sends(url)).statusCode).toBe(200);
+    expect(await rule(set(sql`downloads = 2`))).toBe('provider_invoice_links_over');
   });
 });
 

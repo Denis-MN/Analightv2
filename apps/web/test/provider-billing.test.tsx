@@ -74,6 +74,7 @@ const invoice: Invoice = {
   createdAt: '2030-01-10T08:00:00.000Z',
   createdBy: 'Test User 1',
   cancelled: null,
+  sent: null,
   items: [
     { ...visit(1), paid: '0.00' },
     { ...visit(2, '800.00'), paid: '0.00' },

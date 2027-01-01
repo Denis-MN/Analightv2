@@ -74,6 +74,22 @@ export async function runInLabJob<T>(
   return runInLab(pool, { tenantId: job.tenantId, userId: '', requestId: `job:${job.jobId}` }, fn);
 }
 
+/**
+ * A page that anyone with a link can use, in the lab the link names (P1-13e). No user, and
+ * the lab comes from identity.provider_invoice_link, never from the request.
+ */
+async function runForVisitor<T>(
+  pool: Pool,
+  at: { readonly tenantId: string; readonly requestId: string },
+  fn: (db: TenantDb) => Promise<T>,
+): Promise<T> {
+  if (!UUID.test(at.tenantId)) throw new TenantContextError('tenantId must be a UUID');
+  if (!REQUEST_ID.test(at.requestId)) {
+    throw new TenantContextError('requestId must be 1 to 128 safe characters');
+  }
+  return runInLab(pool, { ...at, userId: '' }, fn);
+}
+
 /** Callers have checked ctx. An empty userId means no user. */
 async function runInLab<T>(
   pool: Pool,
@@ -123,6 +139,11 @@ function isConnectionError(error: Error): boolean {
 
 export interface Database {
   withTenant<T>(ctx: TenantContext, fn: (db: TenantDb) => Promise<T>): Promise<T>;
+  /** Nobody is signed in. Only for the provider invoice link (P1-13e, security/50). */
+  withVisitor<T>(
+    at: { readonly tenantId: string; readonly requestId: string },
+    fn: (db: TenantDb) => Promise<T>,
+  ): Promise<T>;
   /** User-level identity data, through definer functions only (P0-07, architecture/21). */
   withIdentity<T>(requestId: string, fn: (store: IdentityStore) => Promise<T>): Promise<T>;
   /** Start-up check: throws unless the database says this is the right role (SEC-C-46). */
@@ -135,6 +156,7 @@ export function createDatabase(options: PoolOptions): Database {
   const pool = createPool(options);
   return {
     withTenant: (ctx, fn) => runInTenant(pool, ctx, fn),
+    withVisitor: (at, fn) => runForVisitor(pool, at, fn),
     withIdentity: (requestId, fn) => runInIdentity(pool, requestId, fn),
     verifyLogin: () => verifyLogin(pool, 'app'),
     close: () => pool.end(),

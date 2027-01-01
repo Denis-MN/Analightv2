@@ -96,6 +96,15 @@ export const call = (
       ...(key ? { [HEADERS.idempotencyKey]: key } : {}),
     },
   });
+/** From someone who isn't signed in. */
+export const visit = (
+  method: 'GET' | 'POST',
+  url: string,
+  payload: object,
+  remoteAddress: string,
+): Promise<LightMyRequestResponse> =>
+  send(app, { method, url: `/api/v1${url}`, payload, remoteAddress });
+
 /** Gives a member what the report prints about whoever approves. */
 export async function sign(lab: string, user: string): Promise<void> {
   await ownerDb.withTenant({ tenantId: lab, userId: user, requestId: 'test-setup' }, (tx) =>

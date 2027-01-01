@@ -227,6 +227,9 @@ export class FakeDatabase implements Database {
     this.contexts.push(ctx);
     return fn(NO_SQL);
   }
+  withVisitor<T>(): Promise<T> {
+    return Promise.reject(new Error('This test has no lab for a visitor'));
+  }
   withIdentity<T>(): Promise<T> {
     return Promise.reject(new Error('This test has no identity store'));
   }

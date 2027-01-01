@@ -289,8 +289,10 @@ describe('a new billing email (security/17)', () => {
         labName: 'Test Lab A',
         providerName: ONE.name,
         changedBy: 'Test User 1',
+        // security/50: so whoever reads it sees a wrong one.
+        from: 'billing1@example.test',
+        now: 'billing2@example.test',
       });
-      expect(JSON.stringify(m)).not.toMatch(/billing\d/i);
     }
     // Taking it away counts too.
     await change(id, { version: 3, billingEmail: null });

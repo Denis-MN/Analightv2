@@ -83,7 +83,7 @@ export function registerProviderRoutes(
       throw new AppError('VERSION_CONFLICT');
     }
     // Patient names and amounts go to this address, so a change is never quiet
-    // (security/17 section 4). The email doesn't hold the addresses.
+    // (security/17 section 4). The email has both addresses, so a wrong one is seen (security/50).
     if (newEmail) {
       const providerName = changes.name ?? before.name;
       await tellAdmins(
@@ -95,6 +95,8 @@ export function registerProviderRoutes(
           ...rest,
           providerName,
           changedBy: by,
+          from: before.billingEmail,
+          now: changes.billingEmail ?? null,
         }),
         ['finance_officer'],
       );

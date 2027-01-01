@@ -231,6 +231,12 @@ export const ERRORS = {
     detail:
       "This visit is on a provider invoice, so it can't change. Cancel the provider invoice first.",
   },
+  PROVIDER_NO_ADDRESS: {
+    status: 409,
+    title: 'Conflict',
+    detail:
+      'This provider has no billing email, or is switched off. Add the email on the provider first.',
+  },
   BILLABLE_CHANGED: {
     status: 409,
     title: 'Conflict',

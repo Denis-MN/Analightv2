@@ -12,6 +12,7 @@ import { registerApprovalPolicyRoutes } from './approval-policy.js';
 import { registerApprovalRoutes } from './approvals.js';
 import { registerBillingRoutes } from './billing.js';
 import { registerProviderBillingRoutes } from './provider-billing.js';
+import { registerProviderLinkRoutes } from './provider-link.js';
 import { registerBookingRoutes } from './bookings.js';
 import { registerReportRoutes } from './reports.js';
 import { registerRequestFormRoutes } from './request-forms.js';
@@ -64,6 +65,7 @@ export function registerRoutes(
   registerVisitRoutes(app, deps, identity.checkCodes, add);
   registerBillingRoutes(app, deps, identity.email, storage, add);
   registerProviderBillingRoutes(app, deps, identity.email, storage, add);
+  registerProviderLinkRoutes(app, deps, identity, storage, add);
   registerResultRoutes(app, deps, identity.email, add);
   registerApprovalRoutes(app, deps, identity.checkCodes, add);
   registerReportRoutes(app, deps, identity, storage, add);

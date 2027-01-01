@@ -214,6 +214,11 @@ export interface IdentityStore {
   /** What the public check page may show for the code in a report's QR (D-40). */
   checkReport(checkHash: string): Promise<ReportCheck | null>;
 
+  /** The lab and the link of a token that can still be used (P1-13e). null for any other. */
+  providerInvoiceLink(
+    tokenHash: string,
+  ): Promise<{ readonly tenantId: string; readonly linkId: string } | null>;
+
   throttleHit(key: string, policy: ThrottlePolicy): Promise<ThrottleResult>;
   throttleStatus(key: string, windowSeconds: number): Promise<ThrottleStatus>;
   throttleClear(key: string): Promise<void>;
@@ -291,6 +296,7 @@ type Column =
   | 'idle_minutes'
   | 'last_step'
   | 'licence_number'
+  | 'link_id'
   | 'matched_previous'
   | 'mfa_enabled'
   | 'mfa_enabled_at'
@@ -610,6 +616,11 @@ function storeFor(client: PoolClient): IdentityStore {
         expiresAt: date(r.expires_at),
         state: r.state as InvitationPreview['state'],
       };
+    },
+
+    async providerInvoiceLink(hash) {
+      const r = await one('SELECT * FROM identity.provider_invoice_link($1)', [digest(hash)]);
+      return r ? { tenantId: text(r.tenant_id), linkId: text(r.link_id) } : null;
     },
 
     async checkReport(hash) {

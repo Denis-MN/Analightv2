@@ -211,6 +211,15 @@ export interface ProviderInvoice extends ProviderInvoiceRow {
   readonly createdAt: string;
   readonly createdBy: string | null;
   readonly cancelled: Stamp | null;
+  readonly sent: {
+    readonly at: string;
+    readonly to: string;
+    readonly by: string | null;
+    readonly until: string;
+    readonly live: boolean;
+    readonly openedAt: string | null;
+    readonly ended: string | null;
+  } | null;
   readonly items: readonly (BilledVisit & { readonly paid: string })[];
   readonly payments: readonly ProviderPayment[];
 }
@@ -228,6 +237,15 @@ export async function getProviderInvoice(
                  'cancelled', CASE WHEN b.cancelled_at IS NOT NULL THEN jsonb_build_object(
                    'at', b.cancelled_at, 'reason', b.cancel_reason,
                    'by', (SELECT full_name FROM people WHERE user_id = b.cancelled_by)) END,
+                 'sent', (
+                   SELECT jsonb_build_object('at', l.sent_at, 'to', l.sent_to,
+                            'by', (SELECT full_name FROM people WHERE user_id = l.sent_by),
+                            'until', l.expires_at, 'openedAt', l.opened_at, 'ended', l.ended_why,
+                            'live', l.ended_at IS NULL AND l.opened_at IS NULL
+                                      AND l.expires_at > now())
+                     FROM app.provider_invoice_links l
+                    WHERE l.tenant_id = b.tenant_id AND l.provider_invoice_id = b.id
+                    ORDER BY l.sent_at DESC, l.id LIMIT 1),
                  'items', (
                    SELECT coalesce(jsonb_agg(${VISIT}
                             || jsonb_build_object('paid', n.amount_paid::text) ORDER BY ${OLDEST}), '[]'::jsonb)
