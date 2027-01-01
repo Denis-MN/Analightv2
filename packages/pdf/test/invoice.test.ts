@@ -144,7 +144,7 @@ describe('what an invoice says (W-16)', () => {
     expect(off).toContain('Cancelled 9 Jan 2030: Duplicate invoice');
     expect(off).toContain('KES 0.00');
     expect(off).not.toContain('How to pay');
-    expect(textOf({ status: 'cancelled', lines: [], cancelled: { date: '9 Jan 2030', reason: 'Synthetic' } })).toContain('Every test on this invoice was cancelled.'); // prettier-ignore
+    expect(textOf({ status: 'cancelled', lines: [], cancelled: { date: '9 Jan 2030', reason: 'Synthetic' } })).toContain('All tests on this invoice were cancelled.'); // prettier-ignore
   });
 
   it('says since when it is overdue', () => {
@@ -156,7 +156,17 @@ describe('what an invoice says (W-16)', () => {
     expect(text).toContain('Billed to Test Provider 1 · Member number: M-1');
     expect(text).toContain('This visit is billed to Test Provider 1. Nothing to pay at the lab.');
     expect(text).toContain('Credit');
-    expect(text).not.toContain('Paybill');
+    // Nothing that reads as money the patient owes.
+    for (const no of [
+      'Paybill',
+      'Balance due',
+      'Amount paid',
+      'No payments recorded',
+      'PAYMENTS',
+      'Payments',
+    ]) {
+      expect(text).not.toContain(no);
+    }
   });
 
   it('prints a percentage without empty decimals', () => {

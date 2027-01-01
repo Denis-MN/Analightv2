@@ -337,27 +337,33 @@ function payment(s: Sheet, p: InvoiceSnapshot['payments'][number]): Block {
   );
 }
 
-/** How to pay, or why there is nothing to pay here, and when this was printed. */
+/** Credit: who pays, in place of the payments. A balance here would read as the patient's debt. */
+const billedTo = (s: Sheet, name: string): Block =>
+  framed(
+    behind(
+      inside([s.words(`This visit is billed to ${name}. Nothing to pay at the lab.`, inner, { ...BODY, weight: 'semibold', color: COLOR.link })], 6), // prettier-ignore
+      { fill: COLOR.band },
+      WIDE,
+    ),
+  );
+
+/** How to pay, and when this was printed. */
 function howToPay(s: Sheet, n: InvoiceSnapshot): Block {
   const w = inner - 190;
   const bold = { ...BODY, weight: 'bold' as const, color: COLOR.link };
   const { mpesa, bank } = n.howToPay ?? { mpesa: null, bank: null };
   const says: Block[] =
-    n.status === 'paid' || n.status === 'cancelled'
+    n.status === 'paid' || n.status === 'cancelled' || n.billedTo !== null
       ? []
-      : n.billedTo !== null
-        ? [
-            s.words(`This visit is billed to ${n.billedTo.name}. Nothing to pay at the lab.`, w, { ...BODY, weight: 'semibold' }), // prettier-ignore
-          ]
-        : [
-            ...(mpesa || bank ? [s.line('How to pay', w, bold)] : []),
-            ...(mpesa
-              ? [s.words(`M-Pesa ${mpesa.kind === 'till' ? 'Till' : 'Paybill'} ${mpesa.number}${mpesa.account === null ? '' : ` · Account ${mpesa.account}`}`, w, BODY)] // prettier-ignore
-              : []),
-            ...(bank
-              ? [s.words(`Bank: ${[bank.name, bank.branch, bank.accountName].filter((t) => t !== null).join(', ')} · Account ${bank.accountNumber}`, w, BODY)] // prettier-ignore
-              : []),
-          ];
+      : [
+          ...(mpesa || bank ? [s.line('How to pay', w, bold)] : []),
+          ...(mpesa
+            ? [s.words(`M-Pesa ${mpesa.kind === 'till' ? 'Till' : 'Paybill'} ${mpesa.number}${mpesa.account === null ? '' : ` · Account ${mpesa.account}`}`, w, BODY)] // prettier-ignore
+            : []),
+          ...(bank
+            ? [s.words(`Bank: ${[bank.name, bank.branch, bank.accountName].filter((t) => t !== null).join(', ')} · Account ${bank.accountNumber}`, w, BODY)] // prettier-ignore
+            : []),
+        ];
   const made = s.line(`Generated ${n.generated}`, 180, { size: 10.5, high: 17, color: COLOR.subtle, align: 'right' }); // prettier-ignore
   return framed(row([[PAD, stack(says)], [PAD + inner - 180, made]], 6)); // prettier-ignore
 }
@@ -420,7 +426,7 @@ export function layOutInvoice(
   put(gap(12));
   table(
     n.lines.length === 0
-      ? [{ row: inside([s.line('Every test on this invoice was cancelled.', inner, BODY)]) }]
+      ? [{ row: inside([s.line('All tests on this invoice were cancelled.', inner, BODY)]) }]
       : items(s, n).map(({ category, row: line, first }) => ({
           row: line,
           ...(first ? { before: category } : { again: category }),
@@ -449,14 +455,16 @@ export function layOutInvoice(
     s.words(lab.footer ?? `Thank you for choosing ${lab.name}.`, WIDE, { size: 10.5, high: 15, color: COLOR.subtle, align: 'center' }), // prettier-ignore
   ]);
   const total = totals(s, n);
-  const together = total.h + 10 + top.h + stack(made).h + last.h;
+  const credit = n.billedTo === null ? null : n.cancelled ? gap(0) : billedTo(s, n.billedTo.name);
+  const together = total.h + 10 + (credit?.h ?? top.h + stack(made).h) + last.h;
   if (y + 10 + together > BOTTOM) {
     if (together <= whole || y + 10 + total.h > BOTTOM) turn();
     else put(gap(10));
   } else put(gap(10));
   put(total);
   put(gap(10));
-  table(made.map((m) => ({ row: m })), top); // prettier-ignore
+  if (credit) put(credit);
+  else table(made.map((m) => ({ row: m })), top); // prettier-ignore
   if (y + last.h > BOTTOM) turn();
   put(last);
 
