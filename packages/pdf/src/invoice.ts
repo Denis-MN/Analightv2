@@ -114,8 +114,8 @@ const METHOD: Readonly<Record<string, string>> = {
 /** "1234.50" as "1,234.50". Letters only, so no cent is ever rounded. */
 export const money = (amount: string): string => amount.replace(/\B(?=(\d{3})+(?=\.))/g, ',');
 const free = (amount: string): boolean => /^0+(\.0+)?$/.test(amount);
-/** "5.00" as "5", and "7.50" as "7.5". */
-const plain = (n: string): string => n.replace(/\.?0+$/, '');
+/** "5.00" as "5", and "7.50" as "7.5". The database always gives two decimals. */
+export const plain = (n: string): string => n.replace(/\.00$|(?<=\.\d)0$/, '');
 
 /** A line through one line of text. */
 function struck(s: Sheet, text: string, w: number, words: Words): Block {

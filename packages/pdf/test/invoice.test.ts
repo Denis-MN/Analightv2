@@ -8,7 +8,7 @@ import {
   type InvoiceSnapshot,
   type Page,
 } from '../src/index.js';
-import { money } from '../src/invoice.js';
+import { money, plain } from '../src/invoice.js';
 import { pictures } from './fixtures.js';
 
 type Line = InvoiceSnapshot['lines'][number];
@@ -157,6 +157,10 @@ describe('what an invoice says (W-16)', () => {
     expect(text).toContain('This visit is billed to Test Provider 1. Nothing to pay at the lab.');
     expect(text).toContain('Credit');
     expect(text).not.toContain('Paybill');
+  });
+
+  it('prints a percentage without empty decimals', () => {
+    expect(['5.00', '7.50', '12.25', '10.00', '100.00'].map(plain)).toEqual(['5', '7.5', '12.25', '10', '100']); // prettier-ignore
   });
 
   it('groups thousands without touching a cent', () => {
