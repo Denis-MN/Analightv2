@@ -7,8 +7,11 @@ export interface ReadEvent {
   readonly action: `read.${string}`;
   readonly entityType: string;
   readonly entityId: string;
-  /** Counts only. Never what was looked for, or who was found. */
-  readonly counts?: Readonly<Record<string, number>>;
+  /**
+   * Counts. Never the words someone looked for. The invoice search adds its filters and
+   * the ids of the patients it showed, which Security agreed to (security/54).
+   */
+  readonly counts?: Readonly<Record<string, unknown>>;
 }
 
 /** Someone looked at something. In the same transaction: no record, no answer. */

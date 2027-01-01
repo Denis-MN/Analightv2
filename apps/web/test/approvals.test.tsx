@@ -110,6 +110,9 @@ const rowsOf = () => screen.getAllByRole('rowheader').map((h) => h.textContent);
 beforeAll(async () => {
   await import('../src/features/approvals/approvals-page.js');
 });
+beforeAll(async () => {
+  await Promise.all([import('../src/features/settings/settings-page.js')]);
+});
 beforeEach(() => {
   vi.stubGlobal('scrollTo', vi.fn());
   screenOf(1440);

@@ -87,11 +87,12 @@ export function PhoneBar({
       {open && (
         <Dialog title={lab.name} place="bottom" onClose={close}>
           <nav aria-label="More pages">
-            <ul className="flex flex-col">
+            {/* Two columns, so the way out fits on the screen too. */}
+            <ul className="grid grid-cols-2">
               {more.map((item, i) => (
                 <Fragment key={item.key}>
                   {item.group !== null && item.group !== more[i - 1]?.group && (
-                    <li className="text-small px-3 pt-3 pb-1 font-semibold text-subtle">
+                    <li className="text-small col-span-2 px-3 pt-3 pb-1 font-semibold text-subtle">
                       {item.group}
                     </li>
                   )}

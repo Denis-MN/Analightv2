@@ -203,6 +203,7 @@ const SAMPLES: Readonly<Record<string, () => readonly Sample[]>> = {
   getVisit: () => [{ params: { visitId } }],
   listPatientVisits: () => [{ params: { patientId } }],
   getInvoice: () => [{ params: { invoiceId } }],
+  searchInvoices: () => [{ body: {} }, { body: { term: 'Test' } }],
   // The next role is asked the same things, so the invoice stays open.
   setLinePrice: () => [
     { params: { invoiceId, lineId: randomUUID() }, body: { price: '1', reason: 'Synthetic' }, status: 404 },

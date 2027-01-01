@@ -112,7 +112,10 @@ function Loaded({
   return (
     <>
       <nav aria-label="Breadcrumb" className="text-muted">
-        Invoices / <span className="font-mono">{n.invoiceNumber}</span>
+        <Link to="/l/$labSlug/finance/invoices" params={{ labSlug }} className={textLink}>
+          Invoices
+        </Link>{' '}
+        / <span className="font-mono">{n.invoiceNumber}</span>
       </nav>
       {n.cancelled && (
         <p role="status" className="rounded-md bg-sunken px-4 py-3 break-words">

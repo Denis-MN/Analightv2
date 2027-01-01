@@ -104,6 +104,68 @@ export const getInvoice = defineRoute({
   response: invoice,
 });
 
+export const INVOICES_PER_PAGE = 25;
+/** Sums of many invoices. */
+const sum = z.string().regex(/^\d{1,16}\.\d{2}$/);
+
+export const searchInvoices = defineRoute({
+  id: 'searchInvoices',
+  method: 'POST',
+  path: '/labs/:labId/invoices/search',
+  summary:
+    'The patient invoices (REQ-FIN-01, REQ-FIN-03), newest first, 25 a page, with the sums of all that match. The words match an invoice number, patient name or patient ID. They are in the body, never in an address or a log (SEC-B-06). No test names and no results. Every search is recorded with its filters and the patients it showed, and counts toward the 3,000 patients an hour of the patient search (SEC-C-71, security/54).',
+  access: { kind: 'lab', permission: 'billing.read' },
+  reads: true,
+  recordsItself: true,
+  body: z.strictObject({
+    term: z.string().trim().max(100).default(''),
+    status: z.enum(INVOICE_STATUSES).nullable().default(null),
+    payment: z.enum(['cash', 'credit']).nullable().default(null),
+    providerId: z.uuid().nullable().default(null),
+    /** The day it was issued, in the lab's own days. A week starts on Monday. */
+    issued: z
+      .discriminatedUnion('kind', [
+        z.strictObject({ kind: z.literal('this'), period: z.enum(['day', 'week', 'month']) }),
+        z.strictObject({ kind: z.literal('between'), from: z.iso.date(), to: z.iso.date() }),
+      ])
+      .nullable()
+      .default(null),
+    page: z.number().int().min(1).max(10_000).default(1),
+  }),
+  response: z.strictObject({
+    data: z.array(
+      z.strictObject({
+        id: z.uuid(),
+        invoiceNumber: z.string(),
+        status: z.enum(INVOICE_STATUSES),
+        patient: z.strictObject({
+          id: z.uuid(),
+          patientNumber: z.string(),
+          fullName: z.string(),
+        }),
+        /** null: the patient pays. */
+        billTo: z.strictObject({ providerId: z.uuid(), name: z.string() }).nullable(),
+        issueDate: z.iso.date(),
+        total: money,
+        /** Nothing is owed on a cancelled one. */
+        balance: money,
+      }),
+    ),
+    total: z.number().int(),
+    page: z.number().int(),
+    /** Of everything that matches, not only this page. Cancelled ones count for nothing. */
+    sums: z.strictObject({
+      invoiced: sum,
+      collected: sum,
+      owedByPatients: sum,
+      /** How many of those are past their due date. */
+      overdue: z.number().int(),
+      onCredit: sum,
+      creditVisits: z.number().int(),
+    }),
+  }),
+});
+
 export const setLinePrice = defineRoute({
   id: 'setLinePrice',
   method: 'PUT',
@@ -192,6 +254,7 @@ export const cancelInvoice = defineRoute({
 
 export const BILLING_ROUTES = [
   getInvoice,
+  searchInvoices,
   setLinePrice,
   setDiscount,
   recordPayment,

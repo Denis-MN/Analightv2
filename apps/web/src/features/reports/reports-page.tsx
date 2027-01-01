@@ -13,6 +13,7 @@ import {
   type ArchiveRow,
   type ReportSearch,
 } from '../../shared/data/reports.js';
+import { FIRST_DAY, isDay } from '../../shared/lib/days.js';
 import { useCleared, useSettled, useTitle, useWide } from '../../shared/lib/hooks.js';
 import { actionError } from '../../shared/lib/step-up.js';
 import { Button } from '../../shared/ui/button.js';
@@ -41,9 +42,6 @@ const WHEN = [
   { value: 'pick', label: 'Pick dates' },
 ];
 const ANY = { value: '', label: 'All' };
-const FIRST_DAY = '2000-01-01';
-/** Typing a year passes through 0002 on its way, and every search is counted. */
-const isDay = (day: string): boolean => day >= FIRST_DAY && day < '2100';
 
 const moment = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
 

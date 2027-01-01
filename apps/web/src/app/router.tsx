@@ -30,14 +30,11 @@ import { ResetPasswordPage } from '../features/auth/reset-password-page.js';
 import { SignInPage } from '../features/auth/sign-in-page.js';
 import { StepUpDialog } from '../features/auth/step-up-dialog.js';
 import { VerifyEmailPage } from '../features/auth/verify-email-page.js';
-import { PatientPage } from '../features/patients/patient-page.js';
-import { PatientsPage } from '../features/patients/patients-page.js';
-import { SettingsPage, type SettingsPageName } from '../features/settings/settings-page.js';
+import type { SettingsPageName } from '../features/settings/settings-page.js';
 import type { Filters } from '../features/worklist/workbench-page.js';
 import { APPROVAL_LISTS } from '../features/approvals/lists.js';
 import { ApprovalsOff } from '../features/approvals/approvals-off.js';
 import type { QueueList } from '../shared/data/results.js';
-import { StaffPage } from '../features/staff/staff-page.js';
 import { labContextQuery, LabProvider, useCan, useLab } from '../features/workspace/lab.js';
 import { Shell } from '../features/workspace/shell.js';
 import { isApiError } from '../shared/lib/api.js';
@@ -411,7 +408,9 @@ const staffRoute = createRoute({
     const active = useLab();
     const { twoStep, role } = staffRoute.useSearch();
     return useCan()('members.read') ? (
-      <StaffPage active={active} only={twoStep ? 'without_two_step' : (role ?? null)} />
+      <Later>
+        <StaffPage active={active} only={twoStep ? 'without_two_step' : (role ?? null)} />
+      </Later>
     ) : (
       <NoAccess />
     );
@@ -448,6 +447,19 @@ const ReportsPage = lazyRouteComponent(
   () => import('../features/reports/reports-page.js'),
   'ReportsPage',
 );
+const PatientsPage = lazyRouteComponent(
+  () => import('../features/patients/patients-page.js'),
+  'PatientsPage',
+);
+const PatientPage = lazyRouteComponent(
+  () => import('../features/patients/patient-page.js'),
+  'PatientPage',
+);
+const StaffPage = lazyRouteComponent(() => import('../features/staff/staff-page.js'), 'StaffPage');
+const SettingsPage = lazyRouteComponent(
+  () => import('../features/settings/settings-page.js'),
+  'SettingsPage',
+);
 const VisitReport = lazyRouteComponent(
   () => import('../features/reports/visit-report.js'),
   'VisitReport',
@@ -468,6 +480,10 @@ const CategoriesPage = lazyRouteComponent(
 const ProvidersPage = lazyRouteComponent(
   () => import('../features/providers/providers-page.js'),
   'ProvidersPage',
+);
+const InvoicesPage = lazyRouteComponent(
+  () => import('../features/billing/invoices-page.js'),
+  'InvoicesPage',
 );
 const InvoicePage = lazyRouteComponent(
   () => import('../features/billing/invoice-page.js'),
@@ -493,7 +509,13 @@ const patientsRoute = createRoute({
   path: '/patients',
   component: function Patients() {
     const active = useLab();
-    return useCan()('patients.read') ? <PatientsPage active={active} /> : <NoAccess />;
+    return useCan()('patients.read') ? (
+      <Later>
+        <PatientsPage active={active} />
+      </Later>
+    ) : (
+      <NoAccess />
+    );
   },
 });
 const patientRoute = createRoute({
@@ -505,25 +527,27 @@ const patientRoute = createRoute({
     const can = useCan();
     // The key: nothing of one patient, typed or loaded, is ever shown on another.
     return can('patients.read') ? (
-      <PatientPage
-        key={patientId}
-        active={active}
-        patientId={patientId}
-        below={
-          <Later>
-            {can('orders.read') && (
-              <PatientVisits
-                labId={active.lab.id}
-                labSlug={active.lab.slug}
-                patientId={patientId}
-              />
-            )}
-            {can('bookings.read') && (
-              <PatientBookings labId={active.lab.id} patientId={patientId} />
-            )}
-          </Later>
-        }
-      />
+      <Later>
+        <PatientPage
+          key={patientId}
+          active={active}
+          patientId={patientId}
+          below={
+            <Later>
+              {can('orders.read') && (
+                <PatientVisits
+                  labId={active.lab.id}
+                  labSlug={active.lab.slug}
+                  patientId={patientId}
+                />
+              )}
+              {can('bookings.read') && (
+                <PatientBookings labId={active.lab.id} patientId={patientId} />
+              )}
+            </Later>
+          }
+        />
+      </Later>
     ) : (
       <NoAccess />
     );
@@ -741,6 +765,20 @@ const providersRoute = createRoute({
     );
   },
 });
+const invoicesRoute = createRoute({
+  getParentRoute: () => labRoute,
+  path: '/finance/invoices',
+  component: function Invoices() {
+    const active = useLab();
+    return useCan()('billing.read') ? (
+      <Later>
+        <InvoicesPage active={active} />
+      </Later>
+    ) : (
+      <NoAccess />
+    );
+  },
+});
 const invoiceRoute = createRoute({
   getParentRoute: () => labRoute,
   path: '/finance/invoices/$invoiceId',
@@ -790,16 +828,18 @@ function Settings({ page }: { readonly page: SettingsPageName }) {
   const router = useRouter();
   if (!can('settings.read')) return <NoAccess />;
   return (
-    <SettingsPage
-      active={active}
-      page={page}
-      onSaved={async () => {
-        const { queryKey } = labContextQuery(active.lab.id);
-        await client.invalidateQueries({ queryKey, exact: true });
-        await client.invalidateQueries({ queryKey: myLabsQuery.queryKey });
-        await router.invalidate();
-      }}
-    />
+    <Later>
+      <SettingsPage
+        active={active}
+        page={page}
+        onSaved={async () => {
+          const { queryKey } = labContextQuery(active.lab.id);
+          await client.invalidateQueries({ queryKey, exact: true });
+          await client.invalidateQueries({ queryKey: myLabsQuery.queryKey });
+          await router.invalidate();
+        }}
+      />
+    </Later>
   );
 }
 
@@ -886,6 +926,7 @@ const routeTree = rootRoute.addChildren([
       catalogueRoute,
       categoriesRoute,
       providersRoute,
+      invoicesRoute,
       invoiceRoute,
       providerRoute,
       staffRoute,

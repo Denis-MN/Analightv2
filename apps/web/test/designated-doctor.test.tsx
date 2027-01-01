@@ -90,6 +90,9 @@ beforeAll(async () => {
     import('../src/features/approvals/approvals-page.js'),
   ]);
 });
+beforeAll(async () => {
+  await Promise.all([import('../src/features/settings/settings-page.js')]);
+});
 beforeEach(() => {
   vi.stubGlobal('scrollTo', vi.fn());
   screenOf(1440);
