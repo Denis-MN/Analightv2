@@ -161,7 +161,12 @@ function Loaded({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {manages && live && (
-            <SendToProvider labId={labId} providerInvoiceId={n.id} again={n.sent !== null} />
+            <SendToProvider
+              labId={labId}
+              providerId={n.provider.id}
+              providerInvoiceId={n.id}
+              again={n.sent !== null}
+            />
           )}
           {gives && (
             <DownloadInvoice

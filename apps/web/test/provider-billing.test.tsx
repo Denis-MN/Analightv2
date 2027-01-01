@@ -71,6 +71,18 @@ const visit = (n: number, total = '1000.00') => ({
   discount: '0.00',
   total,
 });
+const provider: AnswerOf<typeof getProvider> = {
+  id: PROVIDER,
+  name: 'Test Provider 1',
+  kind: 'insurance',
+  contactName: null,
+  contactPhone: null,
+  billingEmail: 'billing@example.test',
+  address: null,
+  termsDays: 30,
+  inactive: null,
+  version: 1,
+};
 const invoice: Invoice = {
   id: PRV,
   invoiceNumber: 'PRV-2030-0001',
@@ -190,22 +202,7 @@ beforeEach(() => {
   locked.set(false);
   api = new FakeApi();
   api.on('GET /me', { body: meAs() });
-  api.answer(
-    getProvider,
-    {
-      id: PROVIDER,
-      name: 'Test Provider 1',
-      kind: 'insurance',
-      contactName: null,
-      contactPhone: null,
-      billingEmail: null,
-      address: null,
-      termsDays: 30,
-      inactive: null,
-      version: 1,
-    },
-    `${LAB}/providers/${PROVIDER}`,
-  );
+  api.answer(getProvider, provider, `${LAB}/providers/${PROVIDER}`);
   user = userEvent.setup();
 });
 afterEach(() => {
@@ -440,6 +437,26 @@ describe('one provider invoice (W-35)', () => {
       shows({ ...invoice, sent: { ...sent, live: false, ...over } });
       await openIt();
       expect(screen.getByText(words)).toBeTruthy();
+    }
+  });
+
+  it('says what to fix on a provider it can not be sent to', async () => {
+    for (const [change, words] of [
+      [{ billingEmail: null }, 'This provider has no billing email. Add it on the provider first.'],
+      [
+        { billingEmail: null, inactive: { since: '2030-01-09T08:00:00.000Z', reason: 'Test' } },
+        'This provider is switched off. Switch it on to send.',
+      ],
+    ] as const) {
+      inLabAs('finance_officer');
+      api.answer(getProvider, { ...provider, ...change }, `${LAB}/providers/${PROVIDER}`);
+      shows(invoice);
+      await openIt();
+      expect(await screen.findByText(words)).toBeTruthy();
+      const press = await button('Email to provider');
+      expect(press.hasAttribute('disabled')).toBe(true);
+      expect(document.getElementById(press.getAttribute('aria-describedby') ?? '')?.textContent).toBe(words); // prettier-ignore
+      cleanup();
     }
   });
 
