@@ -164,7 +164,12 @@ function Loaded({
           <p className="text-muted">Void its payments first to cancel it.</p>
         )}
       </section>
-      <div className={pays ? 'grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_400px]' : ''}>
+      {/* Beside each other only where the whole table of visits still fits. */}
+      <div
+        className={
+          pays ? 'grid items-start gap-5 min-[1440px]:grid-cols-[minmax(0,1fr)_360px]' : ''
+        }
+      >
         <div className="flex min-w-0 flex-col gap-5">
           <Visits invoice={n} labSlug={labSlug} />
           <Payments
@@ -239,7 +244,7 @@ function Visits({
     <Card title="Visits on this invoice">
       {wide ? (
         <div className="relative overflow-x-auto">
-          <table aria-label="Visits" className="w-full min-w-[720px] border-collapse text-left">
+          <table aria-label="Visits" className="w-full min-w-[680px] border-collapse text-left">
             <thead>
               <tr className="border-b border-line">
                 {['Patient', 'Patient invoice', 'Tests', 'Amount', 'Paid so far', 'Status'].map(
@@ -260,7 +265,9 @@ function Visits({
                 <tr key={i.invoiceId} className="border-b border-line last:border-0">
                   <td className={`break-words ${cell}`}>
                     <span className="block font-medium">{i.patient.fullName}</span>
-                    <span className="font-mono text-muted">{i.patient.patientNumber}</span>
+                    <span className="font-mono whitespace-nowrap text-muted">
+                      {i.patient.patientNumber}
+                    </span>
                   </td>
                   <td className={cell}>
                     {link(i)}

@@ -20,7 +20,7 @@ export function VisitsToBill({
   const every = unticked !== null && !visits.some((v) => unticked.has(v.invoiceId));
   return (
     <div className="relative overflow-x-auto">
-      <table aria-label="Visits to bill" className="w-full min-w-[640px] border-collapse text-left">
+      <table aria-label="Visits to bill" className="w-full min-w-[500px] border-collapse text-left">
         <thead>
           <tr className="border-b border-line">
             {unticked !== null && (
@@ -75,7 +75,9 @@ export function VisitsToBill({
                 <td className={`whitespace-nowrap ${CELL}`}>{dayOf(v.date)}</td>
                 <td className={`break-words ${CELL}`}>
                   <span className="block font-medium">{v.patient.fullName}</span>
-                  <span className="font-mono text-muted">{v.patient.patientNumber}</span>
+                  <span className="font-mono whitespace-nowrap text-muted">
+                    {v.patient.patientNumber}
+                  </span>
                 </td>
                 <td className={`break-words ${CELL}`}>{v.tests.map((t) => t.name).join(', ')}</td>
                 <td className={`text-right font-mono whitespace-nowrap ${CELL}`}>
