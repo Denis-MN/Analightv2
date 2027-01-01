@@ -514,7 +514,7 @@ describe("today's voids, write offs and cancellations (W-01, D-125)", () => {
       'Voided payments2KES 1,500Test User 1, Test User 2',
       'Moved from cash to credit1KES 250Test User 1',
       'Large discounts (50% or more)1KES 600Test User 2',
-      'Changed how a payment is split1KES 120Test User 1',
+      'Payment splits changed1KES 120Test User 1',
     ]);
     expect(screen.getByText(/^Only Lab Admins and Auditors see this/)).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Show today' })).toBeNull();

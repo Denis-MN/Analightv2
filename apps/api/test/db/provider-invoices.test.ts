@@ -397,7 +397,13 @@ describe('what a provider pays (REQ-PRV-06, REQ-FIN-05, REQ-FIN-06)', () => {
       paid: '50.50',
       payments: [],
       providerPayments: [
-        { amount: '50.50', method: 'cheque', reference: 'TST-77', by: 'Test User 1' },
+        {
+          amount: '50.50',
+          method: 'cheque',
+          reference: 'TST-77',
+          by: 'Test User 1',
+          splitChangedBy: null,
+        },
       ],
     });
     await t.paid('149.50');
@@ -421,6 +427,9 @@ describe('what a provider pays (REQ-PRV-06, REQ-FIN-05, REQ-FIN-06)', () => {
       splitChanged: { by: 'Test User 1', reason },
     });
     expect(await t.patientInvoice(0)).toMatchObject({ paid: '0.00', providerPayments: [] });
+    expect(await t.patientInvoice(1)).toMatchObject({
+      providerPayments: [{ by: 'Test User 1', splitChangedBy: 'Test User 1' }],
+    });
     // A Lab Admin sees it on the daily money card. It is no reason for the email.
     const admin = await join(t.lab, 'lab_admin');
     const check = (await call(admin, 'GET', t.at('money-check'))).json<

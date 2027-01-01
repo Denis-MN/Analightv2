@@ -72,6 +72,7 @@ export interface Invoice {
     readonly reference: string;
     readonly paidOn: string;
     readonly by: string | null;
+    readonly splitChangedBy: string | null;
   }[];
   readonly cancelled: Stamp | null;
   readonly today: string;
@@ -99,7 +100,9 @@ export async function getInvoice(tx: TenantDb, id: string): Promise<Invoice | nu
                    SELECT coalesce(jsonb_agg(jsonb_build_object('id', s.id,
                             'invoiceNumber', o.invoice_number, 'amount', s.amount::text,
                             'method', y.method, 'reference', y.reference, 'paidOn', y.paid_on,
-                            'by', (SELECT full_name FROM people WHERE user_id = s.made_by))
+                            'by', (SELECT full_name FROM people WHERE user_id = y.recorded_by),
+                            'splitChangedBy', CASE WHEN s.round > 1 THEN (
+                              SELECT full_name FROM people WHERE user_id = s.made_by) END)
                             ORDER BY y.recorded_at, s.id), '[]'::jsonb)
                      FROM app.payment_splits s
                      JOIN app.payments y ON y.tenant_id = s.tenant_id AND y.id = s.payment_id

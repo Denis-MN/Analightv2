@@ -454,7 +454,8 @@ function Payments({
                 </p>
                 <p className="text-muted">
                   Paid {dayOf(p.paidOn)}
-                  {p.by !== null && `. Split by ${p.by}`}
+                  {p.by !== null && `. Recorded by ${p.by}`}
+                  {p.splitChangedBy !== null && `. Split changed by ${p.splitChangedBy}`}
                 </p>
               </div>
               <span className="shrink-0 font-mono">{priceLabel(p.amount)}</span>
