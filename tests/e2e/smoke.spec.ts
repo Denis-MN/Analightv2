@@ -177,7 +177,9 @@ test('the session cookie is as designed (architecture/21 section 3)', async () =
 
 test('an invite is emailed by the worker, and its link opens', async ({ browser, request }) => {
   const invited = `invited-${world.run}@example.test`;
-  await adminPage.getByRole('link', { name: 'Staff' }).click();
+  // A new lab has the card as well as the menu.
+  await expect(adminPage.getByRole('heading', { name: 'Get started' })).toBeVisible();
+  await adminPage.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Staff' }).click(); // prettier-ignore
   await expect(adminPage.getByRole('heading', { name: 'Staff', level: 1 })).toBeVisible();
   await adminPage.getByRole('button', { name: /^Invite/ }).first().click(); // prettier-ignore
   const dialog = adminPage.getByRole('dialog');
