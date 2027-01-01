@@ -58,7 +58,14 @@ const visit = z.strictObject({
   memberNumber: z.string().nullable(),
   /** Cancelled ones are left out. */
   tests: z.array(
-    z.strictObject({ code: z.string(), name: z.string(), listPrice: money, price: money }),
+    z.strictObject({
+      /** Of the patient invoice, to change its price. */
+      lineId: z.uuid(),
+      code: z.string(),
+      name: z.string(),
+      listPrice: money,
+      price: money,
+    }),
   ),
   discount: money,
   total: money,
@@ -112,6 +119,11 @@ export const getProviderBalances = defineRoute({
 
 /** The longest period to ask about, two years. */
 export const ACTIVITY_DAYS_MOST = 731;
+const period = z.strictObject({ from: z.iso.date(), to: z.iso.date() }).refine(({ from, to }) => {
+  const days = (Date.parse(to) - Date.parse(from)) / 86_400_000;
+  return days >= 0 && days <= ACTIVITY_DAYS_MOST;
+}, 'from before to, two years at most');
+
 export const getProviderActivity = defineRoute({
   id: 'getProviderActivity',
   method: 'GET',
@@ -119,10 +131,7 @@ export const getProviderActivity = defineRoute({
   summary:
     'One provider in a period (REQ-PRV-07, W-34). from and to are days in the lab, both included, two years at most. Counts and sums only, no patient. pending is what is still owed on provider invoices issued in the period. aging is everything owed as of today, by days past the due date.',
   access: reads,
-  query: z.strictObject({ from: z.iso.date(), to: z.iso.date() }).refine(({ from, to }) => {
-    const days = (Date.parse(to) - Date.parse(from)) / 86_400_000;
-    return days >= 0 && days <= ACTIVITY_DAYS_MOST;
-  }, 'from before to, two years at most'),
+  query: period,
   response: z.strictObject({
     today: z.iso.date(),
     patients: z.int(),
@@ -141,6 +150,30 @@ export const getProviderActivity = defineRoute({
       late61To90: sum,
       lateOver90: sum,
     }),
+  }),
+});
+
+export const PROVIDER_PATIENTS_MOST = 500;
+export const listProviderPatients = defineRoute({
+  id: 'listProviderPatients',
+  method: 'GET',
+  path: `${PROVIDER}/patients`,
+  summary:
+    'The patients whose credit visits this provider pays for in the period, with how many visits and what they come to (W-34). Most money first, 500 at most. Never a test or a result. Every look is recorded (SEC-B-15), and counts toward the 3,000 patients an hour (SEC-C-71).',
+  access: reads,
+  recordsView: true,
+  query: period,
+  response: z.strictObject({
+    data: z.array(
+      z.strictObject({
+        id: z.uuid(),
+        patientNumber: z.string(),
+        fullName: z.string(),
+        visits: z.int(),
+        amount: sum,
+      }),
+    ),
+    more: z.boolean(),
   }),
 });
 
@@ -391,6 +424,7 @@ export const PROVIDER_BILLING_ROUTES = [
   downloadProviderInvoice,
   getProviderBalances,
   getProviderActivity,
+  listProviderPatients,
   sendProviderInvoice,
   openInvoiceLink,
   sendInvoiceCode,

@@ -15,6 +15,7 @@ import {
   type getProviderInvoice,
   type getVisit,
   type listBillable,
+  type listProviderPatients,
   type listProviderInvoices,
   type ResponseOf,
   type searchInvoices,
@@ -1199,6 +1200,28 @@ describe('the limit of patients shown in an hour (SEC-C-71, security/60)', () =>
     const list = t.at(`providers/${t.providerId}/billable`);
     expect(answer(await call(t.finance, 'GET', list))).toEqual(limited);
     expect(answer(await search(t))).toEqual(limited);
+  });
+
+  it('the patients of a provider count, and their sums are those of the period', async () => {
+    const t = await withProvider();
+    await t.visit();
+    await t.visit();
+    await t.visit(40);
+    await t.visit(0, await t.addProvider('Test Provider 2'));
+    const list = (from: number, as = t.finance) =>
+      call(as, 'GET', t.at(`providers/${t.providerId}/patients?from=${daysAgo(from)}&to=${daysAgo(0)}`)); // prettier-ignore
+    await room(t, 2);
+    const month = (await list(30)).json<ResponseOf<typeof listProviderPatients>>();
+    expect(month.more).toBe(false);
+    expect(month.data).toHaveLength(1);
+    const each = Number(month.data[0]?.amount) / 2;
+    expect(each).toBeGreaterThan(0);
+    expect(month.data[0]?.visits).toBe(2);
+    const longer = (await list(60)).json<ResponseOf<typeof listProviderPatients>>().data;
+    expect(longer).toMatchObject([{ visits: 3, amount: (each * 3).toFixed(2) }]);
+    expect(answer(await list(30))).toEqual(limited);
+    expect(answer(await search(t))).toEqual(limited);
+    expect((await list(30, await join(t.lab, 'lab_technician'))).statusCode).toBe(403);
   });
 
   it('a provider invoice counts once an hour. Opening it again is free, another is not', async () => {

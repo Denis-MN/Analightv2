@@ -2,6 +2,7 @@
 import { priceLabel } from '../../shared/data/catalogue.js';
 import type { BillableVisit } from '../../shared/data/provider-billing.js';
 import { dayOf } from '../../shared/lib/labels.js';
+import { LinkButton } from '../../shared/ui/button.js';
 
 const CELL = 'px-3 py-3 first:pl-0 last:pr-0 align-top';
 const sumOf = (money: readonly string[]): number => money.reduce((sum, m) => sum + Number(m), 0);
@@ -10,11 +11,14 @@ export function VisitsToBill({
   visits,
   unticked,
   onChange,
+  onPrices,
 }: {
   readonly visits: readonly BillableVisit[];
   /** null: nobody here can tick. */
   readonly unticked: ReadonlySet<string> | null;
   readonly onChange: (unticked: ReadonlySet<string>) => void;
+  /** undefined: nobody here can change a price. */
+  readonly onPrices?: ((visit: BillableVisit) => void) | undefined;
 }) {
   const none = unticked !== null && visits.every((v) => unticked.has(v.invoiceId));
   const every = unticked !== null && !visits.some((v) => unticked.has(v.invoiceId));
@@ -88,6 +92,17 @@ export function VisitsToBill({
                     </s>
                   )}
                   {priceLabel(v.total)}
+                  {onPrices && (
+                    <LinkButton
+                      className="ml-auto block font-sans"
+                      aria-label={`Edit prices of visit ${v.visit.visitNumber}`}
+                      onClick={() => {
+                        onPrices(v);
+                      }}
+                    >
+                      Edit prices
+                    </LinkButton>
+                  )}
                 </td>
               </tr>
             );

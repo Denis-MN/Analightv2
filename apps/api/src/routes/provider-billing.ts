@@ -10,7 +10,9 @@ import {
   getProviderInvoice,
   listBillable,
   listProviderInvoices,
+  listProviderPatients,
   PROVIDER_INVOICES_MOST,
+  PROVIDER_PATIENTS_MOST,
   recordProviderPayment,
   VISITS_PER_PROVIDER_INVOICE,
   type ErrorCode,
@@ -109,6 +111,17 @@ export function registerProviderBillingRoutes(
       const shown = people(data);
       await patients.recordBillable(db, lab.labId, shown);
       return { shown, answer: { data: data.map(visit), more: found.length > most } };
+    });
+  });
+
+  add(app, deps, listProviderPatients, async ({ db, lab, params: { providerId }, query }) => {
+    await known(db, providerId);
+    const most = PROVIDER_PATIENTS_MOST;
+    return withinPatientLimit(db, email, lab, async () => {
+      const found = await providerActivity.providerPatients(db, providerId, query, most);
+      const data = found.slice(0, most);
+      await patients.recordProviderPatients(db, lab.labId, data.length);
+      return { shown: data.length, answer: { data, more: found.length > most } };
     });
   });
 

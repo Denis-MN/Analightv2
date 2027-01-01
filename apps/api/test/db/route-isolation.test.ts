@@ -438,6 +438,7 @@ const RECORDS: Readonly<Record<string, (lab: string, route: string) => Promise<s
 /** The query of a route that can't do without one. */
 const QUERIES: Readonly<Record<string, string>> = {
   getProviderActivity: '?from=2030-01-01&to=2030-01-31',
+  listProviderPatients: '?from=2030-01-01&to=2030-01-31',
 };
 /** A body the route accepts, so a 404 is about the record and nothing else. */
 const BODIES: Record<string, object> = {

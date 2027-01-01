@@ -8,6 +8,7 @@ import {
   centsOf,
   providerActivityQuery,
   visitsLabel,
+  type Dates,
   type ProviderActivity as Activity,
 } from '../../shared/data/provider-billing.js';
 import { daysBetween, isDay, todayHere } from '../../shared/lib/days.js';
@@ -26,7 +27,7 @@ const PERIODS = [
 type Period = (typeof PERIODS)[number]['key'];
 
 /** Last 3 months: this one and the two before. */
-export function periodOf(period: Exclude<Period, 'days'>, today: string) {
+export function periodOf(period: Exclude<Period, 'days'>, today: string): Dates {
   const [year = '', month = ''] = today.split('-');
   if (period === 'year') return { from: `${year}-01-01`, to: today };
   const back = period === 'month' ? 0 : 2;
@@ -37,12 +38,15 @@ export function periodOf(period: Exclude<Period, 'days'>, today: string) {
 export function ProviderActivity({
   labId,
   providerId,
+  days,
+  onDays: setDays,
 }: {
   readonly labId: string;
   readonly providerId: string;
+  readonly days: Dates;
+  readonly onDays: (days: Dates) => void;
 }) {
   const [period, setPeriod] = useState<Period>('month');
-  const [days, setDays] = useState(() => periodOf('month', todayHere()));
   const [picked, setPicked] = useState(days);
   const { data, error, refetch, isPlaceholderData } = useQuery({
     ...providerActivityQuery(labId, providerId, days),

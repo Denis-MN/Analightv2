@@ -14,6 +14,7 @@ import {
   labContext,
   listBillable,
   listProviderInvoices,
+  listProviderPatients,
   listProviders,
   permissionsOf,
   recordProviderPayment,
@@ -30,7 +31,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeClient } from '../src/app/client.js';
 import { makeRouter } from '../src/app/router.js';
-import { daysBetween, lastMonth } from '../src/shared/lib/days.js';
+import { periodOf } from '../src/features/billing/provider-activity.js';
+import { daysBetween, lastMonth, todayHere } from '../src/shared/lib/days.js';
 import { setCsrfToken } from '../src/shared/lib/api.js';
 import { locked } from '../src/shared/lib/session.js';
 import { clearToast } from '../src/shared/ui/toast.js';
@@ -57,7 +59,15 @@ const visit = (n: number, total = '1000.00') => ({
     fullName: `Test Patient ${String(n)}`,
   },
   memberNumber: null,
-  tests: [{ code: 'TST-1', name: 'Synthetic test 1', listPrice: '1000.00', price: total }],
+  tests: [
+    {
+      lineId: id(700 + n),
+      code: 'TST-1',
+      name: 'Synthetic test 1',
+      listPrice: '1000.00',
+      price: total,
+    },
+  ],
   discount: '0.00',
   total,
 });
@@ -207,29 +217,30 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const ACTIVITY = `${LAB}/providers/${PROVIDER}/activity`;
+const activity: AnswerOf<typeof getProviderActivity> = {
+  today: '2030-03-10',
+  patients: 2,
+  visits: 3,
+  pending: '1600.00',
+  overdue: '600.00',
+  collected: '1200.00',
+  notBilled: '500.00',
+  notBilledVisits: 1,
+  months: [
+    { month: '2030-02', collected: '1000.00' },
+    { month: '2030-03', collected: '200.00' },
+  ],
+  aging: {
+    notDue: '1000.00',
+    late1To30: '600.00',
+    late31To60: '0.00',
+    late61To90: '0.00',
+    lateOver90: '0.00',
+  },
+};
+
 describe('what a provider did and owes (W-34, W-33, REQ-PRV-07)', () => {
-  const ACTIVITY = `${LAB}/providers/${PROVIDER}/activity`;
-  const activity: AnswerOf<typeof getProviderActivity> = {
-    today: '2030-03-10',
-    patients: 2,
-    visits: 3,
-    pending: '1600.00',
-    overdue: '600.00',
-    collected: '1200.00',
-    notBilled: '500.00',
-    notBilledVisits: 1,
-    months: [
-      { month: '2030-02', collected: '1000.00' },
-      { month: '2030-03', collected: '200.00' },
-    ],
-    aging: {
-      notDue: '1000.00',
-      late1To30: '600.00',
-      late31To60: '0.00',
-      late61To90: '0.00',
-      lateOver90: '0.00',
-    },
-  };
   /** Every period asked for, newest last. */
   const periods = () =>
     api.sent
@@ -615,6 +626,113 @@ describe('what the provider paid (REQ-PRV-06)', () => {
         reason: 'Synthetic reason',
       },
     ]);
+  });
+});
+
+describe('the patients a provider pays for (W-34, REQ-PRV-07)', () => {
+  it('are asked for only when opened, for the period above, and gone when locked', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2030, 2, 10, 9) });
+    try {
+      inLabAs('auditor');
+      // A shared computer.
+      api.on('GET /me', { body: meAs('active', true) });
+      api.answer(listProviderInvoices, { data: [] }, LIST);
+      const PATIENTS = `${LAB}/providers/${PROVIDER}/patients`;
+      const one = { id: id(1), patientNumber: 'TST-0001', fullName: 'Test Patient 1' };
+      api.answer(
+        listProviderPatients,
+        { data: [{ ...one, visits: 2, amount: '1800.00' }], more: true },
+        `${PATIENTS}?from=2030-03-01&to=2030-03-10`,
+      );
+      api.answer(
+        listProviderPatients,
+        { data: [], more: false },
+        `${PATIENTS}?from=2030-01-01&to=2030-03-10`,
+      );
+      open('');
+      await screen.findByText('No provider invoices yet.');
+      // Each look counts toward the limit (SEC-C-71).
+      expect(api.sent.filter((s) => s.path.startsWith(PATIENTS))).toEqual([]);
+      await user.click(await button('Patients'));
+      const list = within(await screen.findByRole('list', { name: 'Patients' }));
+      expect(list.getByRole('listitem').textContent).toBe(
+        'Test Patient 1TST-0001KES 1,8002 visits',
+      );
+      expect(list.getByRole('link').getAttribute('href')).toBe(`/l/test-lab-a/patients/${id(1)}`);
+      expect(screen.getByText('Only the first 1 patients are here. Pick fewer days.')).toBeTruthy();
+      await user.click(await button('This year'));
+      await screen.findByText('No patients in this period.');
+      await user.click(await button('This month'));
+      await screen.findByText('Test Patient 1');
+      act(() => {
+        locked.set(true);
+      });
+      expect(screen.queryByText('Test Patient 1')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('editing the prices of a credit visit (W-34, REQ-PRV-04)', () => {
+  const two = visit(1);
+  const line = two.tests[0];
+  const visits = [
+    {
+      ...two,
+      tests: [two.tests[0], { ...line, lineId: id(750), code: 'TST-2', name: 'Synthetic test 2' }],
+      total: '2000.00',
+    },
+  ].map((v) => ({ ...v, tests: v.tests.filter((t) => t !== undefined) }));
+  const price = (n: number) => `PUT ${LAB}/invoices/${id(901)}/lines/${id(n)}/price`;
+  const edit = 'Edit prices of visit VIS-2030-0001';
+
+  it('sends only what changed, with the reason, and not twice after a failure', async () => {
+    inLabAs('finance_officer');
+    api.answer(listBillable, { data: visits as never, more: false }, BILLABLE);
+    const { from, to } = periodOf('month', todayHere());
+    api.answer(getProviderActivity, activity, `${ACTIVITY}?from=${from}&to=${to}`);
+    api.on(price(701), { status: 204 });
+    api.on(price(750), problem('INVOICE_STATE_CONFLICT'));
+    open('');
+    await user.click(await button(edit));
+    const dialog = within(await screen.findByRole('dialog'));
+    const type = async (label: string, text: string) => {
+      const field = dialog.getByLabelText(label);
+      await user.clear(field);
+      await user.type(field, text);
+    };
+    await type('Synthetic test 1', '900');
+    await user.click(dialog.getByRole('button', { name: 'Save' }));
+    expect(dialog.getByText('Say why, in a few words.')).toBeTruthy();
+    expect(api.calls(price(701))).toEqual([]);
+    await type('Synthetic test 2', '950.50');
+    await type('Reason', 'Agreed price');
+    await user.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(api.calls(price(750))).toHaveLength(1);
+    });
+    await dialog.findByRole('alert');
+    api.on(price(750), { status: 204 });
+    await user.click(dialog.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Price changed');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(api.calls(price(701)).map((c) => c.body)).toEqual([
+      { price: '900', reason: 'Agreed price' },
+    ]);
+    expect(api.calls(price(750)).map((c) => c.body)).toEqual([
+      { price: '950.50', reason: 'Agreed price' },
+      { price: '950.50', reason: 'Agreed price' },
+    ]);
+  });
+
+  it('is not there on a phone', async () => {
+    onPhone();
+    inLabAs('finance_officer');
+    api.answer(listBillable, { data: visits as never, more: false }, BILLABLE);
+    open('');
+    await screen.findByText('Test Patient 1');
+    none(edit);
   });
 });
 
