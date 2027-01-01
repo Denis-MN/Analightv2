@@ -302,6 +302,7 @@ const MONEY_KINDS = [
   'written_off',
   'cancelled_order',
   'moved_to_credit',
+  'large_discount',
 ] as const;
 export type MoneyKind = (typeof MONEY_KINDS)[number];
 

@@ -9,7 +9,10 @@ export const MONEY_KINDS = [
   'written_off',
   'cancelled_order',
   'moved_to_credit',
+  'large_discount',
 ] as const;
+/** On the card, not in the email (D-128, security on #78). */
+const CARD_ONLY = sql`('large_discount', 'moved_to_credit')`;
 export type MoneyKind = (typeof MONEY_KINDS)[number];
 
 export interface MoneyCheck {
@@ -37,7 +40,8 @@ const listSum = (at: SQL): SQL => sql`(
  * One row for each thing done, on the lab's days from and to, both included.
  * Cancelling the last order cancels its invoice in the same moment: that is a cancelled
  * order, not a write off too. A price or discount that leaves nothing to pay is a write
- * off, as it is for the fresh code. An order taken off an invoice that was already
+ * off, as it is for the fresh code. One that takes off half or more of what the catalogue
+ * asks is a large discount, and counts for what came off. An order taken off an invoice that was already
  * written off adds no money again.
  */
 const events = (from: SQL, to: SQL): SQL => sql`
@@ -59,12 +63,13 @@ const events = (from: SQL, to: SQL): SQL => sql`
         WHERE o.tenant_id = n.tenant_id AND o.visit_id = n.visit_id
           AND o.cancelled_at = n.cancelled_at)
     UNION ALL
-    SELECT 'written_off', a.made_at, s.amount, a.made_by
+    SELECT CASE WHEN n.total = 0 THEN 'written_off' ELSE 'large_discount' END, a.made_at,
+           s.amount - n.total, a.made_by
       FROM days d
       JOIN app.invoice_adjustments a ON a.made_at >= d.starts AND a.made_at < d.ends
       JOIN app.invoices n ON n.tenant_id = a.tenant_id AND n.id = a.invoice_id
      CROSS JOIN LATERAL (SELECT ${listSum(sql`'infinity'`)} AS amount) s
-     WHERE n.cancelled_at IS NULL AND n.total = 0 AND s.amount > 0
+     WHERE n.cancelled_at IS NULL AND s.amount > 0 AND n.total <= s.amount / 2
        AND NOT EXISTS (
          SELECT 1 FROM app.invoice_adjustments later
           WHERE later.tenant_id = a.tenant_id AND later.invoice_id = a.invoice_id
@@ -128,7 +133,7 @@ export async function moneyDaysToTell(tx: TenantDb): Promise<string[]> {
     sql`WITH ${events(sql`${TODAY} - ${DAYS_BACK}::int`, sql`${TODAY} - 1`)}
         SELECT DISTINCT (e.at AT TIME ZONE d.zone)::date::text AS day
           FROM events e CROSS JOIN days d
-         WHERE e.kind <> 'moved_to_credit'
+         WHERE e.kind NOT IN ${CARD_ONLY}
            AND NOT EXISTS (SELECT 1 FROM app.daily_money_emails m
                             WHERE m.day = (e.at AT TIME ZONE d.zone)::date)
          ORDER BY day`,

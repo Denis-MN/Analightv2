@@ -13,7 +13,7 @@ import {
   type ResponseOf,
   type searchInvoices,
 } from '@labflow/contracts';
-import { patients } from '@labflow/db';
+import { moneyCheck, patients } from '@labflow/db';
 import {
   asOwner,
   call,
@@ -991,9 +991,13 @@ describe('the daily money check (D-125, SEC-C-82, D-128)', () => {
       today: daysAgo(0),
       count: 0,
       total: '0.00',
-      kinds: ['voided_payment', 'written_off', 'cancelled_order', 'moved_to_credit'].map(
-        (kind) => ({ kind, ...none }),
-      ),
+      kinds: [
+        'voided_payment',
+        'written_off',
+        'cancelled_order',
+        'moved_to_credit',
+        'large_discount',
+      ].map((kind) => ({ kind, ...none })),
     });
   });
 
@@ -1012,6 +1016,7 @@ describe('the daily money check (D-125, SEC-C-82, D-128)', () => {
       ['written_off', 0, '0.00', 0],
       ['cancelled_order', 1, '100.00', 1],
       ['moved_to_credit', 1, '100.00', 1],
+      ['large_discount', 0, '0.00', 0],
     ]);
     expect(r.body).not.toMatch(/Test Patient|TST-|INV-|Synthetic/);
   });
@@ -1038,12 +1043,39 @@ describe('the daily money check (D-125, SEC-C-82, D-128)', () => {
   it('counts a discount that leaves nothing to pay, once, with what it was worth', async () => {
     const t = await checked();
     await t.discount({ kind: 'percent', value: '50', label: 'Synthetic' });
-    expect(await t.sums()).toEqual([]);
     await t.discount({ kind: 'percent', value: '100', label: 'Synthetic' });
     expect(await t.sums()).toEqual([['written_off', 1, '200.00']]);
     // Cancelled after that, it is still worth what it was.
     await t.cancel();
     expect(await t.sums()).toEqual([['written_off', 1, '200.00']]);
+  });
+
+  it('counts half or more off an invoice as a large discount, by discount or by price', async () => {
+    const t = await checked();
+    await t.discount({ kind: 'percent', value: '49.99', label: 'Synthetic' });
+    expect(await t.sums()).toEqual([]);
+    await t.discount({ kind: 'percent', value: '50', label: 'Synthetic' });
+    expect(await t.sums()).toEqual([['large_discount', 1, '100.00']]);
+    await t.discount(null);
+    await t.price(0, '1');
+    expect(await t.sums()).toEqual([]);
+    await t.price(1, '50');
+    expect(await t.sums()).toEqual([['large_discount', 1, '149.00']]);
+  });
+
+  it('a large discount alone is no reason for the email. A write off is', async () => {
+    const t = await checked();
+    const days = async (value: string) => {
+      await t.discount({ kind: 'percent', value, label: 'Synthetic' });
+      await asOwner(
+        t.lab,
+        sql`UPDATE app.invoice_adjustments SET made_at = now() - interval '1 day'`,
+      );
+      const me = { tenantId: t.lab, userId: t.finance, requestId: 'test-app' };
+      return db.withTenant(me, (tx) => moneyCheck.moneyDaysToTell(tx));
+    };
+    expect(await days('90')).toEqual([]);
+    expect(await days('100')).toEqual([daysAgo(1)]);
   });
 
   it('leaves out a move to cash, and from one provider to another', async () => {
