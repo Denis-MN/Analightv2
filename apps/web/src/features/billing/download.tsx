@@ -1,10 +1,9 @@
-// "Download PDF" and "Print" of one invoice (W-15, W-16). REQ-FIN-02, REQ-FIN-08, D-02, D-46.
-import { downloadInvoice } from '@labflow/contracts';
+// "Download PDF" and "Print" of one invoice, a patient's (W-15) or a provider's (W-35). W-16. REQ-FIN-02, REQ-FIN-08, D-02, D-46.
+import type { AnswerOf, downloadInvoice } from '@labflow/contracts';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { billingKey } from '../../shared/data/billing.js';
 import { visitsKey } from '../../shared/data/visits.js';
-import { call } from '../../shared/lib/api.js';
 import { actionError } from '../../shared/lib/step-up.js';
 import { Button } from '../../shared/ui/button.js';
 import { toast } from '../../shared/ui/toast.js';
@@ -12,7 +11,7 @@ import { toast } from '../../shared/ui/toast.js';
 /** It takes a few seconds the first time, and after anything on the invoice changed. */
 const ASK_AGAIN_MS = [1_000, 2_000, 3_000, 4_000, 5_000, 5_000];
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-type Use = 'save' | 'print';
+export type Use = 'save' | 'print';
 
 /** A browser opens a new tab only soon after a press. An old browser can't say, so try. */
 const mayOpenTab = (): boolean =>
@@ -20,11 +19,12 @@ const mayOpenTab = (): boolean =>
 
 export function DownloadInvoice({
   labId,
-  invoiceId,
+  link,
   prints,
 }: {
   readonly labId: string;
-  readonly invoiceId: string;
+  /** Asks for the PDF once. */
+  readonly link: (use: Use) => Promise<AnswerOf<typeof downloadInvoice>>;
   readonly prints: boolean;
 }) {
   const client = useQueryClient();
@@ -42,7 +42,7 @@ export function DownloadInvoice({
 
   const ask = async (use: Use): Promise<string | null> => {
     for (const again of [...ASK_AGAIN_MS, null]) {
-      const file = await call(downloadInvoice, { params: { labId, invoiceId }, body: { use } });
+      const file = await link(use);
       if (file.state === 'ready') return file.url;
       if (again === null) break;
       await wait(again);

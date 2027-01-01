@@ -451,6 +451,7 @@ const BODIES: Record<string, object> = {
   cancelOrder: { reason: 'Synthetic reason' },
   setLinePrice: { price: '50', reason: 'Synthetic reason' },
   downloadInvoice: { use: 'print' },
+  downloadProviderInvoice: { use: 'print' },
   setDiscount: { discount: { kind: 'percent', value: '5', label: 'Synthetic' } },
   recordPayment: PAID,
   voidPayment: { reason: 'Synthetic reason' },

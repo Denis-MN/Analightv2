@@ -4,6 +4,7 @@
 // Everyone with billing.read sees these answers. They hold test names and prices, and
 // never a result (REQ-ACC-23). The server works out every sum.
 import { z } from 'zod';
+import { pdfLink, pdfUse } from './pdf-link.js';
 import { PROVIDER_PAYMENT_METHODS } from './provider-billing.js';
 import { PROVIDER_KINDS } from './providers.js';
 import { defineRoute } from './routes.js';
@@ -133,11 +134,8 @@ export const downloadInvoice = defineRoute({
   summary:
     'A private link to the PDF of the invoice as it is now, valid for 60 seconds (REQ-FIN-08). The same file while nothing on it changed. preparing: it is being made, so ask again in a few seconds. For someone who may record payments this hands it to the patient, so a pending invoice becomes sent (D-46). Only a verified lab gives out invoices (D-02). Every download is recorded. print: the link opens in the browser instead of saving the file.',
   access: { kind: 'lab', permission: 'billing.read' },
-  body: z.strictObject({ use: z.enum(['save', 'print']) }),
-  response: z.discriminatedUnion('state', [
-    z.strictObject({ state: z.literal('ready'), url: z.url(), expiresAt: z.iso.datetime() }),
-    z.strictObject({ state: z.literal('preparing') }),
-  ]),
+  body: pdfUse,
+  response: pdfLink,
 });
 
 export const INVOICES_PER_PAGE = 25;

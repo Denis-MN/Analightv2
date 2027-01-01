@@ -1,5 +1,6 @@
 // W-35: one invoice to a provider. REQ-PRV-05, REQ-PRV-06, REQ-FIN-06, REQ-ACC-23.
-// The PDF and the email come later in P1-13.
+// Emailing it comes later in P1-13.
+import { downloadProviderInvoice } from '@labflow/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -13,7 +14,7 @@ import {
 } from '../../shared/data/provider-billing.js';
 import { daysLabel } from '../../shared/data/providers.js';
 import { INVOICE_STATUS } from '../../shared/data/visits.js';
-import { isApiError } from '../../shared/lib/api.js';
+import { call, isApiError } from '../../shared/lib/api.js';
 import { daysBetween } from '../../shared/lib/days.js';
 import { useCleared, useTitle, useWide } from '../../shared/lib/hooks.js';
 import { dayOf } from '../../shared/lib/labels.js';
@@ -21,6 +22,7 @@ import { actionError } from '../../shared/lib/step-up.js';
 import { Button, LinkButton } from '../../shared/ui/button.js';
 import { Badge, Card, ErrorNote, textLink } from '../../shared/ui/surface.js';
 import { CancelProviderInvoiceDialog, VoidDialog } from './dialogs.js';
+import { DownloadInvoice } from './download.js';
 import { ChangeSplitDialog, ProviderPaymentPanel } from './provider-payment.js';
 
 type Payment = ProviderInvoice['payments'][number];
@@ -53,6 +55,8 @@ export function ProviderInvoicePage({
         labId={lab.id}
         labSlug={lab.slug}
         invoice={invoice}
+        gives={lab.status === 'active'}
+        prints={wide}
         manages={works && permissions.includes('billing.provider_invoices.manage')}
         voids={works && permissions.includes('billing.payments.void')}
       />
@@ -85,12 +89,16 @@ function Loaded({
   labId,
   labSlug,
   invoice: n,
+  gives,
+  prints,
   manages,
   voids,
 }: {
   readonly labId: string;
   readonly labSlug: string;
   readonly invoice: ProviderInvoice;
+  readonly gives: boolean;
+  readonly prints: boolean;
   readonly manages: boolean;
   readonly voids: boolean;
 }) {
@@ -150,19 +158,33 @@ function Loaded({
             </span>
           </p>
         </div>
-        {manages && live && nothingPaid && (
-          <Button
-            variant="dangerOutline"
-            onClick={() => {
-              setOpen({ kind: 'cancel' });
-            }}
-          >
-            Cancel invoice
-          </Button>
-        )}
-        {manages && live && !nothingPaid && (
-          <p className="text-muted">Void its payments first to cancel it.</p>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {gives && (
+            <DownloadInvoice
+              labId={labId}
+              prints={prints}
+              link={(use) =>
+                call(downloadProviderInvoice, {
+                  params: { labId, providerInvoiceId: n.id },
+                  body: { use },
+                })
+              }
+            />
+          )}
+          {manages && live && nothingPaid && (
+            <Button
+              variant="dangerOutline"
+              onClick={() => {
+                setOpen({ kind: 'cancel' });
+              }}
+            >
+              Cancel invoice
+            </Button>
+          )}
+          {manages && live && !nothingPaid && (
+            <p className="text-muted">Void its payments first to cancel it.</p>
+          )}
+        </div>
       </section>
       {/* Beside each other only where the whole table of visits still fits. */}
       <div

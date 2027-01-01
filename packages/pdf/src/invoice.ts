@@ -2,7 +2,7 @@
 // D-59. From what the database wrote down for one document to its pages. Every sum is the
 // database's: nothing here adds money up.
 import type { Page, Mark } from './draw.js';
-import type { Picture } from './report.js';
+import type { Picture, Report } from './report.js';
 import {
   BAD,
   behind,
@@ -36,6 +36,29 @@ import {
 } from './sheet.js';
 import { labOf, phone, type SnapshotLab } from './snapshot.js';
 
+export interface PaidOnce {
+  readonly date: string;
+  readonly method: string;
+  readonly reference: string | null;
+  readonly amount: string;
+  /** Why it was voided. */
+  readonly voided: string | null;
+}
+/** The lab's own words on how to pay it (REQ-SET-03). */
+export interface HowToPay {
+  readonly mpesa: {
+    readonly kind: 'paybill' | 'till';
+    readonly number: string;
+    readonly account: string | null;
+  } | null;
+  readonly bank: {
+    readonly name: string;
+    readonly branch: string | null;
+    readonly accountName: string;
+    readonly accountNumber: string;
+  } | null;
+}
+
 export interface InvoiceSnapshot {
   readonly lab: SnapshotLab;
   readonly number: string;
@@ -67,37 +90,20 @@ export interface InvoiceSnapshot {
   readonly total: string;
   readonly paid: string;
   readonly balance: string;
-  readonly payments: readonly {
-    readonly date: string;
-    readonly method: string;
-    readonly reference: string | null;
-    readonly amount: string;
-    /** Why it was voided. */
-    readonly voided: string | null;
-  }[];
-  readonly howToPay: {
-    readonly mpesa: {
-      readonly kind: 'paybill' | 'till';
-      readonly number: string;
-      readonly account: string | null;
-    } | null;
-    readonly bank: {
-      readonly name: string;
-      readonly branch: string | null;
-      readonly accountName: string;
-      readonly accountNumber: string;
-    } | null;
-  } | null;
+  readonly payments: readonly PaidOnce[];
+  readonly howToPay: HowToPay | null;
   readonly cancelled: { readonly date: string; readonly reason: string } | null;
   readonly generated: string;
 }
 
 /** The files an invoice draws. Their keys in `pictures`. */
-export const invoiceFiles = ({ lab }: InvoiceSnapshot): string[] =>
+export const invoiceFiles = ({ lab }: Pick<InvoiceSnapshot, 'lab'>): string[] =>
   lab.logoFileId === null ? [] : [lab.logoFileId];
 
 const QUIET = { ink: COLOR.link, bg: COLOR.band };
-const STATUS: Readonly<Record<InvoiceSnapshot['status'], Pill>> = {
+type Status = InvoiceSnapshot['status'] | 'issued';
+const STATUS: Readonly<Record<Status, Pill>> = {
+  issued: { text: 'Issued', ...QUIET },
   sent: { text: 'Sent', ...QUIET },
   partially_paid: { text: 'Partially paid', ink: COLOR.warn, bg: COLOR.warnBg, dot: true },
   paid: { text: 'Paid', ...GOOD },
@@ -109,16 +115,50 @@ const METHOD: Readonly<Record<string, string>> = {
   mpesa: 'M-Pesa',
   card: 'Card',
   bank: 'Bank',
+  cheque: 'Cheque',
 };
+
+/** What both kinds of invoice put on paper, in the same order (W-16). */
+export interface Paperwork {
+  readonly lab: Report['lab'];
+  readonly number: string;
+  readonly title: string;
+  /** Next to the status. */
+  readonly titleNumber: string | null;
+  readonly status: Status;
+  /** Named from the second page on. id: a patient's. */
+  readonly who: Paper['who'];
+  readonly cancelled: InvoiceSnapshot['cancelled'];
+  /** Under the title, each in its own box. */
+  readonly boxes: readonly Block[];
+  readonly top: Block;
+  readonly rows: readonly Row[];
+  readonly totals: Block;
+  /** In place of the payments. */
+  readonly instead: Block | null;
+  readonly payments: readonly PaidOnce[];
+  readonly paid: string;
+  readonly balance: string;
+  readonly howToPay: HowToPay | null;
+  /** What to write with a payment to the bank. */
+  readonly quote: string | null;
+  readonly generated: string;
+}
+/** before: a heading above it. again: that heading, when a page starts with this row. */
+export interface Row {
+  readonly row: Block;
+  readonly before?: Block;
+  readonly again?: Block;
+}
 
 /** "1234.50" as "1,234.50". Letters only, so no cent is ever rounded. */
 export const money = (amount: string): string => amount.replace(/\B(?=(\d{3})+(?=\.))/g, ',');
-const free = (amount: string): boolean => /^0+(\.0+)?$/.test(amount);
+export const free = (amount: string): boolean => /^0+(\.0+)?$/.test(amount);
 /** "5.00" as "5", and "7.50" as "7.5". The database always gives two decimals. */
 export const plain = (n: string): string => n.replace(/\.00$|(?<=\.\d)0$/, '');
 
 /** A line through one line of text. */
-function struck(s: Sheet, text: string, w: number, words: Words): Block {
+export function struck(s: Sheet, text: string, w: number, words: Words): Block {
   const line = s.line(text, w, words);
   const wide = s.type.width(text, words.weight ?? 'regular', words.size);
   const left = words.align === 'right' ? w - wide : 0;
@@ -130,7 +170,7 @@ function struck(s: Sheet, text: string, w: number, words: Words): Block {
     ],
   };
 }
-const strike = (s: Sheet, on: boolean, text: string, w: number, words: Words): Block =>
+export const strike = (s: Sheet, on: boolean, text: string, w: number, words: Words): Block =>
   on
     ? stack(s.type.lines(text, words.weight ?? 'regular', words.size, w).map((l) => struck(s, l, w, words))) // prettier-ignore
     : s.words(text, w, words);
@@ -148,9 +188,12 @@ function stamp(s: Sheet, text: string, color: string): (x: number, y: number) =>
   };
 }
 
-function titleBar(s: Sheet, n: InvoiceSnapshot): Block {
-  const title = s.line('INVOICE', WIDE, { size: 16, high: 22, weight: 'bold', align: 'center', spacing: 0.64 }); // prettier-ignore
-  const status = s.pill(STATUS[n.status], 200, 'right');
+function titleBar(s: Sheet, n: Paperwork): Block {
+  const title = s.line(n.title, WIDE, { size: 16, high: 22, weight: 'bold', align: 'center', spacing: 0.64 }); // prettier-ignore
+  const pill = STATUS[n.status];
+  const status = s.pill(pill, 200, 'right');
+  const beside = s.type.width(pill.text, 'semibold', 11) + 52;
+  const number = n.titleNumber === null ? null : s.line(n.titleNumber, 200, { ...BODY, weight: 'semibold', align: 'right' }); // prettier-ignore
   const mark =
     n.status === 'paid'
       ? stamp(s, 'PAID', GOOD.ink)
@@ -163,6 +206,7 @@ function titleBar(s: Sheet, n: InvoiceSnapshot): Block {
       { kind: 'box', x, y, w: WIDE, h: 42, fill: COLOR.title, round: [6, 6] },
       ...title.draw(x, y + 10),
       ...status.draw(x + WIDE - 14 - 200, y + 11),
+      ...(number?.draw(x + WIDE - 200 - beside, y + (42 - number.h) / 2) ?? []),
       ...mark(x + 16, y + 8),
     ],
   };
@@ -185,7 +229,7 @@ function details(s: Sheet, n: InvoiceSnapshot): Block {
 }
 
 /** Words inside a box, with the room a box leaves at its sides. */
-const inside = (blocks: readonly Block[], pad = 4): Block => {
+export const inside = (blocks: readonly Block[], pad = 4): Block => {
   const all = stack([gap(pad), ...blocks, gap(pad)]);
   return { h: all.h, draw: (x, y) => all.draw(x + PAD, y) };
 };
@@ -216,12 +260,12 @@ function billTo(s: Sheet, n: InvoiceSnapshot): Block {
   );
 }
 
-interface Column {
+export interface Column {
   readonly at: number;
   readonly w: number;
   readonly align: Align;
 }
-function columns(widths: readonly number[], last: Align = 'right'): Column[] {
+export function columns(widths: readonly number[], last: Align = 'right'): Column[] {
   let at = PAD;
   return widths.map((w, i) => {
     const column = { at, w: w - (i === widths.length - 1 ? 0 : 8), align: i === widths.length - 1 ? last : ('left' as const) }; // prettier-ignore
@@ -232,12 +276,20 @@ function columns(widths: readonly number[], last: Align = 'right'): Column[] {
 const ITEMS = columns([36, inner - 36 - 96 - 160, 96, 160]);
 const PAID = columns([inner * 0.22, inner * 0.28, inner * 0.3, inner * 0.2]);
 
-const cells = (cols: readonly Column[], make: readonly ((w: number, align: Align) => Block)[]) =>
+export const cells = (
+  cols: readonly Column[],
+  make: readonly ((w: number, align: Align) => Block)[],
+) =>
   make.map((m, i) => {
     const { at, w, align } = cols[i] ?? { at: PAD, w: inner, align: 'left' as const };
     return [at, m(w, align)] as const;
   });
-const heads = (s: Sheet, cols: readonly Column[], names: readonly string[], line: boolean): Block =>
+export const heads = (
+  s: Sheet,
+  cols: readonly Column[],
+  names: readonly string[],
+  line: boolean,
+): Block =>
   behind(
     row(cells(cols, names.map((n) => (w, align) => s.line(upper(n), w, { ...LABEL, spacing: 0.33, align }))), 4), // prettier-ignore
     { fill: COLOR.head, line },
@@ -288,7 +340,7 @@ function items(s: Sheet, n: InvoiceSnapshot): { category: Block; row: Block; fir
 }
 
 /** A name on the left and an amount on the right. */
-function sum(s: Sheet, label: string, amount: string, strong = false, gone = false): Block {
+export function sum(s: Sheet, label: string, amount: string, strong = false, gone = false): Block {
   const words: Words = strong ? { size: 14, high: 20, weight: 'bold' } : { size: 12, high: 18 };
   const name = s.words(label, inner - 170, words);
   const value = (gone ? struck : (t: Sheet, x: string, w: number, o: Words) => t.line(x, w, o))(s, amount, 160, { ...words, align: 'right' }); // prettier-ignore
@@ -313,7 +365,7 @@ function totals(s: Sheet, n: InvoiceSnapshot): Block {
   );
 }
 
-function payment(s: Sheet, p: InvoiceSnapshot['payments'][number]): Block {
+function payment(s: Sheet, p: PaidOnce): Block {
   const gone = p.voided !== null;
   const words = { ...BODY, color: gone ? COLOR.subtle : COLOR.ink };
   const cell = (text: string) => (w: number, align: Align) =>
@@ -348,12 +400,12 @@ const billedTo = (s: Sheet, name: string): Block =>
   );
 
 /** How to pay, and when this was printed. */
-function howToPay(s: Sheet, n: InvoiceSnapshot): Block {
+function howToPay(s: Sheet, n: Paperwork): Block {
   const w = inner - 190;
   const bold = { ...BODY, weight: 'bold' as const, color: COLOR.link };
   const { mpesa, bank } = n.howToPay ?? { mpesa: null, bank: null };
   const says: Block[] =
-    n.status === 'paid' || n.status === 'cancelled' || n.billedTo !== null
+    n.status === 'paid' || n.status === 'cancelled' || n.instead !== null
       ? []
       : [
           ...(mpesa || bank ? [s.line('How to pay', w, bold)] : []),
@@ -363,6 +415,7 @@ function howToPay(s: Sheet, n: InvoiceSnapshot): Block {
           ...(bank
             ? [s.words(`Bank: ${[bank.name, bank.branch, bank.accountName].filter((t) => t !== null).join(', ')} · Account ${bank.accountNumber}`, w, BODY)] // prettier-ignore
             : []),
+          ...(n.quote !== null && bank ? [s.words(`Reference: ${n.quote}`, w, BODY)] : []),
         ];
   const made = s.line(`Generated ${n.generated}`, 180, { size: 10.5, high: 17, color: COLOR.subtle, align: 'right' }); // prettier-ignore
   return framed(row([[PAD, stack(says)], [PAD + inner - 180, made]], 6)); // prettier-ignore
@@ -373,8 +426,30 @@ export function layOutInvoice(
   sizes: ReadonlyMap<string, Omit<Picture, 'key'>>,
 ): Page[] {
   const s = new Sheet();
-  const lab = labOf(n.lab, sizes);
-  const paper: Paper = { lab, number: `Invoice No. ${n.number}`, patient: n.patient };
+  return layOutPaperwork(s, {
+    ...n,
+    lab: labOf(n.lab, sizes),
+    title: 'INVOICE',
+    titleNumber: null,
+    who: { name: n.patient.name, id: n.patient.number },
+    boxes: [details(s, n), billTo(s, n)],
+    top: heads(s, ITEMS, ['#', 'Test name', 'Code', 'Price (KES)'], false),
+    rows:
+      n.lines.length === 0
+        ? [{ row: inside([s.line('All tests on this invoice were cancelled.', inner, BODY)]) }]
+        : items(s, n).map(({ category, row: line, first }) => ({
+            row: line,
+            ...(first ? { before: category } : { again: category }),
+          })),
+    totals: totals(s, n),
+    instead: n.billedTo === null ? null : n.cancelled ? gap(0) : billedTo(s, n.billedTo.name),
+    quote: null,
+  });
+}
+
+export function layOutPaperwork(s: Sheet, n: Paperwork): Page[] {
+  const { lab } = n;
+  const paper: Paper = { lab, number: `Invoice No. ${n.number}`, who: n.who };
   const pages: Mark[][] = [];
   const again = runningHead(s, paper, 1, 1).h;
   const whole = BOTTOM - again;
@@ -390,7 +465,7 @@ export function layOutInvoice(
     y += b.h;
   };
   /** Rows in one frame, which goes on over the page with its top drawn again. */
-  const table = (rows: readonly { row: Block; before?: Block; again?: Block }[], top: Block) => {
+  const table = (rows: readonly Row[], top: Block) => {
     let parts: Block[] = [top];
     let h = top.h;
     const close = (): void => {
@@ -419,20 +494,12 @@ export function layOutInvoice(
     const said = `Cancelled ${n.cancelled.date}: ${n.cancelled.reason}`;
     put(stack([gap(10), s.words(said, WIDE, { ...BODY, weight: 'semibold', color: BAD.ink })]));
   }
-  for (const block of [details(s, n), billTo(s, n)]) {
+  for (const block of n.boxes) {
     put(gap(12));
     put(block);
   }
   put(gap(12));
-  table(
-    n.lines.length === 0
-      ? [{ row: inside([s.line('All tests on this invoice were cancelled.', inner, BODY)]) }]
-      : items(s, n).map(({ category, row: line, first }) => ({
-          row: line,
-          ...(first ? { before: category } : { again: category }),
-        })),
-    heads(s, ITEMS, ['#', 'Test name', 'Code', 'Price (KES)'], false),
-  );
+  table(n.rows, n.top);
 
   // Together, on the next page when they don't fit on this one (W-16).
   const top = stack([
@@ -454,8 +521,7 @@ export function layOutInvoice(
     gap(8),
     s.words(lab.footer ?? `Thank you for choosing ${lab.name}.`, WIDE, { size: 10.5, high: 15, color: COLOR.subtle, align: 'center' }), // prettier-ignore
   ]);
-  const total = totals(s, n);
-  const credit = n.billedTo === null ? null : n.cancelled ? gap(0) : billedTo(s, n.billedTo.name);
+  const { totals: total, instead: credit } = n;
   const together = total.h + 10 + (credit?.h ?? top.h + stack(made).h) + last.h;
   if (y + 10 + together > BOTTOM) {
     if (together <= whole || y + 10 + total.h > BOTTOM) turn();

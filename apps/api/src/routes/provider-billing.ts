@@ -4,6 +4,7 @@ import {
   cancelProviderInvoice,
   changePaymentSplit,
   createProviderInvoice,
+  downloadProviderInvoice,
   getProviderInvoice,
   listBillable,
   listProviderInvoices,
@@ -15,9 +16,11 @@ import {
   type ResponseOf,
 } from '@labflow/contracts';
 import { billing, patients, providerInvoices, providers, type TenantDb } from '@labflow/db';
+import type { FileStorage } from '../files/storage.js';
 import { AppError } from '../http/errors.js';
-import type { addRoute, RouteDeps } from '../http/routes.js';
+import type { addRoute, LabContext, RouteDeps } from '../http/routes.js';
 import type { EmailQueue } from '../identity/email.js';
+import { pdfLinkOf } from './invoice-pdf.js';
 import { withinPatientLimit } from './patient-limit.js';
 
 type View = ResponseOf<typeof getProviderInvoice>;
@@ -65,6 +68,7 @@ export function registerProviderBillingRoutes(
   app: FastifyInstance,
   deps: RouteDeps,
   email: EmailQueue,
+  storage: FileStorage,
   add: typeof addRoute,
 ): void {
   const known = async (db: TenantDb, id: string): Promise<void> => {
@@ -104,21 +108,34 @@ export function registerProviderBillingRoutes(
     return { data: found.map((p) => ({ ...p, status: status(p.status) })) };
   });
 
-  add(app, deps, getProviderInvoice, async ({ db, lab, params: { providerInvoiceId } }) => {
+  /** Its patients count once an hour. Opening it again is free, also at the limit. */
+  const opened = async (
+    db: TenantDb,
+    lab: LabContext,
+    id: string,
+  ): Promise<providerInvoices.ProviderInvoice> => {
     const read = async () => {
-      const found = await providerInvoices.getProviderInvoice(db, providerInvoiceId);
+      const found = await providerInvoices.getProviderInvoice(db, id);
       if (!found) throw new AppError('NOT_FOUND');
       return found;
     };
-    // Each one counts once an hour. Opening it again is free, also at the limit.
-    const p = (await patients.providerInvoiceCounted(db, providerInvoiceId))
-      ? await read()
-      : await withinPatientLimit(db, email, lab, async () => {
+    return (await patients.providerInvoiceCounted(db, id))
+      ? read()
+      : withinPatientLimit(db, email, lab, async () => {
           const answer = await read();
           const shown = people(answer.items);
           await patients.recordProviderInvoice(db, lab.labId, answer.id, shown);
           return { shown, answer };
         });
+  };
+
+  add(app, deps, downloadProviderInvoice, async ({ db, lab, params, body: { use } }) => {
+    await opened(db, lab, params.providerInvoiceId);
+    return pdfLinkOf(db, storage, lab, 'provider', params.providerInvoiceId, use);
+  });
+
+  add(app, deps, getProviderInvoice, async ({ db, lab, params: { providerInvoiceId } }) => {
+    const p = await opened(db, lab, providerInvoiceId);
     return {
       ...p,
       status: status(p.status),

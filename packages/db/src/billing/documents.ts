@@ -1,4 +1,5 @@
-// The PDFs of a patient invoice (P1-12d, migration 0038). REQ-FIN-02, REQ-FIN-08, D-46.
+// The PDFs of a patient invoice (P1-12d, migration 0038) and of a provider invoice (P1-13d,
+// migration 0043). REQ-FIN-02, REQ-FIN-08, REQ-PRV-05, D-46.
 // Every function takes the TenantDb of a withTenant() transaction. What a PDF says is
 // written by the database, not here.
 import { randomUUID } from 'node:crypto';
@@ -22,6 +23,20 @@ async function askForPdf(tx: TenantDb, documentId: string): Promise<void> {
   );
 }
 
+/** The two kinds of invoice: its table, its column here, and what it says now. */
+const KINDS = {
+  patient: {
+    table: sql`app.invoices`,
+    column: sql`invoice_id`,
+    says: (id: string) => sql`app.invoice_snapshot(${id})`,
+  },
+  provider: {
+    table: sql`app.provider_invoices`,
+    column: sql`provider_invoice_id`,
+    says: (id: string) => sql`app.provider_invoice_snapshot(${id})`,
+  },
+} as const;
+
 /**
  * The PDF of the invoice as it is now. The last one made is given again while nothing on it
  * changed. preparing: the worker makes it now. not_active: only a verified lab gives out
@@ -29,18 +44,20 @@ async function askForPdf(tx: TenantDb, documentId: string): Promise<void> {
  */
 export async function invoiceFile(
   tx: TenantDb,
+  kind: keyof typeof KINDS,
   invoiceId: string,
 ): Promise<{ readonly fileId: string } | 'preparing' | 'missing' | 'not_active'> {
+  const { table, column, says } = KINDS[kind];
   // One person at a time for each invoice. The next one sees what the first asked for.
   const { rows: held } = await tx.execute(
-    sql`SELECT 1 FROM app.invoices WHERE id = ${invoiceId} FOR NO KEY UPDATE`,
+    sql`SELECT 1 FROM ${table} WHERE id = ${invoiceId} FOR NO KEY UPDATE`,
   );
   if (held.length === 0) return 'missing';
   const { rows } = await tx.execute<{ id: string; file_id: string | null; same: boolean }>(
     sql`SELECT d.id, d.file_id,
-               d.snapshot - 'generated' = app.invoice_snapshot(d.invoice_id) - 'generated' AS same
+               d.snapshot - 'generated' = ${says(invoiceId)} - 'generated' AS same
           FROM app.invoice_documents d
-         WHERE d.invoice_id = ${invoiceId}
+         WHERE d.${column} = ${invoiceId}
          ORDER BY d.number DESC LIMIT 1`,
   );
   const [last] = rows;
@@ -51,7 +68,7 @@ export async function invoiceFile(
     try {
       // The number, what it says, who and when are the database's to say.
       await tx.execute(
-        sql`INSERT INTO app.invoice_documents (id, tenant_id, invoice_id, number, snapshot, made_by)
+        sql`INSERT INTO app.invoice_documents (id, tenant_id, ${column}, number, snapshot, made_by)
             VALUES (${id}, app.current_tenant_id(), ${invoiceId}, 0, '{}', app.current_user_id())`,
       );
     } catch (error) {

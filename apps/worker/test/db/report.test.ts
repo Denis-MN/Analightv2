@@ -287,7 +287,9 @@ describe('an invoice PDF (P1-12d, REQ-FIN-08)', () => {
     const t = await issued();
     await api.withTenant({ tenantId: t.lab, userId: t.doctor, requestId: 'test' }, async (tx) => {
       const [n] = (await tx.execute(sql`SELECT id FROM app.invoices`)).rows as Row[];
-      expect(await invoiceDocuments.invoiceFile(tx, String(n?.['id']))).toBe('preparing');
+      expect(await invoiceDocuments.invoiceFile(tx, 'patient', String(n?.['id']))).toBe(
+        'preparing',
+      );
     });
     const [row] = await asOwner(t.lab, sql`SELECT id FROM app.outbox WHERE topic = 'invoice.render'`); // prettier-ignore
     const job = { topic: 'invoice.render' as const, tenantId: t.lab, outboxId: String(row?.['id']) }; // prettier-ignore
@@ -324,6 +326,41 @@ describe('an invoice PDF (P1-12d, REQ-FIN-08)', () => {
     // No signature is read for it.
     expect(await renderInvoice(deps(), t.job, randomUUID())).toBeNull();
     expect(await t.files()).toHaveLength(1);
+  });
+
+  it('of a provider invoice is made the same way (P1-13d, REQ-PRV-05)', async () => {
+    const t = await asked();
+    // The visit, now on a provider's invoice. Put there as the owner with nobody at work.
+    const provider = randomUUID();
+    const prv = randomUUID();
+    for (const step of [
+      sql`INSERT INTO app.providers (id, tenant_id, name, kind, terms_days, created_by)
+          VALUES (${provider}, ${t.lab}, 'Test Provider 1', 'clinic', 30, ${t.doctor})`,
+      sql`INSERT INTO app.visit_payer_changes (tenant_id, visit_id, number, payment_mode, bill_to_provider_id, reason, made_by)
+          SELECT ${t.lab}, v.id, 1, 'credit', ${provider}, 'Synthetic reason', ${t.doctor} FROM app.visits v`,
+      // Both at once: one without visits is refused.
+      sql`WITH p AS (
+            INSERT INTO app.provider_invoices (id, tenant_id, invoice_number, provider_id, issue_date, due_date, total, created_by)
+            VALUES (${prv}, ${t.lab}, 'PRV-2030-0001', ${provider}, '2030-01-02', '2030-02-01', 100, ${t.doctor}) RETURNING id)
+          INSERT INTO app.provider_invoice_items (tenant_id, provider_invoice_id, invoice_id, amount)
+          SELECT ${t.lab}, p.id, n.id, 100 FROM p, app.invoices n`,
+    ]) {
+      await asOwner(t.lab, step);
+    }
+    await api.withTenant({ tenantId: t.lab, userId: t.doctor, requestId: 'test' }, async (tx) => {
+      expect(await invoiceDocuments.invoiceFile(tx, 'provider', prv)).toBe('preparing');
+    });
+    const [row] = await asOwner(
+      t.lab,
+      sql`SELECT o.id FROM app.outbox o JOIN app.invoice_documents d ON d.id = o.ref_id
+           WHERE d.provider_invoice_id IS NOT NULL`,
+    );
+    expect(await renderInvoice(deps(), { ...t.job, outboxId: String(row?.['id']) }, randomUUID())).toBe('done'); // prettier-ignore
+    const [file] = await t.files();
+    expect(file).toMatchObject({ kind: 'invoice_pdf', uploaded_by: null });
+    const pdf = stored.get(String(file?.['storage_key']))?.toString('latin1') ?? '';
+    expect(pdf).toContain('%PDF');
+    expect(pdf).not.toMatch(/Test Patient|Test Provider/);
   });
 
   it("is never another lab's, and waits for storage to come back", async () => {

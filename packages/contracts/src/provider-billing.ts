@@ -3,6 +3,7 @@
 // These answers hold test names and prices, and never a result (REQ-ACC-23). The server
 // works out every sum.
 import { z } from 'zod';
+import { pdfLink, pdfUse } from './pdf-link.js';
 import { PROVIDER_KINDS } from './providers.js';
 import { defineRoute } from './routes.js';
 import { line } from './text.js';
@@ -154,6 +155,17 @@ export const getProviderInvoice = defineRoute({
   }),
 });
 
+export const downloadProviderInvoice = defineRoute({
+  id: 'downloadProviderInvoice',
+  method: 'POST',
+  path: `${PROVIDER_INVOICE}/pdf`,
+  summary:
+    'A private link to the PDF of the provider invoice as it is now, valid for 60 seconds (REQ-PRV-05). The same file while nothing on it changed. preparing: it is being made, so ask again in a few seconds. Only a verified lab gives out invoices (D-02). Every download is recorded, and its patients count like opening it on screen (SEC-C-71).',
+  access: { kind: 'lab', permission: 'billing.read' },
+  body: pdfUse,
+  response: pdfLink,
+});
+
 export const cancelProviderInvoice = defineRoute({
   id: 'cancelProviderInvoice',
   method: 'POST',
@@ -210,6 +222,7 @@ export const PROVIDER_BILLING_ROUTES = [
   createProviderInvoice,
   listProviderInvoices,
   getProviderInvoice,
+  downloadProviderInvoice,
   cancelProviderInvoice,
   recordProviderPayment,
   changePaymentSplit,

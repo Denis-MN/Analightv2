@@ -63,7 +63,7 @@ export function registerRoutes(
   registerBookingRoutes(app, deps, identity.email, add);
   registerVisitRoutes(app, deps, identity.checkCodes, add);
   registerBillingRoutes(app, deps, identity.email, storage, add);
-  registerProviderBillingRoutes(app, deps, identity.email, add);
+  registerProviderBillingRoutes(app, deps, identity.email, storage, add);
   registerResultRoutes(app, deps, identity.email, add);
   registerApprovalRoutes(app, deps, identity.checkCodes, add);
   registerReportRoutes(app, deps, identity, storage, add);

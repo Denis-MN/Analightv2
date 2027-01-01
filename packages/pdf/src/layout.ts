@@ -433,7 +433,11 @@ function watermark(s: Sheet): Mark {
 
 export function layOutReport(r: Report): Page[] {
   const s = new Sheet();
-  const paper: Paper = { lab: r.lab, number: numberOf(r), patient: r.patient };
+  const paper: Paper = {
+    lab: r.lab,
+    number: numberOf(r),
+    who: { name: r.patient.name, id: r.patient.number },
+  };
   const pages: Mark[][] = [];
   let y = 0;
   let marks: Mark[] = [];
