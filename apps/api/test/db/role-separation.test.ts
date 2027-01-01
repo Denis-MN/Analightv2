@@ -242,6 +242,26 @@ const SAMPLES: Readonly<Record<string, () => readonly Sample[]>> = {
   ],
   // With a visit on it: provider-invoices.test.ts looks at each field.
   getProviderInvoice: () => [{ params: { providerInvoiceId: randomUUID() }, status: 404 }],
+  recordProviderPayment: () => [
+    {
+      params: { providerInvoiceId: randomUUID() },
+      body: {
+        amount: '1',
+        method: 'cheque',
+        reference: 'TST-1',
+        paidOn: '2026-01-02',
+        split: null,
+      },
+      status: 404,
+    },
+  ],
+  changePaymentSplit: () => [
+    {
+      params: { paymentId: randomUUID() },
+      body: { split: [{ invoiceId: randomUUID(), amount: '1' }], reason: 'Synthetic' },
+      status: 404,
+    },
+  ],
   cancelProviderInvoice: () => [
     { params: { providerInvoiceId: randomUUID() }, body: { reason: 'Synthetic reason' }, status: 404 },
   ], // prettier-ignore

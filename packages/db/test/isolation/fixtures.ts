@@ -255,6 +255,13 @@ export const FIXTURES: Readonly<Record<string, FixtureEntry>> = {
   }),
   // Not live, so the lab's invoice is free for the suite's own try.
   'app.provider_invoice_items': () => ({ amount: '100.00', live: false }),
+  // P1-13b. Not live, so it adds nothing to the invoice.
+  'app.payment_splits': () => ({
+    amount: '1.00',
+    round: 1,
+    made_by: '00000000-0000-4000-8000-000000000001',
+    live: false,
+  }),
   // P1-12g. A day long over.
   'app.daily_money_emails': () => ({ day: '2026-01-02' }),
   // P1-12d. As the owner with nobody at work, so what it says is what is here.
@@ -265,7 +272,8 @@ export const FIXTURES: Readonly<Record<string, FixtureEntry>> = {
   }),
   'app.payments': () => ({
     amount: '1.00',
-    method: 'cash',
+    method: 'bank',
+    reference: 'TST-1',
     paid_on: '2026-01-02',
     recorded_by: '00000000-0000-4000-8000-000000000001',
     voided_at: new Date().toISOString(),

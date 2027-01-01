@@ -490,14 +490,15 @@ describe("today's voids, write offs and cancellations (W-01, D-125)", () => {
   const check = (more: Partial<AnswerOf<typeof getMoneyCheck>> = {}) => ({
     day: '2030-01-10',
     today: '2030-01-10',
-    count: 4,
-    total: '2350.00',
+    count: 5,
+    total: '2470.00',
     kinds: [
       { kind: 'voided_payment' as const, count: 2, total: '1500.00', by: ['Test User 1', 'Test User 2'] }, // prettier-ignore
       { kind: 'written_off' as const, ...none },
       { kind: 'cancelled_order' as const, ...none },
       { kind: 'moved_to_credit' as const, count: 1, total: '250.00', by: ['Test User 1'] },
       { kind: 'large_discount' as const, count: 1, total: '600.00', by: ['Test User 2'] },
+      { kind: 'changed_split' as const, count: 1, total: '120.00', by: ['Test User 1'] },
     ],
     ...more,
   });
@@ -506,13 +507,14 @@ describe("today's voids, write offs and cancellations (W-01, D-125)", () => {
     signedIn();
     inLab('audit.read').answer(getMoneyCheck, check(), PATH);
     open('/l/test-lab-a/dashboard');
-    expect(await screen.findByText('4 today')).toBeTruthy();
+    expect(await screen.findByText('5 today')).toBeTruthy();
     const rows = screen.getAllByRole('row').map((r) => r.textContent);
     expect(rows).toEqual([
       'KindCountTotalBy',
       'Voided payments2KES 1,500Test User 1, Test User 2',
       'Moved from cash to credit1KES 250Test User 1',
       'Large discounts (50% or more)1KES 600Test User 2',
+      'Changed how a payment is split1KES 120Test User 1',
     ]);
     expect(screen.getByText(/^Only Lab Admins and Auditors see this/)).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Show today' })).toBeNull();
@@ -529,7 +531,7 @@ describe("today's voids, write offs and cancellations (W-01, D-125)", () => {
         name: 'Voids, write offs and cancellations on 9 Jan 2030',
       }),
     ).toBeTruthy();
-    expect(screen.getByText('4 that day')).toBeTruthy();
+    expect(screen.getByText('5 that day')).toBeTruthy();
     fireEvent.click(screen.getByRole('link', { name: 'Show today' }));
     expect(await screen.findByText('Nothing voided, written off or cancelled today.')).toBeTruthy();
   });

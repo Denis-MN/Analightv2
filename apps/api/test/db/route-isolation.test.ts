@@ -298,7 +298,22 @@ const RECORDS: Readonly<Record<string, (lab: string, route: string) => Promise<s
     );
     return String(newest?.['id']);
   },
-  paymentId: async (lab) => {
+  paymentId: async (lab, route) => {
+    if (route === 'changePaymentSplit') {
+      const on = (await RECORDS['providerInvoiceId']?.(lab, route)) ?? '';
+      const r = await ask('POST', `/labs/${lab}/provider-invoices/${on}/payments`, { ...PAID, method: 'cheque', reference: 'TST-1', split: null }, true); // prettier-ignore
+      expect(r.statusCode, r.body).toBe(201);
+      const { id } = r.json<{ id: string }>();
+      const [part] = await asOwner(
+        lab,
+        sql`SELECT invoice_id AS id FROM app.payment_splits WHERE payment_id = ${id}`,
+      );
+      BODIES[route] = {
+        split: [{ invoiceId: part?.['id'], amount: PAID.amount }],
+        reason: 'Synthetic reason',
+      };
+      return id;
+    }
     const invoice = (await RECORDS['invoiceId']?.(lab, 'voidPayment')) ?? '';
     const paid = await ask('POST', `/labs/${lab}/invoices/${invoice}/payments`, PAID, true);
     expect(paid.statusCode, paid.body).toBe(201);
@@ -440,6 +455,8 @@ const BODIES: Record<string, object> = {
   recordPayment: PAID,
   voidPayment: { reason: 'Synthetic reason' },
   cancelInvoice: { reason: 'Synthetic reason' },
+  recordProviderPayment: { amount: '1', method: 'cheque', reference: 'TST-1', paidOn: PAID.paidOn, split: null }, // prettier-ignore
+  changePaymentSplit: {},
   cancelProviderInvoice: { reason: 'Synthetic reason' },
   eraseRequestForm: { reason: 'Synthetic reason' },
   setResult: { version: 0, value: '5', note: null, confirmed: false },
@@ -508,6 +525,7 @@ async function everythingIn(lab: string): Promise<unknown> {
     'app.daily_money_emails',
     'app.provider_invoices',
     'app.provider_invoice_items',
+    'app.payment_splits',
     'app.visit_request_forms',
     'app.result_versions',
     'app.result_approvals',

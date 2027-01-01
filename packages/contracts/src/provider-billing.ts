@@ -10,9 +10,34 @@ import { line } from './text.js';
 /** On one provider invoice, and in one list to pick from. */
 export const VISITS_PER_PROVIDER_INVOICE = 500;
 export const PROVIDER_INVOICES_MOST = 500;
-export const PROVIDER_INVOICE_STATUSES = ['issued', 'overdue', 'cancelled'] as const;
+export const PROVIDER_INVOICE_STATUSES = [
+  'issued',
+  'partially_paid',
+  'paid',
+  'overdue',
+  'cancelled',
+] as const;
+export const PROVIDER_PAYMENT_METHODS = ['cheque', 'bank', 'mpesa'] as const;
+export type ProviderPaymentMethod = (typeof PROVIDER_PAYMENT_METHODS)[number];
 
 const money = z.string().regex(/^\d{1,12}\.\d{2}$/);
+const sum = z.string().regex(/^\d{1,16}\.\d{2}$/);
+/** What a person types: whole shillings, or with one or two decimals. More than zero. */
+const typedMoney = z
+  .string()
+  .regex(/^\d{1,9}(\.\d{1,2})?$/)
+  .refine((s) => Number(s) > 0, 'more than zero');
+const why = line(200).pipe(z.string().min(3));
+const stamp = z.strictObject({
+  at: z.iso.datetime(),
+  by: z.string().nullable(),
+  reason: z.string(),
+});
+const splits = z
+  .array(z.strictObject({ invoiceId: z.uuid(), amount: typedMoney }))
+  .min(1)
+  .max(VISITS_PER_PROVIDER_INVOICE)
+  .refine((s) => new Set(s.map((x) => x.invoiceId)).size === s.length, 'each once');
 const visit = z.strictObject({
   /** The patient invoice of the visit. */
   invoiceId: z.uuid(),
@@ -31,7 +56,7 @@ const visit = z.strictObject({
 const row = {
   id: z.uuid(),
   invoiceNumber: z.string(),
-  /** Overdue from the day after the due date. */
+  /** Overdue from the day after the due date, for as long as anything is owed. */
   status: z.enum(PROVIDER_INVOICE_STATUSES),
   /** The first and last visit on it. */
   periodFrom: z.iso.date(),
@@ -39,7 +64,9 @@ const row = {
   issueDate: z.iso.date(),
   dueDate: z.iso.date(),
   visits: z.int(),
-  total: money,
+  total: sum,
+  paid: sum,
+  balance: sum,
 };
 const makes = { kind: 'lab', permission: 'billing.provider_invoices.manage' } as const;
 const PROVIDER = '/labs/:labId/providers/:providerId';
@@ -104,10 +131,26 @@ export const getProviderInvoice = defineRoute({
     today: z.iso.date(),
     createdAt: z.iso.datetime(),
     createdBy: z.string().nullable(),
-    cancelled: z
-      .strictObject({ at: z.iso.datetime(), by: z.string().nullable(), reason: z.string() })
-      .nullable(),
-    items: z.array(visit),
+    cancelled: stamp.nullable(),
+    /** paid: what was split to it. */
+    items: z.array(z.strictObject({ ...visit.shape, paid: money })),
+    /** Oldest first, voided ones too (REQ-FIN-06). */
+    payments: z.array(
+      z.strictObject({
+        id: z.uuid(),
+        amount: money,
+        method: z.enum(PROVIDER_PAYMENT_METHODS),
+        reference: z.string(),
+        paidOn: z.iso.date(),
+        recordedAt: z.iso.datetime(),
+        recordedBy: z.string().nullable(),
+        voided: stamp.nullable(),
+        /** As it is now, or as it was when the payment was voided. In the order of the items. */
+        split: z.array(z.strictObject({ invoiceId: z.uuid(), amount: money })),
+        /** The last time the split was changed. */
+        splitChanged: stamp.nullable(),
+      }),
+    ),
   }),
 });
 
@@ -116,10 +159,48 @@ export const cancelProviderInvoice = defineRoute({
   method: 'POST',
   path: `${PROVIDER_INVOICE}/cancel`,
   summary:
-    'Cancels a provider invoice for good, with a reason. Its visits can go on another one. Fresh MFA (REQ-ACC-16).',
+    'Cancels a provider invoice nothing is paid on, for good, with a reason. Its visits can go on another one. Fresh MFA (REQ-ACC-16).',
   access: makes,
   stepUp: true,
-  body: z.strictObject({ reason: line(200).pipe(z.string().min(3)) }),
+  body: z.strictObject({ reason: why }),
+  status: 204,
+  response: z.null(),
+});
+
+export const recordProviderPayment = defineRoute({
+  id: 'recordProviderPayment',
+  method: 'POST',
+  path: `${PROVIDER_INVOICE}/payments`,
+  summary:
+    'Writes down what a provider paid on its invoice, all of it or a part, with the cheque number, bank reference or M-Pesa code (REQ-PRV-06). split: how it is shared over the patient invoices, to the last cent. null: oldest first. Never more than is owed. An M-Pesa code pays once in a lab. The Idempotency-Key stops a double.',
+  access: makes,
+  idempotent: true,
+  body: z
+    .strictObject({
+      amount: typedMoney,
+      method: z.enum(PROVIDER_PAYMENT_METHODS),
+      reference: line(60),
+      /** In the lab's time zone. Not later than today. */
+      paidOn: z.iso.date(),
+      split: splits.nullable(),
+    })
+    .refine((p) => p.method !== 'mpesa' || /^[A-Za-z0-9]{8,12}$/.test(p.reference), {
+      path: ['reference'],
+      error: 'an M-Pesa code',
+    }),
+  status: 201,
+  response: z.strictObject({ id: z.uuid() }),
+});
+
+export const changePaymentSplit = defineRoute({
+  id: 'changePaymentSplit',
+  method: 'PUT',
+  path: '/labs/:labId/payments/:paymentId/split',
+  summary:
+    "Shares a provider's payment out again over the patient invoices of the same provider invoice, with a reason (REQ-PRV-06). It must add up to the payment. The split before stays in the history. Fresh MFA (SEC-B-38).",
+  access: makes,
+  stepUp: true,
+  body: z.strictObject({ split: splits, reason: why }),
   status: 204,
   response: z.null(),
 });
@@ -130,4 +211,6 @@ export const PROVIDER_BILLING_ROUTES = [
   listProviderInvoices,
   getProviderInvoice,
   cancelProviderInvoice,
+  recordProviderPayment,
+  changePaymentSplit,
 ] as const;

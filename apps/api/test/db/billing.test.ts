@@ -997,6 +997,7 @@ describe('the daily money check (D-125, SEC-C-82, D-128)', () => {
         'cancelled_order',
         'moved_to_credit',
         'large_discount',
+        'changed_split',
       ].map((kind) => ({ kind, ...none })),
     });
   });
@@ -1017,6 +1018,7 @@ describe('the daily money check (D-125, SEC-C-82, D-128)', () => {
       ['cancelled_order', 1, '100.00', 1],
       ['moved_to_credit', 1, '100.00', 1],
       ['large_discount', 0, '0.00', 0],
+      ['changed_split', 0, '0.00', 0],
     ]);
     expect(r.body).not.toMatch(/Test Patient|TST-|INV-|Synthetic/);
   });

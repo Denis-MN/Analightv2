@@ -1,4 +1,5 @@
-// One invoice to a provider for many credit visits (P1-13a). REQ-PRV-04, REQ-PRV-05,
+// One invoice to a provider for many credit visits, and what is paid on it (P1-13a, b).
+// REQ-PRV-04 to 06, REQ-FIN-05, REQ-FIN-06, SEC-B-38,
 // REQ-ACC-23, D-02, SEC-C-77. Synthetic people only (D-45, D-73).
 import { randomUUID } from 'node:crypto';
 import type { LightMyRequestResponse } from 'fastify';
@@ -7,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import {
   PATIENTS_SHOWN_PER_HOUR,
   type getInvoice,
+  type getMoneyCheck,
   type getProviderInvoice,
   type getVisit,
   type listBillable,
@@ -15,7 +17,7 @@ import {
   type searchInvoices,
 } from '@labflow/contracts';
 import { patients } from '@labflow/db';
-import { asOwner, call, code, daysAgo, db, join, setUp, useBench } from './bench.js';
+import { asOwner, call, code, daysAgo, db, join, pointers, setUp, useBench } from './bench.js';
 
 useBench();
 
@@ -37,6 +39,8 @@ async function withProvider() {
     return String(row?.['id']);
   };
   const providerId = await addProvider('Test Provider 1');
+  const visitOf = async (id: string) =>
+    (await lab.get(`visits/${id}`)).json<ResponseOf<typeof getVisit>>();
   /** The visit's invoice. days: as if it was made that many days ago. */
   const visit = async (days = 0, provider = providerId) => {
     const body = {
@@ -51,7 +55,7 @@ async function withProvider() {
     const r = await call(lab.desk, 'POST', `/labs/${lab.lab}/visits`, body, key());
     expect(r.statusCode, r.body).toBe(201);
     const visitId = r.json<{ id: string }>().id;
-    const v = (await lab.get(`visits/${visitId}`)).json<ResponseOf<typeof getVisit>>();
+    const v = await visitOf(visitId);
     if (days > 0) {
       await asOwner(
         lab.lab,
@@ -90,7 +94,7 @@ async function withProvider() {
     db.withTenant({ tenantId: lab.lab, userId: finance, requestId: 'test-app' }, (tx) =>
       tx.execute(query),
     );
-  return { ...lab, finance, providerId, addProvider, visit, at, billable, create, created, get, cancel, as }; // prettier-ignore
+  return { ...lab, finance, providerId, addProvider, visitOf, visit, at, billable, create, created, get, cancel, as }; // prettier-ignore
 }
 const ids = (visits: readonly Visit[]) => visits.map((v) => v.invoiceId);
 /** The rule that refused, wherever drizzle put it. */
@@ -175,7 +179,7 @@ describe('a provider invoice (REQ-PRV-05)', () => {
     expect(ids(n.items)).toEqual([a.invoiceId, b.invoiceId]);
     // Names, prices and numbers only (REQ-ACC-23).
     expect(Object.keys(n.items[0] ?? {}).sort()).toEqual(
-      ['date', 'discount', 'invoiceId', 'invoiceNumber', 'memberNumber', 'patient', 'tests', 'total', 'visit'], // prettier-ignore
+      ['date', 'discount', 'invoiceId', 'invoiceNumber', 'memberNumber', 'paid', 'patient', 'tests', 'total', 'visit'], // prettier-ignore
     );
     expect(ids((await t.billable()).data)).toEqual([later.invoiceId]);
     expect((await t.get(await t.created([later.invoiceId]))).invoiceNumber).toMatch(/-0002$/);
@@ -332,6 +336,240 @@ describe('a visit on a provider invoice stands (REQ-PRV-04, W-15)', () => {
       onCredit: '100.00',
       creditVisits: 1,
     });
+  });
+});
+
+describe('what a provider pays (REQ-PRV-06, REQ-FIN-05, REQ-FIN-06)', () => {
+  /** Three visits of 100.00 on one provider invoice, oldest first. */
+  async function owed() {
+    const t = await withProvider();
+    const visits: string[] = [];
+    for (const days of [9, 5, 1]) visits.push((await t.visit(days)).invoiceId);
+    const id = await t.created(visits);
+    const pay = (amount: string, more: object = {}, as = t.finance, sent = key()) =>
+      call(as, 'POST', t.at(`provider-invoices/${id}/payments`), { amount, method: 'cheque', reference: 'TST-1', paidOn: daysAgo(0), split: null, ...more }, sent); // prettier-ignore
+    const paid = async (amount: string, more: object = {}): Promise<string> => {
+      const r = await pay(amount, more);
+      expect(r.statusCode, r.body).toBe(201);
+      return r.json<{ id: string }>().id;
+    };
+    const resplit = (payment: string, split: object[], as = t.finance, mfaAge = 0, why = reason) =>
+      call(as, 'PUT', t.at(`payments/${payment}/split`), { split, reason: why }, undefined, mfaAge);
+    const voids = (payment: string) =>
+      call(t.finance, 'POST', t.at(`payments/${payment}/void`), { reason });
+    const now = () => t.get(id);
+    /** What is paid on each visit. */
+    const shares = async () => (await now()).items.map((i) => i.paid);
+    const part = (visit: number, amount: string) => ({ invoiceId: visits[visit] ?? '', amount });
+    const patientInvoice = async (visit: number) =>
+      (await call(t.finance, 'GET', t.at(`invoices/${visits[visit] ?? ''}`))).json<
+        ResponseOf<typeof getInvoice>
+      >();
+    return { ...t, id, visits, pay, paid, resplit, voids, now, shares, part, patientInvoice };
+  }
+  const field = (r: LightMyRequestResponse) => [r.statusCode, pointers(r)];
+
+  it('a part fills the oldest first. The rest makes all of it paid', async () => {
+    const t = await owed();
+    await t.paid('150.50', { reference: 'TST-77' });
+    expect(await t.now()).toMatchObject({
+      status: 'partially_paid',
+      total: '300.00',
+      paid: '150.50',
+      balance: '149.50',
+      payments: [
+        {
+          amount: '150.50',
+          method: 'cheque',
+          reference: 'TST-77',
+          paidOn: daysAgo(0),
+          recordedBy: 'Test User 1',
+          voided: null,
+          split: [t.part(0, '100.00'), t.part(1, '50.50')],
+          splitChanged: null,
+        },
+      ],
+    });
+    expect(await t.shares()).toEqual(['100.00', '50.50', '0.00']);
+    expect(await t.patientInvoice(0)).toMatchObject({ status: 'paid', balance: '0.00' });
+    expect(await t.patientInvoice(1)).toMatchObject({
+      status: 'partially_paid',
+      paid: '50.50',
+      payments: [],
+      providerPayments: [
+        { amount: '50.50', method: 'cheque', reference: 'TST-77', by: 'Test User 1' },
+      ],
+    });
+    await t.paid('149.50');
+    expect(await t.now()).toMatchObject({ status: 'paid', balance: '0.00' });
+    expect(await t.shares()).toEqual(['100.00', '100.00', '100.00']);
+  });
+
+  it('can be split by hand, and again later with a reason and a fresh code (SEC-B-38)', async () => {
+    const t = await owed();
+    const payment = await t.paid('120', { split: [t.part(2, '100'), t.part(0, '20')] });
+    expect(await t.shares()).toEqual(['20.00', '0.00', '100.00']);
+    const other = [t.part(1, '60'), t.part(2, '60')];
+    expect(answer(await t.resplit(payment, other, t.finance, 16 * 60))).toEqual([401, 'MFA_REQUIRED']); // prettier-ignore
+    expect((await t.resplit(payment, other, t.finance, 0, '')).statusCode).toBe(400);
+    expect((await t.resplit(payment, other, t.desk)).statusCode).toBe(403);
+    expect(await t.shares()).toEqual(['20.00', '0.00', '100.00']);
+    expect((await t.resplit(payment, other)).statusCode).toBe(204);
+    expect(await t.shares()).toEqual(['0.00', '60.00', '60.00']);
+    expect((await t.now()).payments[0]).toMatchObject({
+      split: [t.part(1, '60.00'), t.part(2, '60.00')],
+      splitChanged: { by: 'Test User 1', reason },
+    });
+    expect(await t.patientInvoice(0)).toMatchObject({ paid: '0.00', providerPayments: [] });
+    // A Lab Admin sees it on the daily money card. It is no reason for the email.
+    const admin = await join(t.lab, 'lab_admin');
+    const check = (await call(admin, 'GET', t.at('money-check'))).json<
+      ResponseOf<typeof getMoneyCheck>
+    >();
+    expect(check.kinds.filter((k) => k.count > 0)).toEqual([
+      { kind: 'changed_split', count: 1, total: '120.00', by: ['Test User 1'] },
+    ]);
+    // What it was stays.
+    const kept = await asOwner(t.lab, sql`SELECT round, count(*)::int AS parts, bool_or(live) AS live
+      FROM app.payment_splits GROUP BY round ORDER BY round`); // prettier-ignore
+    expect(kept).toEqual([
+      { round: 1, parts: 2, live: false },
+      { round: 2, parts: 2, live: true },
+    ]);
+  });
+
+  it('refuses a split that is not the payment, gives a visit too much, or goes elsewhere', async () => {
+    const t = await owed();
+    const split = (...parts: object[]) => ({ split: parts });
+    const refused = (why: string) => [400, [['/body/split', why]]];
+    expect(field(await t.pay('50', split(t.part(0, '49.99'))))).toEqual(refused('sum'));
+    expect(field(await t.pay('101', split(t.part(0, '101'))))).toEqual(refused('over'));
+    const later = (await t.visit()).invoiceId;
+    const elsewhere = (await (await withProvider()).visit()).invoiceId;
+    expect(field(await t.pay('5', split({ invoiceId: later, amount: '5' })))).toEqual(
+      refused('elsewhere'),
+    );
+    expect(field(await t.pay('5', split({ invoiceId: elsewhere, amount: '5' })))).toEqual(
+      refused('sum'),
+    );
+    expect((await t.pay('5', split(t.part(0, '2'), t.part(0, '3')))).statusCode).toBe(400);
+    const payment = await t.paid('50');
+    expect(field(await t.resplit(payment, [t.part(0, '51')]))).toEqual(refused('sum'));
+    expect(field(await t.resplit(payment, [{ invoiceId: later, amount: '50' }]))).toEqual(
+      refused('elsewhere'),
+    );
+    expect(await t.shares()).toEqual(['50.00', '0.00', '0.00']);
+    expect((await t.now()).payments).toHaveLength(1);
+  });
+
+  it('never takes more than is owed, also from two people at once', async () => {
+    const t = await owed();
+    expect(field(await t.pay('300.01'))).toEqual([400, [['/body/amount', 'over_balance']]]);
+    const both = await Promise.all([t.pay('200'), t.pay('200', { reference: 'TST-2' })]);
+    expect(both.map((r) => r.statusCode).sort()).toEqual([201, 400]);
+    expect((await t.now()).paid).toBe('200.00');
+    const sent = key();
+    const first = await t.pay('10', {}, t.finance, sent);
+    expect((await t.pay('10', {}, t.finance, sent)).json()).toEqual(first.json());
+    expect((await t.now()).paid).toBe('210.00');
+  });
+
+  it('a void undoes the split on every visit, and frees the M-Pesa code', async () => {
+    const t = await owed();
+    const code1 = { method: 'mpesa', reference: 'tst0000001' };
+    const payment = await t.paid('250', code1);
+    expect(field(await t.pay('10', code1))).toEqual([400, [['/body/reference', 'used']]]);
+    // Also for a patient who pays cash.
+    const cash = await t.order([t.itemId]);
+    const made = (await t.visitOf(cash)).invoice;
+    const invoiceId = made.id;
+    const own = (sent = key()) =>
+      call(t.desk, 'POST', t.at(`invoices/${invoiceId}/payments`), { amount: '10', method: 'mpesa', reference: 'TST0000001', paidOn: daysAgo(0) }, sent); // prettier-ignore
+    const used = await own();
+    expect(field(used)).toEqual([400, [['/body/reference', 'used']]]);
+    expect(used.body).toContain('PRV-');
+
+    expect(answer(await t.cancel(t.id))).toEqual([409, 'INVOICE_PAID']);
+    expect((await t.voids(payment)).statusCode).toBe(204);
+    expect(answer(await t.voids(payment))).toEqual([409, 'PAYMENT_VOIDED']);
+    expect(await t.shares()).toEqual(['0.00', '0.00', '0.00']);
+    expect(await t.now()).toMatchObject({
+      status: 'issued',
+      paid: '0.00',
+      payments: [{ voided: { by: 'Test User 1', reason }, split: [{}, {}, {}] }],
+    });
+    expect(answer(await t.resplit(payment, [t.part(0, '100'), t.part(1, '100'), t.part(2, '50')]))).toEqual([409, 'PAYMENT_VOIDED']); // prettier-ignore
+    expect((await own()).statusCode).toBe(201);
+    expect((await t.cancel(t.id)).statusCode).toBe(204);
+    expect(answer(await t.pay('10'))).toEqual([409, 'INVOICE_STATE_CONFLICT']);
+  });
+
+  it('needs a number, a day and a way providers pay. Not for the front desk', async () => {
+    const t = await owed();
+    for (const bad of [
+      { reference: '' },
+      { reference: null },
+      { method: 'cash' },
+      { method: 'mpesa', reference: 'no' },
+      { paidOn: daysAgo(-1) },
+      { paidOn: daysAgo(32) },
+    ]) {
+      expect((await t.pay('10', bad)).statusCode, JSON.stringify(bad)).toBe(400);
+    }
+    expect((await t.pay('0')).statusCode).toBe(400);
+    expect((await t.pay('10', {}, t.desk)).statusCode).toBe(403);
+    expect((await t.now()).payments).toEqual([]);
+  });
+
+  it('paying, splitting again and voiding at the same moment never lose money', async () => {
+    const t = await owed();
+    const payment = await t.paid('100');
+    for (let i = 0; i < 3; i++) {
+      await Promise.all([
+        t.pay('10', { reference: `TST-${String(i)}` }),
+        t.resplit(payment, [t.part(i, '50'), t.part((i + 1) % 3, '50')]),
+      ]);
+    }
+    const [v, s] = await Promise.all([
+      t.voids(payment),
+      t.resplit(payment, [t.part(0, '40'), t.part(1, '60')]),
+    ]);
+    expect(v.statusCode).toBe(204);
+    expect([204, 409]).toContain(s.statusCode);
+    const n = await t.now();
+    const live = n.payments.filter((p) => !p.voided);
+    const cents = (all: readonly string[]) =>
+      all.reduce((a, b) => a + Math.round(Number(b) * 100), 0);
+    expect(cents(n.items.map((i) => i.paid))).toBe(cents([n.paid]));
+    expect(cents(live.map((p) => p.amount))).toBe(cents([n.paid]));
+  });
+
+  it('the database keeps the sums, whatever it is told', async () => {
+    const t = await owed();
+    const payment = await t.paid('100');
+    await t.as(sql`UPDATE app.provider_invoices SET total = 1`);
+    await t.as(sql`UPDATE app.payment_splits SET live = false`);
+    expect(await t.shares()).toEqual(['100.00', '0.00', '0.00']);
+    const alone = sql`INSERT INTO app.payments (tenant_id, provider_invoice_id, amount, method,
+        reference, paid_on, recorded_by)
+      VALUES (app.current_tenant_id(), ${t.id}, 10, 'bank', 'TST-3', current_date, ${t.finance})`;
+    expect(await rule(t.as(alone))).toBe('payment_splits_add_up');
+    const onBoth = sql`INSERT INTO app.payments (tenant_id, invoice_id, provider_invoice_id, amount,
+        method, reference, paid_on, recorded_by)
+      VALUES (app.current_tenant_id(), ${t.visits[0]}, ${t.id}, 10, 'bank', 'TST-3', current_date,
+        ${t.finance})`;
+    expect(await rule(t.as(onBoth))).toBe('payments_on_one');
+    const why = sql`INSERT INTO app.payment_splits (tenant_id, payment_id, invoice_id, amount, round,
+        made_by)
+      VALUES (app.current_tenant_id(), ${payment}, ${t.visits[1]}, 100, 1, ${t.finance})`;
+    expect(await rule(t.as(why))).toBe('payment_splits_why');
+    for (const no of [
+      sql`UPDATE app.payment_splits SET amount = 1`,
+      sql`UPDATE app.provider_invoices SET amount_paid = 1`,
+      sql`DELETE FROM app.payment_splits`,
+    ]) {
+      await expect(t.as(no)).rejects.toMatchObject({ cause: { code: '42501' } });
+    }
   });
 });
 

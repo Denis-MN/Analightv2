@@ -1,5 +1,6 @@
 // W-15: one patient invoice. REQ-FIN-02, REQ-FIN-04 to 07, REQ-PRV-02, REQ-PRV-04.
 // Emailing an invoice to a patient is not in Phase 1 (security/57).
+import type { ProviderPaymentMethod } from '@labflow/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Pencil } from 'lucide-react';
@@ -406,6 +407,12 @@ function Tests({
   );
 }
 
+const PROVIDER_METHOD: Readonly<Record<ProviderPaymentMethod, string>> = {
+  cheque: 'cheque',
+  bank: 'bank transfer',
+  mpesa: 'M-Pesa',
+};
+
 function Payments({
   invoice: n,
   mayVoid,
@@ -417,7 +424,28 @@ function Payments({
 }) {
   return (
     <Card title="Payments">
-      {n.payments.length === 0 ? (
+      {n.providerPayments.length > 0 ? (
+        <ul aria-label="Payments" className="flex flex-col">
+          {n.providerPayments.map((p) => (
+            <li
+              key={p.id}
+              className="flex items-start justify-between gap-4 border-b border-line px-4 py-3 last:border-0"
+            >
+              <div className="min-w-0 break-words">
+                <p className="font-medium">
+                  From <span className="font-mono">{p.invoiceNumber}</span>,{' '}
+                  {PROVIDER_METHOD[p.method]} <span className="font-mono">{p.reference}</span>
+                </p>
+                <p className="text-muted">
+                  Paid {dayOf(p.paidOn)}
+                  {p.by !== null && `. Split by ${p.by}`}
+                </p>
+              </div>
+              <span className="shrink-0 font-mono">{priceLabel(p.amount)}</span>
+            </li>
+          ))}
+        </ul>
+      ) : n.payments.length === 0 ? (
         <p className="text-muted">
           {n.billTo === null ? 'No payments yet.' : `${n.billTo.name} pays for this visit.`}
         </p>

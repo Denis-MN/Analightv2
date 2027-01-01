@@ -51,6 +51,10 @@ const view = (n: billing.Invoice): View => ({
     recordedAt: iso(p.recordedAt),
     voided: stamped(p.voided),
   })),
+  providerPayments: n.providerPayments.map((p) => ({
+    ...p,
+    method: p.method as View['providerPayments'][number]['method'],
+  })),
   cancelled: stamped(n.cancelled),
 });
 

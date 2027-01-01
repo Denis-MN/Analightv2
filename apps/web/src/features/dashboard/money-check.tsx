@@ -15,6 +15,7 @@ const KIND: Readonly<Record<MoneyKind, string>> = {
   cancelled_order: 'Cancelled orders',
   moved_to_credit: 'Moved from cash to credit',
   large_discount: 'Large discounts (50% or more)',
+  changed_split: 'Changed how a payment is split',
 };
 const CELL = 'px-3 py-3';
 const RIGHT = 'text-right';
