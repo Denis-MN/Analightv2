@@ -482,14 +482,16 @@ describe('changing it', () => {
       balance: '1500.00',
       providerInvoice: { id: id(51), invoiceNumber: 'PRV-2030-0001' },
       providerPayments: [
-        { id: id(61), invoiceNumber: 'PRV-2030-0001', amount: '500.00', method: 'bank', reference: 'TST-77', paidOn: '2030-01-10', by: 'Test User 1' }, // prettier-ignore
+        { id: id(61), invoiceNumber: 'PRV-2030-0001', amount: '500.00', method: 'bank', reference: 'TST-77', paidOn: '2030-01-10', by: 'Test User 1', splitChangedBy: null }, // prettier-ignore
+        { id: id(62), invoiceNumber: 'PRV-2030-0001', amount: '100.00', method: 'cheque', reference: 'TST-78', paidOn: '2030-01-10', by: 'Test User 1', splitChangedBy: 'Test User 2' }, // prettier-ignore
       ],
     });
     await openIt();
-    const item = within(screen.getByRole('list', { name: 'Payments' })).getByRole('listitem');
-    expect(item.textContent).toBe(
-      'From PRV-2030-0001, bank transfer TST-77Paid 10 Jan 2030. Split by Test User 1KES 500',
-    );
+    const items = within(screen.getByRole('list', { name: 'Payments' })).getAllByRole('listitem');
+    expect(items.map((i) => i.textContent)).toEqual([
+      'From PRV-2030-0001, bank transfer TST-77Paid 10 Jan 2030. Recorded by Test User 1KES 500',
+      'From PRV-2030-0001, cheque TST-78Paid 10 Jan 2030. Recorded by Test User 1. Split changed by Test User 2KES 100',
+    ]);
     none(/^Void/);
   });
 

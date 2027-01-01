@@ -101,8 +101,10 @@ const invoice = z.strictObject({
       method: z.enum(PROVIDER_PAYMENT_METHODS),
       reference: z.string(),
       paidOn: z.iso.date(),
-      /** Who shared the payment out. */
+      /** Who recorded it. */
       by: z.string().nullable(),
+      /** Who shared it out again later. null: nobody did. */
+      splitChangedBy: z.string().nullable(),
     }),
   ),
   cancelled: z.strictObject(stamp).nullable(),

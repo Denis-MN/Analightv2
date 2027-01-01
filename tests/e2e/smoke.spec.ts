@@ -1019,6 +1019,58 @@ test('a Lab Admin sees what took money off the books today (D-125)', async () =>
   await fitsPhones();
 });
 
+test('a visit on credit is billed to its provider, who pays in two parts (REQ-PRV-05, REQ-PRV-06)', async () => {
+  const main = adminPage.getByRole('navigation', { name: 'Main' });
+  await main.getByRole('link', { name: 'Invoices' }).click();
+  await adminPage.getByLabel('Status').selectOption('Paid');
+  await adminPage.getByRole('link', { name: /^INV-/ }).first().click();
+  await adminPage.getByRole('button', { name: 'Void payment of KES 1,800' }).click();
+  const voiding = adminPage.getByRole('dialog', { name: 'Void this payment?' });
+  await voiding.getByLabel('Reason').selectOption('Wrong invoice');
+  await voiding.getByRole('button', { name: 'Void payment' }).click();
+  await adminPage.getByRole('button', { name: 'Change who pays' }).click();
+  const pays = adminPage.getByRole('dialog', { name: 'Change who pays' });
+  await pays.getByRole('radio', { name: 'Credit' }).check();
+  await pays
+    .getByLabel('Bill to')
+    .selectOption({ label: 'Test Provider 1 · Insurance · pays in 30 days' });
+  await pays.getByLabel('Reason').fill('Synthetic cover');
+  await pays.getByRole('button', { name: 'Save' }).click();
+  await adminPage.getByRole('link', { name: 'Test Provider 1' }).click();
+
+  await expect(adminPage.getByText('1 visit ticked')).toBeVisible();
+  await fitsPhones();
+  await adminPage.getByRole('button', { name: /from ticked visits$/ }).click();
+  await expect(adminPage.getByText(/pays in 30 days$/)).toBeVisible();
+  await expect(adminPage.getByRole('checkbox', { name: /^Visit VIS-/ })).toBeChecked();
+  await adminPage.getByRole('button', { name: 'Create provider invoice' }).click();
+  await expect(adminPage.getByRole('heading', { level: 1, name: /^PRV-/ })).toBeVisible();
+  // Ids only in the address (SEC-B-06).
+  expect(adminPage.url()).toMatch(/\/providers\/[0-9a-f-]{36}\/invoices\/[0-9a-f-]{36}$/);
+  await fitsPhones();
+
+  const amount = adminPage.getByLabel('Amount (KES)');
+  const record = adminPage.getByRole('button', { name: 'Record payment' });
+  await amount.fill('1,000');
+  await expect(adminPage.getByText('Split: KES 1,000 of KES 1,000')).toBeVisible();
+  await adminPage.getByLabel('Cheque number').fill('TST-77');
+  await record.click();
+  await expect(adminPage.getByText('Balance due is KES 800.')).toBeVisible();
+  await expect(adminPage.getByText('Void its payments first to cancel it.')).toBeVisible();
+  await amount.fill('800');
+  await adminPage.getByRole('radio', { name: 'Bank transfer' }).check();
+  await adminPage.getByLabel('Bank reference').fill('TST-78');
+  await record.click();
+  await expect(adminPage.getByText('Paid in full')).toBeVisible();
+  await expect(amount).toHaveCount(0);
+  await fitsPhones();
+
+  await adminPage.getByRole('link', { name: /^INV-/ }).click();
+  await expect(adminPage.getByText(/^From PRV-.*, cheque TST-77$/)).toBeVisible();
+  await adminPage.getByRole('link', { name: /^PRV-/ }).click();
+  await expect(adminPage.getByRole('heading', { level: 1, name: /^PRV-/ })).toBeVisible();
+});
+
 test('a lab without a separate approval: the Doctor opts in, results are released, the Doctor withdraws', async () => {
   // The lab's own name for the Doctor, chosen earlier (REQ-ACC-22).
   const none = adminPage.getByRole('radio', { name: 'No separate approval' });

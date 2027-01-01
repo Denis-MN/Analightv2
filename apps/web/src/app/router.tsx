@@ -510,6 +510,18 @@ const InvoicePage = lazyRouteComponent(
   () => import('../features/billing/invoice-page.js'),
   'InvoicePage',
 );
+const ProviderBilling = lazyRouteComponent(
+  () => import('../features/billing/provider-tabs.js'),
+  'ProviderBilling',
+);
+const ProviderInvoicePage = lazyRouteComponent(
+  () => import('../features/billing/provider-invoice-page.js'),
+  'ProviderInvoicePage',
+);
+const NewProviderInvoicePage = lazyRouteComponent(
+  () => import('../features/billing/new-provider-invoice-page.js'),
+  'NewProviderInvoicePage',
+);
 const ProviderPage = lazyRouteComponent(
   () => import('../features/providers/provider-page.js'),
   'ProviderPage',
@@ -815,6 +827,36 @@ const invoiceRoute = createRoute({
     );
   },
 });
+const newProviderInvoiceRoute = createRoute({
+  getParentRoute: () => labRoute,
+  path: '/finance/providers/$providerId/invoices/new',
+  component: function NewProviderInvoice() {
+    const active = useLab();
+    const { providerId } = newProviderInvoiceRoute.useParams();
+    return useCan()('billing.provider_invoices.manage') ? (
+      <Later>
+        <NewProviderInvoicePage key={providerId} active={active} providerId={providerId} />
+      </Later>
+    ) : (
+      <NoAccess />
+    );
+  },
+});
+const providerInvoiceRoute = createRoute({
+  getParentRoute: () => labRoute,
+  path: '/finance/providers/$providerId/invoices/$prvId',
+  component: function OneProviderInvoice() {
+    const active = useLab();
+    const { prvId } = providerInvoiceRoute.useParams();
+    return useCan()('billing.read') ? (
+      <Later>
+        <ProviderInvoicePage key={prvId} active={active} providerInvoiceId={prvId} />
+      </Later>
+    ) : (
+      <NoAccess />
+    );
+  },
+});
 const providerRoute = createRoute({
   getParentRoute: () => labRoute,
   path: '/finance/providers/$providerId',
@@ -823,7 +865,9 @@ const providerRoute = createRoute({
     const { providerId } = providerRoute.useParams();
     return useCan()('providers.read') ? (
       <Later>
-        <ProviderPage key={providerId} active={active} providerId={providerId} />
+        <ProviderPage key={providerId} active={active} providerId={providerId}>
+          <ProviderBilling active={active} providerId={providerId} />
+        </ProviderPage>
       </Later>
     ) : (
       <NoAccess />
@@ -950,6 +994,8 @@ const routeTree = rootRoute.addChildren([
       invoicesRoute,
       invoiceRoute,
       providerRoute,
+      newProviderInvoiceRoute,
+      providerInvoiceRoute,
       staffRoute,
       settingsRoute.addChildren([
         profileRoute,
