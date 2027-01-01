@@ -217,7 +217,6 @@ test('the admin sets how patients pay and when screens lock', async ({ request }
   await adminPage.getByRole('button', { name: /^Notifications/ }).click();
   const bell = adminPage.getByRole('dialog', { name: 'Notifications' });
   await expect(bell.getByText('Payment details were changed by Test Admin')).toBeVisible();
-  await adminPage.screenshot({ path: '/private/tmp/claude-501/s/687626846360/scratchpad/shots/bell.png' }); // prettier-ignore
   await bell.getByRole('button', { name: 'Mark all as read' }).click();
   await expect(bell.getByRole('button', { name: 'Unread (0)' })).toBeVisible();
   await adminPage.keyboard.press('Escape');
@@ -774,7 +773,6 @@ test('a Doctor sends a result back, and approves it once it is entered again', a
   const bell = adminPage.getByRole('dialog', { name: 'Notifications' });
   await expect(bell.getByText('1 result was sent back for correction')).toBeVisible();
   await expect(bell).not.toContainText('Test Patient');
-  await adminPage.screenshot({ path: '/private/tmp/claude-501/s/687626846360/scratchpad/shots/bell-phone.png' }); // prettier-ignore
   await bell.getByRole('link', { name: 'Open Returned' }).click();
   await expect(bell).toHaveCount(0);
   await adminPage.setViewportSize({ width: 1280, height: 720 });
