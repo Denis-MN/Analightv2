@@ -2,6 +2,7 @@
 import type { FastifyInstance } from 'fastify';
 import {
   cancelInvoice,
+  downloadInvoice,
   getInvoice,
   INVOICES_PER_PAGE,
   recordPayment,
@@ -13,7 +14,9 @@ import {
   type FieldError,
   type ResponseOf,
 } from '@labflow/contracts';
-import { billing, patients, type TenantDb } from '@labflow/db';
+import { billing, files, invoiceDocuments, patients, type TenantDb } from '@labflow/db';
+import { downloadLink } from '../files/files.js';
+import type { FileStorage } from '../files/storage.js';
 import { AppError } from '../http/errors.js';
 import { isMfaFresh, type Session } from '../http/guards.js';
 import type { addRoute, RouteDeps } from '../http/routes.js';
@@ -81,12 +84,30 @@ export function registerBillingRoutes(
   app: FastifyInstance,
   deps: RouteDeps,
   email: EmailQueue,
+  storage: FileStorage,
   add: typeof addRoute,
 ): void {
   add(app, deps, getInvoice, async ({ db, params: { invoiceId } }) => {
     const invoice = await billing.getInvoice(db, invoiceId);
     if (!invoice) throw new AppError('NOT_FOUND');
     return view(invoice);
+  });
+
+  add(app, deps, downloadInvoice, async ({ db, lab, params: { invoiceId } }) => {
+    const found = await invoiceDocuments.invoiceFile(db, invoiceId);
+    if (found === 'missing') throw new AppError('NOT_FOUND');
+    if (found === 'not_active') throw new AppError('LAB_NOT_VERIFIED');
+    if (found === 'preparing') return { state: 'preparing' as const };
+    const file = await files.getFile(db, found.fileId);
+    if (!file) throw new AppError('NOT_FOUND');
+    const link = downloadLink(storage, lab.labId, file);
+    await files.recordDownload(db, file.id, file.kind);
+    // Whoever takes payments hands it to the patient (D-46). An Auditor or a Doctor who
+    // looks at it changes nothing.
+    if (lab.permissions.has('billing.payments.record')) {
+      await invoiceDocuments.markSent(db, invoiceId);
+    }
+    return { state: 'ready' as const, url: link.url, expiresAt: link.expiresAt.toISOString() };
   });
 
   add(app, deps, searchInvoices, async ({ db, body, lab }) => {

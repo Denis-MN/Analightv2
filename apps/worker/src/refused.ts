@@ -7,6 +7,7 @@ export class JobRefused extends Error {
       | 'SEALED_UNREADABLE'
       | 'WRONG_QUEUE'
       | 'REPORT_NOT_FOUND'
+      | 'INVOICE_NOT_FOUND'
       | 'ANCHOR_MISSING'
       | 'ANCHOR_UNREADABLE'
       | 'BAD_ADDRESS'

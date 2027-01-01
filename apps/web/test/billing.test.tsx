@@ -3,6 +3,7 @@
 // D-36, SEC-C-51. Made-up people only (D-73).
 import {
   cancelInvoice,
+  downloadInvoice,
   getInvoice,
   HEADERS,
   labContext,
@@ -148,6 +149,55 @@ afterEach(() => {
   });
   cleanup();
   vi.unstubAllGlobals();
+});
+
+describe('the PDF (W-16, D-02, D-46)', () => {
+  const went = vi.fn();
+  const PDF = 'https://files.example.test/invoice.pdf';
+  const ready = { state: 'ready' as const, url: PDF, expiresAt: '2030-01-10T08:01:00.000Z' };
+  beforeEach(() => {
+    went.mockClear();
+    vi.stubGlobal('location', { assign: went });
+  });
+
+  it('downloads once it is made, and the invoice may be Sent then', async () => {
+    inLabAs('receptionist');
+    shows(invoice);
+    api.answer(downloadInvoice, { state: 'preparing' }, `${URL}/pdf`);
+    await openIt();
+    await user.click(await button('Download PDF'));
+    expect(await button('Preparing PDF')).toBeTruthy();
+    expect(went).not.toHaveBeenCalled();
+    api.answer(downloadInvoice, ready, `${URL}/pdf`);
+    shows({ ...invoice, status: 'sent' });
+    await waitFor(() => { expect(went).toHaveBeenCalledWith(PDF); }, { timeout: 4000 }); // prettier-ignore
+    expect(await screen.findByText('Sent')).toBeTruthy();
+    expect(await button('Download PDF')).toBeTruthy();
+  });
+
+  it('downloads nothing once a shared computer is locked (SEC-C-51)', async () => {
+    inLabAs('receptionist');
+    api.on('GET /me', { body: meAs('active', true) });
+    shows(invoice);
+    api.answer(downloadInvoice, { state: 'preparing' }, `${URL}/pdf`);
+    await openIt();
+    await user.click(await button('Download PDF'));
+    await button('Preparing PDF');
+    act(() => {
+      locked.set(true);
+    });
+    api.answer(downloadInvoice, ready, `${URL}/pdf`);
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    expect(went).not.toHaveBeenCalled();
+  });
+
+  it('is not for a lab that is still being verified', async () => {
+    inLabAs('receptionist', 'pending_review');
+    shows(invoice);
+    await openIt();
+    expect(screen.getByText("Invoice PDFs can't be made until your lab is verified.")).toBeTruthy();
+    none('Download PDF');
+  });
 });
 
 describe('what an invoice shows (W-15)', () => {

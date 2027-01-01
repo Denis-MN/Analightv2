@@ -12,6 +12,7 @@ export {
 export { createUpkeep, type ChainState, type Upkeep, type UpkeepHealth } from './client/upkeep.js';
 export { pictureErased, picturesToErase } from './visits/erased-pictures.js';
 export { REPORT_TOPIC } from './reports/store.js';
+export { INVOICE_TOPIC } from './billing/documents.js';
 export { recordedKeys, sweepAllowed } from './files/sweep.js';
 export {
   createEmailOpener,

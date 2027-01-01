@@ -476,6 +476,7 @@ async function everythingIn(lab: string): Promise<unknown> {
     'app.invoice_lines',
     'app.invoice_adjustments',
     'app.payments',
+    'app.invoice_documents',
     'app.visit_request_forms',
     'app.result_versions',
     'app.result_approvals',

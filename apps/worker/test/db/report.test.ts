@@ -8,6 +8,7 @@ import {
   catalog,
   createCheckCodes,
   createDatabase,
+  invoiceDocuments,
   reports,
   results,
   visits,
@@ -16,7 +17,9 @@ import {
 import { createWorkerDatabase, type WorkerDatabase } from '@labflow/db/worker';
 import type { S3Options } from '@labflow/storage';
 import { createLogger } from '../../src/log.js';
-import { giveUpReport, renderReport } from '../../src/report.js';
+import { renderInvoice } from '../../src/invoice.js';
+import { giveUpPdf } from '../../src/pdf.js';
+import { renderReport } from '../../src/report.js';
 import { startWorker, type RunningWorker } from '../../src/worker.js';
 
 const CHECK_KEY = 'not-a-real-key-only-for-report-tests';
@@ -265,7 +268,7 @@ describe('a report PDF', () => {
     down = true;
     await expect(renderReport(deps(), t.job, randomUUID())).rejects.toThrow('503');
     expect(await t.outcome()).toBeNull();
-    await giveUpReport(deps(), t.job, randomUUID());
+    await giveUpPdf(labs, t.job, randomUUID());
     expect(await t.outcome()).toBe('gave_up');
     expect(await t.files()).toEqual([]);
   });
@@ -276,5 +279,63 @@ describe('a report PDF', () => {
       renderReport(deps(), { ...one.job, tenantId: other.lab }, randomUUID()),
     ).rejects.toMatchObject({ code: 'OUTBOX_NOT_FOUND' });
     expect(calls).toEqual([]);
+  });
+});
+
+describe('an invoice PDF (P1-12d, REQ-FIN-08)', () => {
+  async function asked() {
+    const t = await issued();
+    await api.withTenant({ tenantId: t.lab, userId: t.doctor, requestId: 'test' }, async (tx) => {
+      const [n] = (await tx.execute(sql`SELECT id FROM app.invoices`)).rows as Row[];
+      expect(await invoiceDocuments.invoiceFile(tx, String(n?.['id']))).toBe('preparing');
+    });
+    const [row] = await asOwner(t.lab, sql`SELECT id FROM app.outbox WHERE topic = 'invoice.render'`); // prettier-ignore
+    const job = { topic: 'invoice.render' as const, tenantId: t.lab, outboxId: String(row?.['id']) }; // prettier-ignore
+    const files = () =>
+      asOwner(
+        t.lab,
+        sql`SELECT f.storage_key, f.kind, f.sha256, f.uploaded_by
+              FROM app.invoice_documents d JOIN app.files f ON f.id = d.file_id`,
+      );
+    return { ...t, job, files };
+  }
+
+  it('is made from the queue and added to its document, once', async () => {
+    const t = await asked();
+    running = await startWorker({
+      databaseUrl: testUrl('DATABASE_TEST_URL'),
+      jobsDatabaseUrl: testUrl('JOBS_DATABASE_TEST_URL'),
+      outboxSecret: 'worker-test-auth-secret-not-for-real',
+      anchorStorage: null,
+      sweepStorage: null,
+      eraseStorage: null,
+      reports: { storage, checkKey: CHECK_KEY, webUrl: 'https://app.example.test' },
+      sender: { send: () => Promise.reject(new Error('no emails here')) },
+      log: createLogger((line) => lines.push(line)),
+      pollSeconds: 0.5,
+    });
+    await expect.poll(async () => (await t.files()).length, { timeout: 15_000 }).toBe(1);
+    const [file] = await t.files();
+    const pdf = stored.get(String(file?.['storage_key']));
+    expect(file).toMatchObject({ kind: 'invoice_pdf', sha256: sha(pdf ?? Buffer.alloc(0)), uploaded_by: null }); // prettier-ignore
+    expect(String(file?.['storage_key'])).toContain(`tenants/${t.lab}/invoice_pdf/`);
+    expect(pdf?.toString('latin1')).not.toContain('Test Patient');
+    expect(lines.join('')).not.toMatch(/Test Patient|Test User|TST-/);
+    // No signature is read for it.
+    expect(await renderInvoice(deps(), t.job, randomUUID())).toBeNull();
+    expect(await t.files()).toHaveLength(1);
+  });
+
+  it("is never another lab's, and waits for storage to come back", async () => {
+    const [one, other] = [await asked(), await asked()];
+    await expect(
+      renderInvoice(deps(), { ...one.job, tenantId: other.lab }, randomUUID()),
+    ).rejects.toThrow('OUTBOX_NOT_FOUND');
+    down = true;
+    await expect(renderInvoice(deps(), one.job, randomUUID())).rejects.toThrow('503');
+    expect(await one.files()).toEqual([]);
+    down = false;
+    expect(await renderInvoice(deps(), one.job, randomUUID())).toBe('done');
+    expect(calls.filter((c) => c === 'GET signature')).toEqual([]);
   });
 });
