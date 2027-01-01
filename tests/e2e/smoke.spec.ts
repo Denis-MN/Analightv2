@@ -83,7 +83,7 @@ async function mailTo(
   request: APIRequestContext,
   address: string,
   words = /./,
-): Promise<{ readonly link: string }> {
+): Promise<{ readonly link: string; readonly text: string }> {
   let text = '';
   const look = async (): Promise<boolean> => {
     const found = await request.get(`${MAIL}/api/v1/search?query=${encodeURIComponent(`to:${address}`)}`); // prettier-ignore
@@ -99,7 +99,7 @@ async function mailTo(
     return false;
   };
   await expect.poll(look, { timeout: 20_000 }).toBe(true);
-  return { link: /http:\/\/localhost:8080\/\S+/.exec(text)?.[0] ?? '' };
+  return { link: /http:\/\/localhost:8080\/\S+/.exec(text)?.[0] ?? '', text };
 }
 
 /** When the admin's browser asked the API for something, in the last minute. */
@@ -1019,7 +1019,10 @@ test('a Lab Admin sees what took money off the books today (D-125)', async () =>
   await fitsPhones();
 });
 
-test('a visit on credit is billed to its provider, who pays in two parts (REQ-PRV-05, REQ-PRV-06)', async () => {
+test('a visit on credit is billed to its provider, who pays in two parts (REQ-PRV-05, REQ-PRV-06)', async ({
+  browser,
+  request,
+}) => {
   const main = adminPage.getByRole('navigation', { name: 'Main' });
   await main.getByRole('link', { name: 'Invoices' }).click();
   await adminPage.getByLabel('Status').selectOption('Paid');
@@ -1081,10 +1084,53 @@ test('a visit on credit is billed to its provider, who pays in two parts (REQ-PR
   expect(link).toMatch(/\/invoice_pdf\/.*X-Amz-Expires=60/);
   await adminPage.unroute(`${STORAGE}**`);
 
+  // The provider opens it from its email, with nobody signed in (P-12, D-120).
+  await adminPage.getByRole('button', { name: 'Email to provider' }).click();
+  await expect(adminPage.getByText(/^Sent .* to billing2@example\.test\. Not opened/)).toBeVisible({
+    timeout: 40_000,
+  });
+  const provider = await browser.newContext({ viewport: { width: 360, height: 740 } });
+  const page = watch(await provider.newPage());
+  const addresses: string[] = [];
+  page.on('request', (r) => addresses.push(r.url()));
+  const mail = await mailTo(request, 'billing2@example.test', /has sent you invoice PRV-/);
+  expect(mail.text).not.toMatch(/KES|1,800|Patient/);
+  await page.goto(mail.link);
+  await expect(page.getByRole('heading', { name: /^Invoice from / })).toBeVisible();
+  expect(new URL(page.url()).hash).toBe('');
+  await page.getByRole('button', { name: 'Send me a code' }).click();
+  const sent = await mailTo(request, 'billing2@example.test', /Your code is \d{6}/);
+  await expect(page.getByLabel('Code')).toBeFocused();
+  await page.getByLabel('Code').fill(/\d{6}/.exec(sent.text)?.[0] ?? '');
+  let given = '';
+  await page.route(`${STORAGE}**`, async (route) => {
+    given = route.request().url();
+    await route.fulfill({
+      contentType: 'application/pdf',
+      headers: { 'content-disposition': 'attachment; filename="invoice.pdf"' },
+      body: '%PDF-synthetic',
+    });
+  });
+  const theirs = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Open invoice' }).click();
+  await theirs;
+  expect(given).toMatch(/\/invoice_pdf\/.*X-Amz-Expires=60/);
+  await expect(page.getByText(/4 downloads left/)).toBeVisible();
+  // The token is in no address the browser asked for (SEC-B-06).
+  const token = new URL(mail.link).hash.slice(1);
+  expect(token).toHaveLength(43);
+  expect(addresses.filter((a) => a.includes(token) && !a.includes('#'))).toEqual([]);
+  // Used: the same link says so to whoever opens it next.
+  await page.goto('about:blank');
+  await page.goto(mail.link);
+  await expect(page.getByRole('heading', { name: 'This link has ended' })).toBeVisible();
+  await provider.close();
+
   await adminPage.getByRole('link', { name: /^INV-/ }).click();
   await expect(adminPage.getByText(/^From PRV-.*, cheque TST-77$/)).toBeVisible();
   await adminPage.getByRole('link', { name: /^PRV-/ }).click();
   await expect(adminPage.getByRole('heading', { level: 1, name: /^PRV-/ })).toBeVisible();
+  await expect(adminPage.getByText(/^Sent .* Opened /)).toBeVisible();
 });
 
 test('a lab without a separate approval: the Doctor opts in, results are released, the Doctor withdraws', async () => {

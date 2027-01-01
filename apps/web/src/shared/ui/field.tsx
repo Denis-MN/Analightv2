@@ -8,6 +8,8 @@ interface FieldProps extends Omit<ComponentProps<'input'>, 'id'> {
   /** On the label row, at the right. */
   readonly labelEnd?: ReactNode;
   readonly error?: string | null | undefined;
+  /** Read out as soon as it appears, where the field keeps the focus. */
+  readonly errorRole?: 'alert';
   readonly hint?: ReactNode;
   /** Drawn inside the input, on the right. */
   readonly adornment?: ReactNode;
@@ -18,6 +20,7 @@ export function Field({
   labelHidden = false,
   labelEnd,
   error,
+  errorRole,
   hint,
   adornment,
   className = '',
@@ -47,7 +50,7 @@ export function Field({
         )}
       </div>
       {error && (
-        <p id={`${id}-error`} className="text-danger">
+        <p id={`${id}-error`} role={errorRole} className="text-danger">
           {error}
         </p>
       )}

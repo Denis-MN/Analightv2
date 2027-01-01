@@ -14,6 +14,7 @@ import {
   listProviderInvoices,
   permissionsOf,
   recordProviderPayment,
+  sendProviderInvoice,
   USUAL_NAMES,
   type AnswerOf,
   type RoleKey,
@@ -239,6 +240,66 @@ describe('one provider invoice (W-35)', () => {
     expect(api.calls(`POST ${URL}/pdf`)[0]?.body).toEqual({ use: 'save' });
   });
 
+  it('sends it to the provider, and says what became of it', async () => {
+    inLabAs('finance_officer');
+    shows(invoice);
+    const sent = {
+      at: '2030-01-10T08:00:00.000Z',
+      to: 'billing@example.test',
+      by: 'Test User 1',
+      until: '2030-01-12T08:00:00.000Z',
+      live: true,
+      openedAt: null,
+      ended: null,
+    };
+    const SEND = `POST ${URL}/send`;
+    api.on(SEND, problem('PROVIDER_NO_ADDRESS'));
+    await openIt();
+    const press = await button('Email to provider');
+    await user.click(press);
+    expect(await screen.findByText(/has no billing email/)).toBeTruthy();
+
+    api.answer(
+      sendProviderInvoice,
+      { state: 'sent', to: sent.to, until: sent.until },
+      `${URL}/send`,
+    );
+    shows({ ...invoice, sent });
+    await user.click(press);
+    expect(await screen.findByText('Sent to billing@example.test.')).toBeTruthy();
+    expect(
+      await screen.findByText(/Not opened yet\. The link works until 12 Jan 2030/),
+    ).toBeTruthy();
+    await button('Send again');
+    for (const [over, words] of [
+      [{ openedAt: '2030-01-11T08:00:00.000Z' }, /Opened 11 Jan 2030/],
+      [{ ended: 'email_changed' }, /Link ended: the billing email changed\./],
+      [{}, /Link ended: it wasn't opened in 48 hours\./],
+    ] as const) {
+      cleanup();
+      shows({ ...invoice, sent: { ...sent, live: false, ...over } });
+      await openIt();
+      expect(screen.getByText(words)).toBeTruthy();
+    }
+  });
+
+  it('asks again while the PDF is being made, and says when nothing was sent', async () => {
+    inLabAs('finance_officer');
+    shows(invoice);
+    await openIt();
+    const press = await button('Email to provider');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      api.answer(sendProviderInvoice, { state: 'preparing' }, `${URL}/send`);
+      fireEvent.click(press);
+      await act(() => vi.advanceTimersByTimeAsync(20_500));
+      expect(screen.getByText(/so nothing was sent/)).toBeTruthy();
+      expect(api.calls(`POST ${URL}/send`)).toHaveLength(7);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('says how late it is', async () => {
     inLabAs('finance_officer');
     shows({ ...invoice, status: 'overdue', today: '2030-02-12' });
@@ -257,7 +318,7 @@ describe('one provider invoice (W-35)', () => {
       inLabAs(role, status);
       shows(partPaid);
       await openIt();
-      for (const name of [/Cancel/, /Void/, /split/i, 'Record payment']) none(name);
+      for (const name of [/Cancel/, /Send/, /Void/, /split/i, 'Record payment']) none(name);
       cleanup();
     }
   });

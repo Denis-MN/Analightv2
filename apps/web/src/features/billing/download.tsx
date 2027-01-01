@@ -10,6 +10,35 @@ import { toast } from '../../shared/ui/toast.js';
 
 /** It takes a few seconds the first time, and after anything on the invoice changed. */
 const ASK_AGAIN_MS = [1_000, 2_000, 3_000, 4_000, 5_000, 5_000];
+/**
+ * Asks until the PDF is made. null: it takes too long, or nobody is there any more.
+ */
+export async function untilMade<T extends { readonly state: string }>(
+  ask: () => Promise<T>,
+  here: { readonly current: boolean },
+): Promise<Exclude<T, { readonly state: 'preparing' }> | null> {
+  for (const again of [...ASK_AGAIN_MS, null]) {
+    const answer = await ask();
+    if (answer.state !== 'preparing') {
+      return answer as Exclude<T, { readonly state: 'preparing' }>;
+    }
+    if (again === null) break;
+    await wait(again);
+    if (!here.current) break;
+  }
+  return null;
+}
+/** false once the page is left or a shared computer locks. Nothing opens after that. */
+export function useHere(): { readonly current: boolean } {
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
+  return here;
+}
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 export type Use = 'save' | 'print';
 
@@ -31,30 +60,12 @@ export function DownloadInvoice({
   const [busy, setBusy] = useState<Use | null>(null);
   /** Made, but too late to open by itself. The next press opens it. */
   const [late, setLate] = useState(false);
-  // Gone when the page is left or a shared computer locks. Nothing opens after that.
-  const here = useRef(true);
-  useEffect(() => {
-    here.current = true;
-    return () => {
-      here.current = false;
-    };
-  }, []);
-
-  const ask = async (use: Use): Promise<string | null> => {
-    for (const again of [...ASK_AGAIN_MS, null]) {
-      const file = await link(use);
-      if (file.state === 'ready') return file.url;
-      if (again === null) break;
-      await wait(again);
-      if (!here.current) break;
-    }
-    return null;
-  };
+  const here = useHere();
   const get = async (use: Use): Promise<void> => {
     setBusy(use);
     setLate(false);
     try {
-      const url = await ask(use);
+      const url = (await untilMade(() => link(use), here))?.url ?? null;
       if (!here.current) return;
       if (url === null) {
         toast('The PDF is taking longer than usual. Try again in a minute.');

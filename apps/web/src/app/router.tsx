@@ -485,6 +485,10 @@ const VisitReport = lazyRouteComponent(
   () => import('../features/reports/visit-report.js'),
   'VisitReport',
 );
+const InvoiceLinkPage = lazyRouteComponent(
+  () => import('../features/billing/link-page.js'),
+  'InvoiceLinkPage',
+);
 const CheckPage = lazyRouteComponent(
   () => import('../features/reports/check-page.js'),
   'CheckPage',
@@ -660,6 +664,22 @@ const visitRoute = createRoute({
       </Later>
     ) : (
       <NoAccess />
+    );
+  },
+});
+// The link in an email to a provider (P-12, REQ-PRV-05). For anyone who has it.
+const invoiceLinkRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/invoice',
+  beforeLoad: ({ location }) => {
+    cleanAddress('/invoice', location.hash);
+  },
+  component: function InvoiceLink() {
+    const token = useLinkToken('/invoice');
+    return (
+      <Suspense fallback={null}>
+        <InvoiceLinkPage key={token} token={token} />
+      </Suspense>
     );
   },
 });
@@ -966,6 +986,7 @@ const routeTree = rootRoute.addChildren([
   confirmEmailRoute,
   cancelEmailRoute,
   checkRoute,
+  invoiceLinkRoute,
   signedInRoute.addChildren([
     labsRoute,
     mfaRoute,
