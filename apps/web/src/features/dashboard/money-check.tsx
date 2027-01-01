@@ -14,6 +14,7 @@ const KIND: Readonly<Record<MoneyKind, string>> = {
   written_off: 'Written off',
   cancelled_order: 'Cancelled orders',
   moved_to_credit: 'Moved from cash to credit',
+  large_discount: 'Large discounts (50% or more)',
 };
 const CELL = 'px-3 py-3';
 const RIGHT = 'text-right';
@@ -45,22 +46,18 @@ export function MoneyCheckCard({
     );
   }
   if (!check.data) return null;
-  const { count, total } = check.data;
+  const { count } = check.data;
   const rows = check.data.kinds.filter((k) => k.count > 0);
   const when = past ? 'that day' : 'today';
   return (
-    <Card
-      title={title}
-      end={
-        count > 0 && <Badge tone="amber">{`${String(count)} ${when} · ${priceLabel(total)}`}</Badge>
-      }
-    >
+    <Card title={title} end={count > 0 && <Badge tone="amber">{`${String(count)} ${when}`}</Badge>}>
       {count === 0 ? (
         <p className="text-muted">{`Nothing voided, written off or cancelled ${when}.`}</p>
       ) : (
         <>
           <p className="text-muted">
-            Lab Admins only. You also get an email after any day with some.
+            Only Lab Admins and Auditors see this. Lab Admins also get an email after any day with
+            some.
           </p>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[520px] border-collapse text-left">
