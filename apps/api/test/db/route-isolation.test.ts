@@ -257,8 +257,16 @@ const RECORDS: Readonly<Record<string, (lab: string, route: string) => Promise<s
     const [order] = await asOwner(lab, sql`SELECT id FROM app.orders WHERE visit_id = ${visit}`);
     return String(order?.['id']);
   },
-  invoiceId: async (lab) => {
+  invoiceId: async (lab, route) => {
     const visit = await addVisit(lab);
+    if (route === 'changePayer') {
+      // A provider of the other lab, so the 404 is about the invoice. Its own lab can use it.
+      const providerId = await RECORDS['providerId']?.(lab, route);
+      BODIES[route] = {
+        payment: { mode: 'credit', providerId, memberNumber: null, keepFromRequester: false },
+        reason: 'Synthetic',
+      };
+    }
     const [invoice] = await asOwner(
       lab,
       sql`SELECT id FROM app.invoices WHERE visit_id = ${visit}`,
@@ -477,6 +485,7 @@ async function everythingIn(lab: string): Promise<unknown> {
     'app.invoice_adjustments',
     'app.payments',
     'app.invoice_documents',
+    'app.visit_payer_changes',
     'app.visit_request_forms',
     'app.result_versions',
     'app.result_approvals',

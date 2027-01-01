@@ -210,6 +210,14 @@ const SAMPLES: Readonly<Record<string, () => readonly Sample[]>> = {
     { params: { invoiceId, lineId: randomUUID() }, body: { price: '1', reason: 'Synthetic' }, status: 404 },
   ], // prettier-ignore
   setDiscount: () => [{ params: { invoiceId }, body: { discount: null } }],
+  // Refused: the patient pays already. Nothing moves, so the next role asks the same.
+  changePayer: () => [
+    {
+      params: { invoiceId },
+      body: { payment: { mode: 'cash' }, reason: 'Synthetic' },
+      status: 400,
+    },
+  ],
   recordPayment: () => [
     {
       params: { invoiceId },

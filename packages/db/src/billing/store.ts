@@ -26,6 +26,8 @@ export interface Invoice {
     readonly kind: string;
     readonly memberNumber: string | null;
   } | null;
+  readonly payerChanged: (Stamp & { readonly from: string | null }) | null;
+  readonly requester: { readonly name: string; readonly keptFrom: boolean } | null;
   readonly issueDate: string;
   readonly dueDate: string | null;
   readonly lines: readonly {
@@ -76,6 +78,10 @@ export async function getInvoice(tx: TenantDb, id: string): Promise<Invoice | nu
                    'fullName', p.full_name),
                  'billTo', CASE WHEN b.id IS NOT NULL THEN jsonb_build_object('providerId', b.id,
                    'name', b.name, 'kind', b.kind, 'memberNumber', v.provider_member_number) END,
+                 'payerChanged', m.moved,
+                 'requester', CASE WHEN v.requested_by_provider_id IS NOT NULL THEN
+                   jsonb_build_object('name', v.requested_by,
+                     'keptFrom', v.withhold_from_provider) END,
                  'issueDate', n.issue_date, 'dueDate', n.due_date,
                  'today', app.lab_today(n.tenant_id),
                  'subtotal', (n.total + n.discount)::text, 'total', n.total::text,
@@ -97,6 +103,13 @@ export async function getInvoice(tx: TenantDb, id: string): Promise<Invoice | nu
               FROM app.invoice_adjustments a
              WHERE a.tenant_id = n.tenant_id AND a.invoice_id = n.id AND a.invoice_line_id IS NULL
              ORDER BY a.number DESC LIMIT 1) d ON true
+          LEFT JOIN LATERAL (
+            SELECT jsonb_build_object('at', c.made_at, 'reason', c.reason, 'from', f.name,
+                     'by', (SELECT full_name FROM people WHERE user_id = c.made_by)) AS moved
+              FROM app.visit_payer_changes c
+              LEFT JOIN app.providers f ON f.tenant_id = c.tenant_id AND f.id = c.from_provider_id
+             WHERE c.tenant_id = v.tenant_id AND c.visit_id = v.id
+             ORDER BY c.number DESC LIMIT 1) m ON true
           CROSS JOIN LATERAL (
             SELECT jsonb_agg(jsonb_build_object('id', l.id, 'category', c.name, 'code', l.code,
                      'name', l.description, 'isPackage', o.is_package,
@@ -249,7 +262,10 @@ export type BillingRefusal =
   | 'over_balance'
   | 'paid_on'
   | 'code_used'
-  | 'voided';
+  | 'voided'
+  | 'same_payer'
+  | 'provider_inactive'
+  | 'no_requester';
 const REFUSALS: Readonly<Record<string, BillingRefusal>> = {
   invoices_step: 'cancelled',
   invoice_adjustments_line_live: 'cancelled',
@@ -259,6 +275,11 @@ const REFUSALS: Readonly<Record<string, BillingRefusal>> = {
   payments_cash_visit: 'on_credit',
   payments_paid_on: 'paid_on',
   payments_mpesa_once: 'code_used',
+  visit_payer_changes_invoice_live: 'cancelled',
+  visit_payer_changes_unpaid: 'paid',
+  visit_payer_changes_changes: 'same_payer',
+  visit_payer_changes_provider_active: 'provider_inactive',
+  visits_withhold: 'no_requester',
 };
 /** Rows written, or why the database refused. Its rules decide, also between two people at once. */
 async function writes(work: () => Promise<{ rows: unknown[] }>): Promise<BillingRefusal | null> {
@@ -322,6 +343,35 @@ export async function setDiscount(
     )
   );
 }
+
+/** Cash to credit, back, or to another provider. Until anything is paid (REQ-PRV-02, W-15). */
+export const changePayer = (
+  tx: TenantDb,
+  invoiceId: string,
+  to: {
+    readonly provider: {
+      readonly id: string;
+      readonly memberNumber: string | null;
+      readonly keepFromRequester: boolean;
+    } | null;
+    readonly cashDueDays: number;
+    readonly reason: string;
+  },
+): Promise<BillingRefusal | null> =>
+  writes(() =>
+    tx.execute(
+      sql`INSERT INTO app.visit_payer_changes (tenant_id, visit_id, number, payment_mode,
+            bill_to_provider_id, provider_member_number, due_date, withhold_from_provider, reason,
+            made_by)
+          SELECT n.tenant_id, n.visit_id, 0, ${to.provider ? 'credit' : 'cash'},
+                 ${to.provider?.id ?? null}::uuid, ${to.provider?.memberNumber ?? null},
+                 CASE WHEN ${to.provider === null} THEN
+                   app.lab_today(n.tenant_id) + ${to.cashDueDays}::int END,
+                 ${to.provider?.keepFromRequester ?? false}, ${to.reason}, app.current_user_id()
+            FROM app.invoices n WHERE n.id = ${invoiceId}
+          RETURNING id`,
+    ),
+  );
 
 /** Nothing left to charge: what was done to it is a write off (REQ-ACC-16). */
 export async function chargesNothing(tx: TenantDb, id: string): Promise<boolean> {

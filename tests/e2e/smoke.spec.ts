@@ -892,6 +892,26 @@ test('the invoice: a price, a discount, a part payment and a void (REQ-FIN-04 to
   expect(adminPage.url()).toMatch(/\/finance\/invoices\/[0-9a-f-]{36}$/);
   await fitsPhones();
 
+  // To a provider, and back to the patient (REQ-PRV-02).
+  const pays = adminPage.getByRole('dialog', { name: 'Change who pays' });
+  await adminPage.getByRole('button', { name: 'Change who pays' }).click();
+  await pays.getByRole('radio', { name: 'Credit' }).check();
+  await pays
+    .getByLabel('Bill to')
+    .selectOption({ label: 'Test Provider 1 · Insurance · pays in 30 days' });
+  await pays.getByLabel('Reason').fill('Synthetic cover');
+  await fitsPhones();
+  await pays.getByRole('button', { name: 'Save' }).click();
+  await expect(
+    adminPage.getByText('Changed from cash by Test Admin: Synthetic cover'),
+  ).toBeVisible();
+  await expect(adminPage.getByLabel('Amount (KES)')).toHaveCount(0);
+  await adminPage.getByRole('button', { name: 'Change who pays' }).click();
+  await pays.getByRole('radio', { name: 'Cash' }).check();
+  await pays.getByLabel('Reason').fill('Synthetic cover ended');
+  await pays.getByRole('button', { name: 'Save' }).click();
+  await expect(adminPage.getByText(/^Changed from Test Provider 1 by Test Admin/)).toBeVisible();
+
   for (const name of ['Synthetic test', 'Synthetic import']) {
     await adminPage.getByRole('button', { name: `Change price of ${name}` }).click();
     const price = adminPage.getByRole('dialog', { name: `Change price of ${name}` });

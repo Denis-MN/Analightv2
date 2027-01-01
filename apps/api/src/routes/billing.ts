@@ -2,6 +2,8 @@
 import type { FastifyInstance } from 'fastify';
 import {
   cancelInvoice,
+  CASH_DUE_DAYS,
+  changePayer,
   downloadInvoice,
   getInvoice,
   INVOICES_PER_PAGE,
@@ -14,7 +16,7 @@ import {
   type FieldError,
   type ResponseOf,
 } from '@labflow/contracts';
-import { billing, files, invoiceDocuments, patients, type TenantDb } from '@labflow/db';
+import { billing, files, invoiceDocuments, patients, providers, type TenantDb } from '@labflow/db';
 import { downloadLink } from '../files/files.js';
 import type { FileStorage } from '../files/storage.js';
 import { AppError } from '../http/errors.js';
@@ -32,6 +34,7 @@ const view = (n: billing.Invoice): View => ({
   status: n.status as View['status'],
   billTo: n.billTo && { ...n.billTo, kind: n.billTo.kind as NonNullable<View['billTo']>['kind'] },
   lines: n.lines.map((l) => ({ ...l, changed: stamped(l.changed) })),
+  payerChanged: stamped(n.payerChanged),
   discount: stamped(n.discount),
   payments: n.payments.map((p) => ({
     ...p,
@@ -63,6 +66,13 @@ const REFUSED: Readonly<Record<billing.BillingRefusal, ErrorCode | FieldError>> 
     'Pick today or an earlier day, at most 31 days before the invoice.',
   ),
   code_used: codeUsed('another payment'),
+  same_payer: wrong('payment', 'same', 'They already pay for this visit.'),
+  provider_inactive: wrong('payment/providerId', 'not_active', 'Pick an active provider.'),
+  no_requester: wrong(
+    'payment/keepFromRequester',
+    'no_provider',
+    'No provider asked for these tests.',
+  ),
 };
 function refuse(why: billing.BillingRefusal): never {
   const answer = REFUSED[why];
@@ -139,6 +149,21 @@ export function registerBillingRoutes(
   add(app, deps, setDiscount, async ({ db, params: { invoiceId }, body, session }) => {
     done(await billing.setDiscount(db, invoiceId, body.discount));
     return body.discount && freshForWriteOff(db, invoiceId, session);
+  });
+
+  add(app, deps, changePayer, async ({ db, params: { invoiceId }, body: { payment, reason } }) => {
+    // Another lab's provider is as unknown as one that isn't there.
+    if (payment.mode === 'credit' && !(await providers.getProvider(db, payment.providerId))) {
+      if (!(await billing.getInvoice(db, invoiceId))) throw new AppError('NOT_FOUND');
+      refuse('provider_inactive');
+    }
+    return done(
+      await billing.changePayer(db, invoiceId, {
+        provider: payment.mode === 'cash' ? null : { ...payment, id: payment.providerId },
+        cashDueDays: CASH_DUE_DAYS,
+        reason,
+      }),
+    );
   });
 
   add(app, deps, recordPayment, async ({ db, params: { invoiceId }, body }) => {
