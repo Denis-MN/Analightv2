@@ -67,19 +67,49 @@ const ENTITIES: Readonly<Record<string, string>> = {
   apos: "'",
   nbsp: ' ',
 };
-const TAG = /<\/?[a-z][^<>]*>|<!--[\s\S]*?-->/gi;
+const COMMENT = /<!--[\s\S]*?-->/y;
+const TAG = /<(\/?)([a-z][a-z0-9-]*)(?:[\s/][^<>]*)?>/iy;
+/** What comes in place of a tag, so that two paragraphs don't become one word. */
+const NEW_LINE = new Set(['br', '/p', '/div', '/li']);
+/** One walk along the text, from one "<" to the next. */
+function withoutTags(text: string): string {
+  let out = '';
+  let at = 0;
+  while (at < text.length) {
+    const open = text.indexOf('<', at);
+    if (open < 0) break;
+    out += text.slice(at, open);
+    COMMENT.lastIndex = TAG.lastIndex = open;
+    const tag = TAG.exec(text);
+    if (!tag) {
+      // A comment goes. Any other "<" is only a sign, as in "WBC < 4".
+      const comment = COMMENT.test(text);
+      if (!comment) out += '<';
+      at = comment ? COMMENT.lastIndex : open + 1;
+      continue;
+    }
+    at = TAG.lastIndex;
+    const name = (tag[2] ?? '').toLowerCase();
+    if (NEW_LINE.has(`${tag[1] ?? ''}${name}`)) out += '\n';
+    if (tag[1] === '' && (name === 'script' || name === 'style')) {
+      // What is in there was never for reading.
+      const end = text.toLowerCase().indexOf(`</${name}`, at);
+      if (end >= 0) at = end;
+    }
+  }
+  return out + text.slice(at);
+}
 /**
- * Words without markup (REQ-MIG-12, MA-04). "WBC < 4" stays as it is: only real tags go. What an
- * entity spelled out is text from then on, so it runs again until nothing is left to take.
+ * Words without markup (REQ-MIG-12, MA-04). What an entity spelled out is text from then on, so
+ * it runs again until nothing is left to take. v2 shows text as text in any case (SEC-B-20).
  */
 export function plainText(value: string): { readonly text: string; readonly changed: boolean } {
   let text = value;
   for (;;) {
-    const next = text
-      .replace(/<(script|style)\b[\s\S]*?<\/\1\s*>/gi, '')
-      .replace(/<br\s*\/?>|<\/(p|div|li)>/gi, '\n')
-      .replace(TAG, '')
-      .replace(/&(amp|lt|gt|quot|#39|apos|nbsp);/g, (_, name: string) => ENTITIES[name] ?? '');
+    const next = withoutTags(text).replace(
+      /&(amp|lt|gt|quot|#39|apos|nbsp);/g,
+      (_, name: string) => ENTITIES[name] ?? '',
+    );
     if (next === text) break;
     text = next;
   }

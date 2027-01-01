@@ -37,6 +37,12 @@ describe('text (REQ-MIG-12, MA-04)', () => {
     ['&amp;lt;b&amp;gt;ok', 'ok', true],
     ['<scr<b>ipt>alert(1)</script>', 'alert(1)', true],
     ['<!-- x -->ok', 'ok', true],
+    ['<!-- never closed', '<!-- never closed', false],
+    ['<SCRIPT >alert(1)</SCRIPT >ok', 'ok', true],
+    ['<script>never closed', 'never closed', true],
+    ['<br/>ok<svg/onload=alert(1)>', 'ok', true],
+    ['Hb<12 and >10', 'Hb<12 and >10', false],
+    ['x <y> z', 'x  z', true],
   ])('%s', (value, text, changed) => {
     expect(rules.plainText(value)).toEqual({ text, changed });
   });
