@@ -493,6 +493,10 @@ const CheckPage = lazyRouteComponent(
   () => import('../features/reports/check-page.js'),
   'CheckPage',
 );
+const TrendsCard = lazyRouteComponent(
+  () => import('../features/trends/trends-card.js'),
+  'TrendsCard',
+);
 const VisitPage = lazyRouteComponent(() => import('../features/orders/visit-page.js'), 'VisitPage');
 const CataloguePage = lazyRouteComponent(
   () => import('../features/catalogue/catalogue-page.js'),
@@ -577,6 +581,9 @@ const patientRoute = createRoute({
                   labSlug={active.lab.slug}
                   patientId={patientId}
                 />
+              )}
+              {can('results.read') && (
+                <TrendsCard labId={active.lab.id} labSlug={active.lab.slug} patientId={patientId} />
               )}
               {can('bookings.read') && (
                 <PatientBookings labId={active.lab.id} patientId={patientId} />

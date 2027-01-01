@@ -17,6 +17,7 @@ import { registerBookingRoutes } from './bookings.js';
 import { registerReportRoutes } from './reports.js';
 import { registerRequestFormRoutes } from './request-forms.js';
 import { registerResultRoutes } from './results.js';
+import { registerTrendRoutes } from './trends.js';
 import { registerVisitRoutes } from './visits.js';
 import { registerCatalogRoutes } from './catalog.js';
 import { registerFileRoutes } from './files.js';
@@ -67,6 +68,7 @@ export function registerRoutes(
   registerProviderBillingRoutes(app, deps, identity.email, storage, add);
   registerProviderLinkRoutes(app, deps, identity, storage, add);
   registerResultRoutes(app, deps, identity.email, add);
+  registerTrendRoutes(app, deps, add);
   registerApprovalRoutes(app, deps, identity.checkCodes, add);
   registerReportRoutes(app, deps, identity, storage, add);
   registerRequestFormRoutes(app, deps, storage, pictures, add);

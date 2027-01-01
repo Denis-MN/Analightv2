@@ -200,6 +200,8 @@ const PAID = {
   paidOn: new Date(Date.now() - 86_400_000).toISOString().slice(0, 10),
 };
 
+/** The test that the patient of getTrend has a result for. */
+let released = '';
 /** Makes a real record of the lab for each kind of id a path can hold. */
 const RECORDS: Readonly<Record<string, (lab: string, route: string) => Promise<string>>> = {
   membershipId: async (lab, route) => {
@@ -219,6 +221,18 @@ const RECORDS: Readonly<Record<string, (lab: string, route: string) => Promise<s
     return r.json<{ data: { id: string }[] }>().data[0]?.id ?? '';
   },
   patientId: async (lab, route) => {
+    if (route === 'getTrend') {
+      // A test with a released result, and whose it is.
+      const test = await RECORDS['orderTestId']?.(lab, 'amendResult');
+      const [found] = await asOwner(
+        lab,
+        sql`SELECT v.patient_id, t.catalog_item_id FROM app.order_tests t
+              JOIN app.orders o ON o.id = t.order_id JOIN app.visits v ON v.id = o.visit_id
+             WHERE t.id = ${test}`,
+      );
+      released = String(found?.['catalog_item_id']);
+      return String(found?.['patient_id']);
+    }
     const patient = await addPatient(lab);
     if (route === 'reactivatePatient') {
       const r = await ask('POST', `/labs/${lab}/patients/${patient}/deactivate`, {
@@ -228,6 +242,8 @@ const RECORDS: Readonly<Record<string, (lab: string, route: string) => Promise<s
     }
     return patient;
   },
+  /** Of the patient above. */
+  testId: () => Promise.resolve(released),
   providerId: async (lab) => {
     const body = { ...PROVIDER, name: `Test Provider ${randomUUID()}` };
     const r = await ask('POST', `/labs/${lab}/providers`, body);

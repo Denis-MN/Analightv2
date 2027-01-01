@@ -829,6 +829,9 @@ test('the visit has its report, and anyone can check it (REQ-REP-04, REQ-REP-06)
 }) => {
   await adminPage.getByRole('link', { name: 'Patients' }).click();
   await adminPage.getByRole('link', { name: 'Test Patient', exact: true }).first().click();
+  // The amended result is the one in the trend (REQ-LAB-13).
+  await expect(adminPage.getByRole('img', { name: /^Synthetic test, \d+ results?/ })).toContainText('14.5'); // prettier-ignore
+  await fitsPhones();
   await adminPage.getByRole('link', { name: /^VIS-/ }).first().click();
   const report = adminPage.locator('section', {
     has: adminPage.getByRole('heading', { name: 'Report', exact: true }),

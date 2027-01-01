@@ -21,6 +21,7 @@ export * from './visits.js';
 export * from './billing.js';
 export * from './provider-billing.js';
 export * from './results.js';
+export * from './trends.js';
 export * from './approvals.js';
 export * from './reports.js';
 export { hidesDirection, personName } from './text.js';

@@ -52,7 +52,7 @@ export const isCritical = (flag: ResultFlag | null): boolean =>
 
 const moment = z.strictObject({ date: z.iso.date(), time: z.string() });
 const limit = z.string().nullable();
-const usedRange = z.strictObject({
+export const usedRange = z.strictObject({
   sex: z.enum(['female', 'male']).nullable(),
   fromMonths: z.number().int(),
   toMonths: z.number().int().nullable(),

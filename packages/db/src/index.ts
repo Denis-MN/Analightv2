@@ -81,6 +81,7 @@ export * as moneyCheck from './billing/money-check.js';
 export * as invoiceDocuments from './billing/documents.js';
 export * as visits from './visits/store.js';
 export * as results from './results/store.js';
+export * as trends from './results/trends.js';
 export * as approvals from './results/approvals.js';
 export * as catalog from './catalog/store.js';
 export * as patients from './patients/store.js';
