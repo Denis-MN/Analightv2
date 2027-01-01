@@ -39,7 +39,7 @@ export const ACTIVITY_WORDS: Readonly<Record<ActivityEvent, string>> = {
   'report.issued': 'Issued a report',
   'invoices.exported': 'Exported the invoice list',
   'invoice.price_changed': 'Changed a price or discount',
-  'invoice.sent': 'Gave out an invoice',
+  'invoice.sent': 'Printed or sent an invoice',
   'invoice.cancelled': 'Cancelled an invoice',
   'payment.recorded': 'Recorded a payment',
   'payment.voided': 'Voided a payment',
