@@ -32,6 +32,9 @@ export const FILE_RULES: Readonly<
   request_form: { types: [JPEG], maxBytes: 3 * MB },
 };
 
+/** Given out as a document, so always the version on record (SEC-C-81). */
+const ISSUED: readonly FileKind[] = ['report_pdf', 'invoice_pdf'];
+
 export class FileRefusedError extends Error {
   override readonly name = 'FileRefusedError';
 }
@@ -66,20 +69,22 @@ export async function storeFile(
   }
   const id = randomUUID();
   const month = new Date().toISOString().slice(0, 7).replace('-', '/');
-  const record: FileRecord = {
-    id,
-    kind: input.kind,
-    storageKey: `tenants/${input.tenantId}/${input.kind}/${month}/${id}.${EXTENSION[mimeType]}`,
-    mimeType,
-    sizeBytes: input.bytes.length,
-    sha256: sha256Hex(input.bytes),
-  };
-  await storage.put({
+  const storageKey = `tenants/${input.tenantId}/${input.kind}/${month}/${id}.${EXTENSION[mimeType]}`;
+  const version = await storage.put({
     tenantId: input.tenantId,
-    key: record.storageKey,
+    key: storageKey,
     body: input.bytes,
     mimeType,
   });
+  const record: FileRecord = {
+    id,
+    kind: input.kind,
+    storageKey,
+    mimeType,
+    sizeBytes: input.bytes.length,
+    sha256: sha256Hex(input.bytes),
+    storageVersion: ISSUED.includes(input.kind) ? version : null,
+  };
   await files.insertFile(db, record);
   return record;
 }
@@ -105,5 +110,6 @@ export function downloadLink(
     filename: `${file.kind.replaceAll('_', '-')}-${file.id.slice(0, 8)}.${extension}`,
     expiresInSeconds: FILE_LINK_SECONDS,
     inline: use === 'print',
+    version: file.storageVersion,
   });
 }

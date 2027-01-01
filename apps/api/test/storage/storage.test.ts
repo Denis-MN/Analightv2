@@ -60,6 +60,26 @@ describe('object storage', () => {
     expect((await fetch(turned)).status).toBe(403);
   });
 
+  it('serves the PDF that was issued, whatever is written over it later (SEC-C-81)', async () => {
+    const s = s3Storage(options);
+    const mine = { ...file, key: keyFor(lab) };
+    const version = await s.put({ ...mine, body });
+    expect(version).toMatch(/^[A-Za-z0-9._-]{1,200}$/);
+    const forged = new TextEncoder().encode('%PDF-1.7 forged');
+    const later = await s.put({ ...mine, body: forged });
+    const read = async (v: string | null) => {
+      const { url } = s.signedDownload({ ...mine, filename: 'report-pdf-1.pdf', expiresInSeconds: 60, version: v }); // prettier-ignore
+      const r = await fetch(url);
+      return { url, status: r.status, bytes: new Uint8Array(await r.arrayBuffer()) };
+    };
+    const issued = await read(version);
+    expect(issued.bytes).toEqual(body);
+    // Without the version it is the other one, which is why every PDF has to have it.
+    expect((await read(null)).bytes).toEqual(forged);
+    const turned = issued.url.replace(String(version), String(later));
+    expect((await fetch(turned)).status).toBe(403);
+  });
+
   it('gives the API the bytes back, and nothing for a missing file or another lab', async () => {
     const s = s3Storage(options);
     expect(await s.get(file)).toEqual(body);

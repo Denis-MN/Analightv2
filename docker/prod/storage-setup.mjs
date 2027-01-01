@@ -1,7 +1,7 @@
 // Makes the buckets and the five keys in the production-like stack (P0-13). On a
 // server the provider's console does this by hand (architecture/20, staging step 7).
 // Here it proves the app works with keys that can do no more than they need:
-//   files    API: read and write under tenants/. No list, no delete.
+//   files    API: read and write under tenants/, and PDFs by version. No list, no delete.
 //   sweep    worker: list and delete in the files bucket. No read, no write.
 //   erase    worker: list and delete versions of request forms. Nothing else.
 //   reports  worker: read signatures and logos, write report PDFs. Nothing else.
@@ -51,7 +51,14 @@ const KEYS = [
     policy: 'labflow-files',
     user: need('S3_ACCESS_KEY'),
     secret: need('S3_SECRET_KEY'),
-    rules: [allow(['s3:GetObject', 's3:PutObject'], [arn(`${files}/tenants/*`)])],
+    rules: [
+      allow(['s3:GetObject', 's3:PutObject'], [arn(`${files}/tenants/*`)]),
+      // A PDF is always read as the version on record (SEC-C-81).
+      allow(
+        ['s3:GetObjectVersion'],
+        [arn(`${files}/tenants/*/report_pdf/*`), arn(`${files}/tenants/*/invoice_pdf/*`)],
+      ),
+    ],
   },
   {
     policy: 'labflow-sweep',

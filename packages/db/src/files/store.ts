@@ -12,16 +12,19 @@ export interface FileRecord {
   readonly mimeType: string;
   readonly sizeBytes: number;
   readonly sha256: string;
+  /** Which version of the object. null: whichever is there. Never for a PDF (SEC-C-81). */
+  readonly storageVersion: string | null;
 }
 
 /** Records a stored object. The lab and the person come from the context. */
 export async function insertFile(tx: TenantDb, file: FileRecord): Promise<void> {
   await tx.execute(
     sql`INSERT INTO app.files
-          (id, tenant_id, kind, storage_key, mime_type, size_bytes, sha256, uploaded_by)
+          (id, tenant_id, kind, storage_key, mime_type, size_bytes, sha256, storage_version,
+           uploaded_by)
         VALUES (${file.id}, app.current_tenant_id(), ${file.kind}::app.file_kind,
                 ${file.storageKey}, ${file.mimeType}, ${file.sizeBytes}, ${file.sha256},
-                app.current_user_id())`,
+                ${file.storageVersion}, app.current_user_id())`,
   );
 }
 
@@ -34,8 +37,9 @@ export async function getFile(tx: TenantDb, id: string): Promise<FileRecord | nu
     mime_type: string;
     size_bytes: string | number;
     sha256: string;
+    storage_version: string | null;
   }>(
-    sql`SELECT id, kind::text AS kind, storage_key, mime_type, size_bytes, sha256
+    sql`SELECT id, kind::text AS kind, storage_key, mime_type, size_bytes, sha256, storage_version
           FROM app.files WHERE id = ${id}`,
   );
   const r = result.rows[0];
@@ -47,6 +51,7 @@ export async function getFile(tx: TenantDb, id: string): Promise<FileRecord | nu
     mimeType: r.mime_type,
     sizeBytes: Number(r.size_bytes),
     sha256: r.sha256,
+    storageVersion: r.storage_version,
   };
 }
 

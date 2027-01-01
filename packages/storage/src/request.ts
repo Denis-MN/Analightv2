@@ -28,6 +28,12 @@ export interface S3Request {
   readonly body?: string | Uint8Array;
 }
 
+/** The version a PUT made. null when the bucket keeps none, so the object can be replaced. */
+export const versionOf = (response: Response): string | null => {
+  const version = response.headers.get('x-amz-version-id');
+  return version === null || version === '' || version === 'null' ? null : version;
+};
+
 export async function s3Request(options: S3Options, request: S3Request): Promise<Response> {
   const base = new URL(options.endpoint);
   const doFetch = options.fetch ?? fetch;

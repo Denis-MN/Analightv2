@@ -655,10 +655,11 @@ describe('its PDF (P1-13d, REQ-PRV-05, REQ-FIN-08)', () => {
         asOwner(t.lab, sql`ALTER TABLE app.invoice_documents ${on} TRIGGER invoice_document_rules`);
       await asOwner(
         t.lab,
-        sql`INSERT INTO app.files (id, tenant_id, kind, storage_key, mime_type, size_bytes, sha256)
+        sql`INSERT INTO app.files (id, tenant_id, kind, storage_key, mime_type, size_bytes, sha256,
+                storage_version)
             VALUES (${file}, ${t.lab}, 'invoice_pdf',
                     ${`tenants/${t.lab}/invoice_pdf/2030/01/${file}.pdf`}, 'application/pdf', 1,
-                    ${'0'.repeat(64)})`,
+                    ${'0'.repeat(64)}, 'v-1')`,
       );
       await rules(sql`DISABLE`);
       try {
@@ -1048,10 +1049,11 @@ describe('sending it to the provider (P1-13e, D-120, security/50)', () => {
       const file = randomUUID();
       await asOwner(
         t.lab,
-        sql`INSERT INTO app.files (id, tenant_id, kind, storage_key, mime_type, size_bytes, sha256)
+        sql`INSERT INTO app.files (id, tenant_id, kind, storage_key, mime_type, size_bytes, sha256,
+                storage_version)
             VALUES (${file}, ${t.lab}, 'invoice_pdf',
                     ${`tenants/${t.lab}/invoice_pdf/2030/01/${file}.pdf`}, 'application/pdf', 1,
-                    ${'0'.repeat(64)})`,
+                    ${'0'.repeat(64)}, 'v-1')`,
       );
       const rules = (on: SQL) =>
         asOwner(t.lab, sql`ALTER TABLE app.invoice_documents ${on} TRIGGER invoice_document_rules`);

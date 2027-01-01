@@ -162,18 +162,18 @@ export class MemoryStorage implements FileStorage {
   reachable(): Promise<void> {
     return this.down ? Promise.reject(new Error('storage is down')) : Promise.resolve();
   }
-  put(o: { key: string; body: Uint8Array }): Promise<void> {
+  put(o: { key: string; body: Uint8Array }): Promise<string | null> {
     if (this.down) return Promise.reject(new StorageError('storage is down'));
     this.objects.set(o.key, o.body);
-    return Promise.resolve();
+    return Promise.resolve(`v-${String(this.objects.size)}`);
   }
   get(o: { key: string }): Promise<Uint8Array> {
     const body = this.down ? undefined : this.objects.get(o.key);
     return body ? Promise.resolve(body) : Promise.reject(new StorageError('no such object'));
   }
-  signedDownload(o: { key: string; expiresInSeconds: number }) {
+  signedDownload(o: { key: string; expiresInSeconds: number; version?: string | null }) {
     return {
-      url: `https://storage.example.test/${o.key}`,
+      url: `https://storage.example.test/${o.key}${o.version ? `?versionId=${o.version}` : ''}`,
       expiresAt: new Date(Date.now() + o.expiresInSeconds * 1000),
     };
   }

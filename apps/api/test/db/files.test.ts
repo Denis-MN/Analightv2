@@ -127,6 +127,9 @@ describe('download links (REQ-TEN-05)', () => {
     expect(r.statusCode).toBe(200);
     const { url, expiresAt } = r.json<{ url: string; expiresAt: string }>();
     expect(url).toContain(file.storageKey);
+    // The version that was stored, and no later one (SEC-C-81).
+    expect(file.storageVersion).not.toBeNull();
+    expect(new URL(url).searchParams.get('versionId')).toBe(file.storageVersion);
     const life = new Date(expiresAt).getTime() - before;
     expect(life).toBeGreaterThan(58_000);
     expect(life).toBeLessThanOrEqual(61_000);
@@ -194,6 +197,29 @@ describe('file records', () => {
       sql`INSERT INTO app.files (tenant_id, kind, storage_key, mime_type, size_bytes, sha256)
           VALUES (${lab}, 'logo', ${key}, 'image/png', 1, ${'0'.repeat(64)})`,
     );
+
+  it('a PDF always has its version, and it never changes (SEC-C-81)', async () => {
+    const lab = await newLab();
+    const pdf = (kind: string, version: string | null) =>
+      run(
+        ownerDb,
+        lab,
+        sql`INSERT INTO app.files (tenant_id, kind, storage_key, mime_type, size_bytes, sha256,
+                                   storage_version)
+            VALUES (${lab}, ${kind}::app.file_kind,
+                    ${`tenants/${lab}/${kind}/2030/01/${randomUUID()}.pdf`}, 'application/pdf', 1,
+                    ${'0'.repeat(64)}, ${version})`,
+      );
+    for (const kind of ['report_pdf', 'invoice_pdf']) {
+      await expect(pdf(kind, null)).rejects.toMatchObject({ cause: { constraint: 'files_pdf_version' } }); // prettier-ignore
+      await expect(pdf(kind, 'null')).rejects.toMatchObject({ cause: { constraint: 'files_storage_version_real' } }); // prettier-ignore
+      await expect(pdf(kind, 'a&b=c')).rejects.toMatchObject({ cause: { constraint: 'files_storage_version_format' } }); // prettier-ignore
+      await pdf(kind, 'v-1');
+    }
+    await expect(
+      run(db, lab, sql`UPDATE app.files SET storage_version = 'v-2'`),
+    ).rejects.toMatchObject({ cause: { code: '42501' } });
+  });
 
   it("can't point at another lab's object or a loose path", async () => {
     const lab = await newLab();
