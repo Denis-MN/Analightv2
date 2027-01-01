@@ -39,7 +39,11 @@ export function Shell({
       {wide ? (
         <aside className="no-print sticky top-0 flex h-screen w-(--sidebar-collapsed) flex-col gap-5 border-r border-line bg-surface px-2 py-5 lg:w-(--sidebar-width) lg:px-3.5">
           <LabSwitcher labs={labs} />
-          <nav aria-label="Main" className="relative min-w-0 flex-1">
+          {/* Scrolls on a low screen. The room around it keeps the focus ring whole. */}
+          <nav
+            aria-label="Main"
+            className="relative -m-1 min-h-0 min-w-0 flex-1 overflow-y-auto p-1"
+          >
             <Tooltip.Provider delayDuration={300}>
               <ul className="flex flex-col gap-1">
                 {items.map((item, i) => (
