@@ -122,7 +122,7 @@ export function ProviderActivity({
       ) : data ? (
         <div aria-busy={isPlaceholderData} className="flex flex-col gap-4 aria-busy:opacity-70">
           <Figures data={data} />
-          <div className="grid items-start gap-4 min-[1180px]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+          <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 min-[1180px]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
             <Collected data={data} />
             <Aging aging={data.aging} />
           </div>

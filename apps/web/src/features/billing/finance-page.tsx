@@ -8,7 +8,6 @@ import { financeQuery, type FinanceOverview } from '../../shared/data/billing.js
 import { priceLabel, type ActiveLab } from '../../shared/data/catalogue.js';
 import { centsOf, visitsLabel } from '../../shared/data/provider-billing.js';
 import { useCleared, useTitle } from '../../shared/lib/hooks.js';
-import { dayOf } from '../../shared/lib/labels.js';
 import { actionError } from '../../shared/lib/step-up.js';
 import { Button, buttonClass } from '../../shared/ui/button.js';
 import { DayCard } from '../../shared/ui/day-chart.js';
@@ -153,7 +152,7 @@ function Collected({ data: { days: all, periods, today } }: { readonly data: Fin
     );
   }
   return (
-    <div className="grid items-start gap-4 min-[1180px]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+    <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 min-[1180px]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
       <DayCard
         title="Collected per day"
         column="Amount"

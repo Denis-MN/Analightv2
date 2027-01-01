@@ -1030,6 +1030,9 @@ test('the invoice list adds up, and the words stay out of the address (REQ-FIN-0
 test('a Lab Admin sees what took money off the books today (D-125)', async () => {
   const main = adminPage.getByRole('navigation', { name: 'Main' });
   await main.getByRole('link', { name: 'Dashboard' }).click();
+  // One patient, one test that is out, and nothing waits (REQ-DSH-01).
+  await expect(adminPage.getByText('Patients today').locator('..')).toContainText('1');
+  await expect(adminPage.getByRole('group', { name: /^Results released per day\. Highest: / })).toBeVisible(); // prettier-ignore
   await expect(
     adminPage.getByRole('heading', { name: "Today's voids, write offs and cancellations" }),
   ).toBeVisible();
@@ -1168,6 +1171,17 @@ test('a visit on credit is billed to its provider, who pays in two parts (REQ-PR
   await expect(adminPage.getByRole('table', { name: 'Provider invoices' })).toContainText(
     'Test Provider 1',
   );
+  await fitsPhones();
+});
+
+test('the finance overview has the money of today (REQ-DSH-02)', async () => {
+  const main = adminPage.getByRole('navigation', { name: 'Main' });
+  await main.getByRole('link', { name: 'Finance', exact: true }).click();
+  // What the provider paid. The patient's own payment was voided before that.
+  await expect(adminPage.getByText('Collected today').locator('..')).toContainText('KES 1,8002 payments'); // prettier-ignore
+  await expect(adminPage.getByRole('group', { name: /^Collected per day\. Highest: / })).toBeVisible(); // prettier-ignore
+  await expect(adminPage.getByText('Nothing is overdue.')).toBeVisible();
+  await adminPage.getByRole('button', { name: '90 days' }).click();
   await fitsPhones();
 });
 

@@ -641,26 +641,29 @@ describe('the dashboard (P1-15b, REQ-DSH-01, REQ-DSH-03)', () => {
       cash: '0.00',
     });
     const old = await t.addPatient('TST-0002');
-    await asOwner(t.lab, sql`UPDATE app.patients SET registered_at = now() - interval '2 days' WHERE id = ${old}`); // prettier-ignore
+    const rules = (on: SQL) => asOwner(t.lab, sql`ALTER TABLE app.patients ${on} TRIGGER USER`);
+    await rules(sql`DISABLE`);
+    try {
+      await asOwner(t.lab, sql`UPDATE app.patients SET registered_at = now() - interval '2 days' WHERE id = ${old}`); // prettier-ignore
+    } finally {
+      await rules(sql`ENABLE`);
+    }
     await t.order();
     await t.order();
     await t.order([t.itemId], { patient: old });
     const before = await t.order([t.itemId], { patient: await t.addPatient('TST-0003') });
     await asOwner(t.lab, sql`UPDATE app.visits SET opened_at = opened_at - interval '1 day' WHERE id = ${before}`); // prettier-ignore
-    for (const [when, status] of [
-      ['0', 'scheduled'],
-      ['0', 'cancelled'],
-      ['1', 'scheduled'],
-    ]) {
-      const gone = status === 'cancelled';
-      await asOwner(
+    const booked: string[] = [];
+    for (const when of ['0 days', '0 days', '1 day']) {
+      const [b] = await asOwner(
         t.lab,
-        sql`INSERT INTO app.bookings (tenant_id, patient_id, scheduled_at, notes, booked_by, status,
-              cancelled_at, cancelled_by, cancel_reason)
-            VALUES (${t.lab}, ${old}, now() + ${`${when ?? ''} days`}::interval, 'Synthetic note', ${t.desk}, ${status},
-              ${gone ? sql`now()` : null}, ${gone ? t.desk : null}, ${gone ? 'Synthetic reason' : null})`,
+        sql`INSERT INTO app.bookings (tenant_id, patient_id, scheduled_at, notes, booked_by)
+            VALUES (${t.lab}, ${old}, now() + ${when}::interval, 'Synthetic note', ${t.desk})
+            RETURNING id`,
       );
+      booked.push(String(b?.['id']));
     }
+    await asOwner(t.lab, sql`UPDATE app.bookings SET status = 'cancelled', cancelled_at = now(), cancelled_by = ${t.desk}, cancel_reason = 'Synthetic reason' WHERE id = ${booked[0] ?? ''}`); // prettier-ignore
     const [invoice] = await asOwner(t.lab, sql`SELECT id FROM app.invoices LIMIT 1`);
     const paid = await call(t.desk, 'POST', `/labs/${t.lab}/invoices/${String(invoice?.['id'])}/payments`, { amount: '30', method: 'cash', reference: null, paidOn: daysAgo(0) }, `test-key-${randomUUID()}`); // prettier-ignore
     expect(paid.statusCode, paid.body).toBe(201);
@@ -694,7 +697,7 @@ describe('the dashboard (P1-15b, REQ-DSH-01, REQ-DSH-03)', () => {
   it('counts the bench, and what waits for an approval as the queue does', async () => {
     const t = await opened();
     const first = await t.one('5');
-    await t.one('11.5');
+    await t.one('12');
     await t.order();
     const back = await t.one('5');
     await t.back(t.doctor, back.visit, [back.test]);
