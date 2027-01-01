@@ -1231,10 +1231,8 @@ test('the finance overview has the money of today (REQ-DSH-02)', async () => {
   expect(csv).toMatch(/^\uFEFF"Invoice","Date","Due date","Patient ID",/);
   expect(csv).not.toContain('Test Patient');
   await expect(adminPage.getByText(/^Your file is ready\. \d+ rows?\.$/)).toBeVisible();
-  await adminPage.screenshot({ path: '/private/tmp/claude-501/s/687626846360/scratchpad/shots/csv.png' }); // prettier-ignore
   await adminPage.getByRole('link', { name: 'Open invoices' }).click();
   await expect(adminPage.getByRole('button', { name: 'Export CSV' })).toBeVisible();
-  await adminPage.screenshot({ path: '/private/tmp/claude-501/s/687626846360/scratchpad/shots/csv-list.png' }); // prettier-ignore
   await fitsPhones();
   // The longest menu, on a low screen: its last page is still in reach.
   await main.getByRole('link', { name: 'Lab settings' }).click();
