@@ -1222,6 +1222,20 @@ test('the finance overview has the money of today (REQ-DSH-02)', async () => {
   await expect(adminPage.getByText('Nothing is overdue.')).toBeVisible();
   await adminPage.getByRole('button', { name: '90 days' }).click();
   await fitsPhones();
+  // This month's invoices as a file: the patient ID and no name (security/70).
+  const saved = adminPage.waitForEvent('download');
+  await adminPage.getByRole('button', { name: 'Export CSV' }).click();
+  const file = await saved;
+  expect(file.suggestedFilename()).toBe('invoices.csv');
+  const csv = await readFile(await file.path(), 'utf8');
+  expect(csv).toMatch(/^\uFEFF"Invoice","Date","Due date","Patient ID",/);
+  expect(csv).not.toContain('Test Patient');
+  await expect(adminPage.getByText(/^Your file is ready\. \d+ rows?\.$/)).toBeVisible();
+  await adminPage.screenshot({ path: '/private/tmp/claude-501/s/687626846360/scratchpad/shots/csv.png' }); // prettier-ignore
+  await adminPage.getByRole('link', { name: 'Open invoices' }).click();
+  await expect(adminPage.getByRole('button', { name: 'Export CSV' })).toBeVisible();
+  await adminPage.screenshot({ path: '/private/tmp/claude-501/s/687626846360/scratchpad/shots/csv-list.png' }); // prettier-ignore
+  await fitsPhones();
   // The longest menu, on a low screen: its last page is still in reach.
   await main.getByRole('link', { name: 'Lab settings' }).click();
   await expect(adminPage).toHaveURL(/\/settings\//);
