@@ -1,5 +1,4 @@
 // W-35: one invoice to a provider. REQ-PRV-05, REQ-PRV-06, REQ-FIN-06, REQ-ACC-23.
-// Emailing it comes later in P1-13.
 import { downloadProviderInvoice } from '@labflow/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -23,6 +22,7 @@ import { Button, LinkButton } from '../../shared/ui/button.js';
 import { Badge, Card, ErrorNote, textLink } from '../../shared/ui/surface.js';
 import { CancelProviderInvoiceDialog, VoidDialog } from './dialogs.js';
 import { DownloadInvoice } from './download.js';
+import { SendToProvider, SentLine } from './send-to-provider.js';
 import { ChangeSplitDialog, ProviderPaymentPanel } from './provider-payment.js';
 
 type Payment = ProviderInvoice['payments'][number];
@@ -157,8 +157,17 @@ function Loaded({
               {daysLabel(daysBetween(n.issueDate, n.dueDate))}
             </span>
           </p>
+          {n.sent && <SentLine sent={n.sent} />}
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {manages && live && (
+            <SendToProvider
+              labId={labId}
+              providerId={n.provider.id}
+              providerInvoiceId={n.id}
+              again={n.sent !== null}
+            />
+          )}
           {gives && (
             <DownloadInvoice
               labId={labId}
