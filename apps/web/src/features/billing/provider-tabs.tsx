@@ -8,22 +8,21 @@ import {
   centsOf,
   moneyOf,
   pickedKey,
-  PROVIDER_INVOICE_STATUS,
   providerInvoicesQuery,
   providerPatientsQuery,
   visitsLabel,
   type BillableVisit,
   type Dates,
-  type ProviderInvoiceRow,
 } from '../../shared/data/provider-billing.js';
 import { todayHere } from '../../shared/lib/days.js';
 import { useCleared, useWide } from '../../shared/lib/hooks.js';
 import { dayOf } from '../../shared/lib/labels.js';
 import { actionError } from '../../shared/lib/step-up.js';
 import { Button, buttonClass } from '../../shared/ui/button.js';
-import { Badge, ErrorNote, textLink, WarnNote } from '../../shared/ui/surface.js';
+import { ErrorNote, textLink, WarnNote } from '../../shared/ui/surface.js';
 import { EditPricesDialog } from './edit-prices.js';
 import { periodOf, ProviderActivity } from './provider-activity.js';
+import { ProviderInvoiceList } from './provider-invoice-list.js';
 import { VisitsToBill } from './provider-visits.js';
 
 interface Props {
@@ -221,89 +220,11 @@ function Patients({ active: { lab }, providerId, days }: Props & { readonly days
   );
 }
 
-const CELL = 'px-3 py-3 first:pl-0 last:pr-0 align-top';
-
 function Invoices({ active: { lab }, providerId }: Props) {
-  const wide = useWide();
   const { data, error, refetch } = useQuery(providerInvoicesQuery(lab.id, providerId));
   if (error) return <Failed error={error} again={refetch} />;
   if (!data) return <Loading />;
   if (data.length === 0) return <p role="status">No provider invoices yet.</p>;
-  const link = (n: ProviderInvoiceRow) => (
-    <Link
-      to="/l/$labSlug/finance/providers/$providerId/invoices/$prvId"
-      params={{ labSlug: lab.slug, providerId, prvId: n.id }}
-      className={`font-mono whitespace-nowrap ${textLink} after:absolute after:inset-0`}
-    >
-      {n.invoiceNumber}
-    </Link>
-  );
-  const chip = (n: ProviderInvoiceRow) => (
-    <Badge tone={PROVIDER_INVOICE_STATUS[n.status].tone}>
-      {PROVIDER_INVOICE_STATUS[n.status].label}
-    </Badge>
-  );
-  const period = (n: ProviderInvoiceRow) =>
-    n.periodFrom === n.periodTo
-      ? dayOf(n.periodFrom)
-      : `${dayOf(n.periodFrom)} to ${dayOf(n.periodTo)}`;
-  if (!wide) {
-    return (
-      <ul aria-label="Provider invoices" className="flex flex-col">
-        {data.map((n) => (
-          <li
-            key={n.id}
-            className="relative flex items-start justify-between gap-3 border-b border-line py-3 last:border-0"
-          >
-            <div className="min-w-0">
-              {link(n)}
-              <p className="text-muted">Due {dayOf(n.dueDate)}</p>
-              <p className="font-mono">{priceLabel(n.balance)}</p>
-            </div>
-            {chip(n)}
-          </li>
-        ))}
-      </ul>
-    );
-  }
-  const money = ['Total', 'Balance'];
-  return (
-    <div className="relative overflow-x-auto">
-      <table
-        aria-label="Provider invoices"
-        className="w-full min-w-[720px] border-collapse text-left"
-      >
-        <thead>
-          <tr className="border-b border-line">
-            {['Number', 'Visits from', 'Issued', 'Due', ...money, 'Status'].map((name) => (
-              <th
-                key={name}
-                scope="col"
-                className={`text-small text-subtle ${CELL} ${money.includes(name) ? 'text-right' : ''}`}
-              >
-                {name}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {data.map((n) => (
-            <tr key={n.id} className="relative border-b border-line last:border-0 hover:bg-sunken">
-              <td className={CELL}>{link(n)}</td>
-              <td className={CELL}>{period(n)}</td>
-              <td className={`whitespace-nowrap ${CELL}`}>{dayOf(n.issueDate)}</td>
-              <td className={`whitespace-nowrap ${CELL}`}>{dayOf(n.dueDate)}</td>
-              <td className={`text-right font-mono whitespace-nowrap ${CELL}`}>
-                {priceLabel(n.total)}
-              </td>
-              <td className={`text-right font-mono whitespace-nowrap ${CELL}`}>
-                {priceLabel(n.balance)}
-              </td>
-              <td className={CELL}>{chip(n)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
+  const provider = { id: providerId };
+  return <ProviderInvoiceList labSlug={lab.slug} rows={data.map((n) => ({ ...n, provider }))} />;
 }

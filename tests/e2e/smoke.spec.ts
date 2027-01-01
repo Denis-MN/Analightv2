@@ -1143,6 +1143,14 @@ test('a visit on credit is billed to its provider, who pays in two parts (REQ-PR
     'KES 1,800',
   );
   await fitsPhones();
+  // And in the list of every provider's invoices (W-14).
+  await main.getByRole('link', { name: 'Invoices' }).click();
+  await expect(adminPage.getByText(/^On PRV-/).first()).toBeVisible();
+  await adminPage.getByRole('button', { name: 'Provider invoices' }).click();
+  await expect(adminPage.getByRole('table', { name: 'Provider invoices' })).toContainText(
+    'Test Provider 1',
+  );
+  await fitsPhones();
 });
 
 test('a lab without a separate approval: the Doctor opts in, results are released, the Doctor withdraws', async () => {

@@ -179,6 +179,8 @@ export const searchInvoices = defineRoute({
         }),
         /** null: the patient pays. */
         billTo: z.strictObject({ providerId: z.uuid(), name: z.string() }).nullable(),
+        /** The one it is on now. */
+        providerInvoice: z.strictObject({ id: z.uuid(), invoiceNumber: z.string() }).nullable(),
         issueDate: z.iso.date(),
         total: money,
         /** Nothing is owed on a cancelled one. */

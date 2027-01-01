@@ -8,6 +8,7 @@ import {
   getProviderActivity,
   getProviderBalances,
   getProviderInvoice,
+  listAllProviderInvoices,
   listBillable,
   listProviderInvoices,
   listProviderPatients,
@@ -139,6 +140,15 @@ export function registerProviderBillingRoutes(
       PROVIDER_INVOICES_MOST,
     );
     return { data: found.map((p) => ({ ...p, status: status(p.status) })) };
+  });
+
+  add(app, deps, listAllProviderInvoices, async ({ db }) => {
+    const most = PROVIDER_INVOICES_MOST;
+    const found = await providerInvoices.listAllProviderInvoices(db, most);
+    return {
+      data: found.slice(0, most).map((p) => ({ ...p, status: status(p.status) })),
+      more: found.length > most,
+    };
   });
 
   /** Its patients count once an hour. Opening it again is free, also at the limit. */

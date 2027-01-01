@@ -10,6 +10,7 @@ import {
   labContext,
   listProviders,
   permissionsOf,
+  listAllProviderInvoices,
   searchInvoices,
   setDiscount,
   setLinePrice,
@@ -652,6 +653,7 @@ describe('the invoice list (W-14, REQ-FIN-01)', () => {
     status: 'pending',
     patient: { id: id(10 + n), patientNumber: `TST-000${String(n)}`, fullName: `Test Patient ${String(n)}` }, // prettier-ignore
     billTo: null,
+    providerInvoice: null,
     issueDate: '2030-01-09',
     total: '1000.00',
     balance: '1000.00',
@@ -684,6 +686,10 @@ describe('the invoice list (W-14, REQ-FIN-01)', () => {
       row(2, { status: 'cancelled', balance: '0.00' }),
       row(3, { status: 'cancelled', total: '0.00', balance: '0.00' }),
       row(4, { billTo: { providerId: id(41), name: 'Test Provider 1' } }),
+      row(5, {
+        billTo: { providerId: id(41), name: 'Test Provider 1' },
+        providerInvoice: { id: id(51), invoiceNumber: 'PRV-2030-0001' },
+      }),
     ]);
     openList();
     const table = within(await screen.findByRole('table'));
@@ -691,13 +697,54 @@ describe('the invoice list (W-14, REQ-FIN-01)', () => {
     expect(screen.getByText('KES 1,234,567.50')).toBeTruthy();
     expect(screen.getByText('3 overdue')).toBeTruthy();
     expect(screen.getByText('1 visit')).toBeTruthy();
-    expect(screen.getByText('Showing 1 to 4 of 4 invoices.')).toBeTruthy();
+    expect(screen.getByText('Showing 1 to 5 of 5 invoices.')).toBeTruthy();
     const link = table.getByRole('link', { name: 'INV-2030-0001' });
     expect(link.getAttribute('href')).toBe(`/l/test-lab-a/finance/invoices/${id(921)}`);
     expect(table.getByText('Not on a provider invoice yet')).toBeTruthy();
+    expect(table.getByText('On PRV-2030-0001')).toBeTruthy();
     // Struck through once cancelled, but not when nothing was left on it (D-114).
     const totals = table.getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell')[4]?.firstElementChild?.className); // prettier-ignore
-    expect(totals.map((c) => c?.includes('line-through') ?? false)).toEqual([false, true, false, false]); // prettier-ignore
+    expect(totals.map((c) => c?.includes('line-through') ?? false)).toEqual([false, true, false, false, false]); // prettier-ignore
+  });
+
+  it('shows the invoices of every provider to those who see providers (REQ-PRV-05)', async () => {
+    inLabAs('auditor');
+    providers();
+    finds([row(1)]);
+    const invoice = {
+      id: id(51),
+      invoiceNumber: 'PRV-2030-0001',
+      status: 'issued' as const,
+      periodFrom: '2030-01-01',
+      periodTo: '2030-01-03',
+      issueDate: '2030-01-10',
+      dueDate: '2030-02-09',
+      visits: 3,
+      total: '2800.00',
+      paid: '0.00',
+      balance: '2800.00',
+      provider: { id: id(41), name: 'Test Provider 1' },
+    };
+    api.answer(
+      listAllProviderInvoices,
+      { data: [invoice], more: true },
+      `${LAB}/provider-invoices`,
+    );
+    openList();
+    await screen.findByText('INV-2030-0001');
+    await user.click(await button('Provider invoices'));
+    const table = within(await screen.findByRole('table', { name: 'Provider invoices' }));
+    expect(table.getByText('Test Provider 1')).toBeTruthy();
+    expect(table.getByRole('link').getAttribute('href')).toBe(
+      `/l/test-lab-a/finance/providers/${id(41)}/invoices/${id(51)}`,
+    );
+    expect(screen.getByText(/^Only the last 1 are here/)).toBeTruthy();
+    expect(screen.queryByText('INV-2030-0001')).toBeNull();
+    cleanup();
+    inLabAs('pathologist');
+    openList();
+    await screen.findByText('INV-2030-0001');
+    expect(screen.queryByRole('button', { name: 'Provider invoices' })).toBeNull();
   });
 
   it('asks again for each filter, from the first page, with the words out of the address', async () => {

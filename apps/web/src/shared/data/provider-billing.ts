@@ -4,6 +4,7 @@ import {
   getProviderActivity,
   getProviderBalances,
   getProviderInvoice,
+  listAllProviderInvoices,
   listBillable,
   listProviderInvoices,
   listProviderPatients,
@@ -51,6 +52,12 @@ export const providerActivityQuery = (labId: string, providerId: string, days: D
   queryOptions({
     queryKey: [...billingKey(labId), 'provider-activity', providerId, days],
     queryFn: () => call(getProviderActivity, { params: { labId, providerId }, query: days }),
+  });
+/** Of every provider. */
+export const allProviderInvoicesQuery = (labId: string) =>
+  queryOptions({
+    queryKey: [...billingKey(labId), 'provider-invoices'],
+    queryFn: () => call(listAllProviderInvoices, { params: { labId } }),
   });
 export const providerInvoicesQuery = (labId: string, providerId: string) =>
   queryOptions({

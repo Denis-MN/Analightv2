@@ -184,6 +184,24 @@ export async function listProviderInvoices(
   return rows.map((r) => r.row);
 }
 
+export interface AnyProviderInvoiceRow extends ProviderInvoiceRow {
+  readonly provider: { readonly id: string; readonly name: string };
+}
+/** Of every provider, newest first. No patient is in it. most + 1 at most. */
+export async function listAllProviderInvoices(
+  tx: TenantDb,
+  most: number,
+): Promise<AnyProviderInvoiceRow[]> {
+  const { rows } = await tx.execute<{ row: AnyProviderInvoiceRow }>(
+    sql`SELECT jsonb_build_object(${ROW},
+                 'provider', jsonb_build_object('id', r.id, 'name', r.name)) AS row
+          FROM app.provider_invoices b
+          JOIN app.providers r ON r.tenant_id = b.tenant_id AND r.id = b.provider_id
+         ORDER BY b.issue_date DESC, b.created_at DESC, b.id LIMIT ${most + 1}`,
+  );
+  return rows.map((r) => r.row);
+}
+
 export interface Split {
   readonly invoiceId: string;
   readonly amount: string;
