@@ -10,7 +10,7 @@
   "scripts": {
     "build": "turbo run build",
     "typecheck": "turbo run typecheck && tsc -p tsconfig.json --noEmit",
-    "lint": "eslint . --max-warnings 0 && prettier --check .",
+    "lint": "NODE_OPTIONS=--max-old-space-size=4096 eslint . --max-warnings 0 && prettier --check .",
     "format": "prettier --write .",
     "test": "vitest run",
     "dev": "pnpm stack:up:all && node scripts/dev.mjs",
