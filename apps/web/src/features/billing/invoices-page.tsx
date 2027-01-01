@@ -231,11 +231,13 @@ function PatientInvoices({
             Clear filters
           </Button>
         )}
-        <ExportButton
-          name="invoices"
-          disabled={lab.status === 'suspended'}
-          ask={() => call(exportInvoices, { params: { labId: lab.id }, body: filters })}
-        />
+        {permissions.includes('analytics.financial') && (
+          <ExportButton
+            name="invoices"
+            disabled={lab.status === 'suspended'}
+            ask={() => call(exportInvoices, { params: { labId: lab.id }, body: filters })}
+          />
+        )}
       </section>
       {!cleared &&
         (when === 'pick' && !between ? (

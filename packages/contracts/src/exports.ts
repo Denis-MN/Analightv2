@@ -21,7 +21,8 @@ export const exportInvoices = defineRoute({
   path: '/labs/:labId/invoices/export',
   summary:
     'The patient invoices that match, as CSV, newest first: number, dates, patient ID, who pays, total, paid, balance, status. No patient name, test or result. Fresh MFA. Recorded with its filters and the count, never the words. EXPORT_TOO_LARGE over 5,000 rows, EXPORT_LIMIT after 10 files in an hour.',
-  access: { kind: 'lab', permission: 'billing.read' },
+  // Not billing.read: every role has that, to see an invoice (security/70).
+  access: { kind: 'lab', permission: 'analytics.financial' },
   stepUp: true,
   body: z.strictObject(invoiceFilters),
   response: file,

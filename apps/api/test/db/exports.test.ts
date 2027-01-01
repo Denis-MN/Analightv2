@@ -1,9 +1,10 @@
 // Files with many rows that leave the app (P1-15f). REQ-FIN-01, REQ-CMP-02, security/70.
 // Synthetic data only.
+import { randomUUID } from 'node:crypto';
 import type { exportInvoices, ResponseOf } from '@labflow/contracts';
 import { sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
-import { asOwner, call, code, daysAgo, join, setUp, useBench } from './bench.js';
+import { asOwner, call, code, daysAgo, db, join, setUp, useBench } from './bench.js';
 
 useBench();
 type File = ResponseOf<typeof exportInvoices>;
@@ -59,8 +60,11 @@ describe('exporting the invoice list', () => {
   it('needs the permission and a fresh code', async () => {
     const t = await start();
     const old = await t.invoices({}, t.finance, 16 * 60);
-    expect([old.statusCode, code(old)]).toEqual([403, 'MFA_REQUIRED']);
-    expect((await t.invoices({}, t.technician)).statusCode).toBe(403);
+    expect([old.statusCode, code(old)]).toEqual([401, 'MFA_REQUIRED']);
+    // Each of them may open the list. Only who sees the Finance page takes it out.
+    for (const who of [t.technician, t.desk, await join(t.lab, 'pathologist'), await join(t.lab, 'lab_manager')]) {
+      expect((await t.invoices({}, who)).statusCode).toBe(403);
+    } // prettier-ignore
     expect((await t.invoices({}, (await start()).finance)).statusCode).toBe(404);
     expect((await t.invoices({ page: 1 })).statusCode).toBe(400);
     expect(await t.exported('export.invoices')).toEqual([]);
@@ -111,12 +115,15 @@ it('allows 10 files an hour for each person, of every kind together', async () =
 
 it('refuses more than 5,000 rows, and records nothing', async () => {
   const t = await start();
-  await asOwner(
-    t.lab,
-    sql`INSERT INTO audit.audit_events (tenant_id, actor_type, actor_user_id, action, entity_type, entity_id, request_id)
-        SELECT ${t.lab}, 'user', ${t.desk}, 'read.get_visit', 'visit', gen_random_uuid(), 'synthetic-' || n
-          FROM generate_series(1, 5001) n`,
-  );
+  // Each in a request of its own, or they would be one line.
+  const look = () =>
+    db.withTenant({ tenantId: t.lab, userId: t.desk, requestId: randomUUID() }, (tx) =>
+      tx.execute(
+        sql`INSERT INTO audit.audit_events (tenant_id, actor_type, actor_user_id, action, entity_type, entity_id)
+            VALUES (${t.lab}, 'user', ${t.desk}, 'read.get_visit', 'visit', gen_random_uuid())`,
+      ),
+    );
+  for (let n = 0; n < 5001; n += 50) await Promise.all(Array.from({ length: 50 }, look));
   const r = await t.activity({ views: true });
   expect([r.statusCode, code(r)]).toEqual([422, 'EXPORT_TOO_LARGE']);
   expect(await t.exported('export.activity')).toEqual([]);
