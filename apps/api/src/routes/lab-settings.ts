@@ -23,6 +23,7 @@ import {
   type PageState,
   type PaymentValues,
   type TenantDb,
+  type WayToPay,
 } from '@labflow/db';
 import { storeFile } from '../files/files.js';
 import type { FileStorage } from '../files/storage.js';
@@ -93,7 +94,25 @@ function toView(row: PaymentValues & PageState): ResponseOf<typeof getPaymentSet
   return { mpesa, bank, ...saved(row) };
 }
 
-const same = (a: object, b: object): boolean => JSON.stringify(a) === JSON.stringify(b);
+const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/** The last 3 characters, or fewer of a short one: never a full number (SEC-C-83). */
+const endOf = (number: string): string => {
+  const plain = number.replace(/[ -]/g, '');
+  return plain.slice(plain.length - Math.min(3, Math.floor(plain.length / 2)));
+};
+function mpesaWay({ mpesa }: Payments): WayToPay | null {
+  if (mpesa.kind === 'none') return null;
+  const reference = mpesa.kind === 'paybill' ? mpesa.reference : null;
+  return {
+    kind: mpesa.kind,
+    ends: endOf(mpesa.number),
+    account:
+      reference?.kind === 'fixed' ? { ends: endOf(reference.account) } : (reference?.kind ?? null),
+  };
+}
+const bankWay = ({ bank }: Payments): WayToPay | null =>
+  bank && { kind: 'bank', ends: endOf(bank.accountNumber), account: null };
 
 export function registerLabSettingsRoutes(
   app: FastifyInstance,
@@ -105,15 +124,30 @@ export function registerLabSettingsRoutes(
 ): void {
   /**
    * Whoever changes how patients pay can send their money elsewhere, so every
-   * Lab Admin hears about it (SEC-B-27, SEC-C-67). The email never says what the
-   * new details are.
+   * Lab Admin hears about it (SEC-B-27, SEC-C-67). The email never has a full
+   * number: the kind and its last characters, before and after (SEC-C-83).
    */
   const paymentChanged = (
     db: TenantDb,
     me: LabContext,
-    kind: 'payment_details_changed' | 'invoice_footer_changed',
-  ): Promise<void> =>
-    tellAdmins(db, email, me, ({ by, ...rest }) => ({ kind, ...rest, changedBy: by }));
+    before: Payments,
+    now: Payments,
+  ): Promise<void> => {
+    const changes = [
+      ...(same(before.mpesa, now.mpesa)
+        ? []
+        : [{ what: 'mpesa' as const, before: mpesaWay(before), now: mpesaWay(now) }]),
+      ...(same(before.bank, now.bank)
+        ? []
+        : [{ what: 'bank' as const, before: bankWay(before), now: bankWay(now) }]),
+    ];
+    return tellAdmins(db, email, me, ({ by, ...rest }) => ({
+      kind: 'payment_details_changed',
+      ...rest,
+      changedBy: by,
+      changes,
+    }));
+  };
 
   const security = async (db: TenantDb): Promise<ResponseOf<typeof getSecuritySettings>> => {
     const now = await labSettings.getSecurity(db);
@@ -192,7 +226,11 @@ export function registerLabSettingsRoutes(
       throw new AppError('VERSION_CONFLICT');
     }
     if (text.invoiceFooter !== before.invoiceFooter) {
-      await paymentChanged(db, lab, 'invoice_footer_changed');
+      await tellAdmins(db, email, lab, ({ by, ...rest }) => ({
+        kind: 'invoice_footer_changed',
+        ...rest,
+        changedBy: by,
+      }));
     }
     return branding(db, lab.labId);
   });
@@ -273,7 +311,8 @@ export function registerLabSettingsRoutes(
     if (!(await labSettings.savePayments(db, values, body.version))) {
       throw new AppError('VERSION_CONFLICT');
     }
-    await paymentChanged(db, me, 'payment_details_changed');
-    return toView(await labSettings.getPayments(db));
+    const now = toView(await labSettings.getPayments(db));
+    await paymentChanged(db, me, toView(before), now);
+    return now;
   });
 }

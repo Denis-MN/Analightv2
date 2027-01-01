@@ -562,9 +562,13 @@ Hello,
 
 Test User 2 changed how patients pay Test Lab A. New invoices show the new details.
 
+M-Pesa before: Paybill ending 001, account: the invoice number. Now: Paybill ending 002, account (a short number).
+
+Bank before: account ending 003. Now: account ending 003. They look the same here, but the details are different.
+
 When: 25 Dec 2026, 10:42 (East Africa Time)
 
-Every Lab Admin gets this email. If you did not expect the change, open Lab settings, then Payments, and check the numbers now.
+Every Lab Admin gets this email. If you did not expect the change, open Lab settings, then Payments, and check the full numbers now.
 
 If they are wrong, correct them and talk to the person named above. If that person didn't make the change, they should set a new password at once.
 

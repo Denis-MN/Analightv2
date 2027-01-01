@@ -237,7 +237,7 @@ describe('payment details (REQ-SET-03, SEC-B-27)', () => {
     ).rejects.toThrow();
   });
 
-  it('emails every active Lab Admin and nobody else, with no numbers in it', async () => {
+  it('emails every active Lab Admin and nobody else, with no full number in it (SEC-C-83)', async () => {
     const lab = await newLab();
     const url = `/labs/${lab}/settings/payments`;
     const admin = await join(lab, 'Test User 1', 'lab_admin');
@@ -258,8 +258,16 @@ describe('payment details (REQ-SET-03, SEC-B-27)', () => {
         kind: 'payment_details_changed',
         labName: 'Test Lab A',
         changedBy: 'Test User 1',
+        changes: [
+          {
+            what: 'mpesa',
+            before: null,
+            now: { kind: 'paybill', ends: '000', account: { ends: 'T1' } },
+          },
+          { what: 'bank', before: null, now: { kind: 'bank', ends: '000', account: null } },
+        ],
       });
-      expect(JSON.stringify(m)).not.toMatch(/000000|TEST 1|Test Bank/);
+      expect(JSON.stringify(m)).not.toMatch(/0000|000-000|TEST ?1|Test Bank/);
     }
 
     // Saved again unchanged: no new version and no email.
@@ -268,6 +276,14 @@ describe('payment details (REQ-SET-03, SEC-B-27)', () => {
     // Refused: no email either.
     await call(admin, 'PUT', url, { version: 7, ...TILL });
     expect(identity.email.sent).toHaveLength(before + 2);
+
+    // Another number that ends the same is still named as a change, and only that.
+    const swapped = { ...FIXED, mpesa: { ...FIXED.mpesa, number: '111000' } };
+    expect((await call(admin, 'PUT', url, { version: 1, ...swapped })).statusCode).toBe(200);
+    const way = { kind: 'paybill', ends: '000', account: { ends: 'T1' } };
+    expect(identity.email.sent.at(-1)).toMatchObject({
+      changes: [{ what: 'mpesa', before: way, now: way }],
+    });
   });
 });
 

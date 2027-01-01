@@ -9,6 +9,14 @@ import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:cr
 
 type ApprovalMode = 'single' | 'two_step' | 'none';
 
+/** One way to pay a lab, as an email may say it: the last characters of a number at most. */
+export interface WayToPay {
+  readonly kind: 'paybill' | 'till' | 'bank';
+  readonly ends: string;
+  /** Paybill: what the patient types as the account. ends: of a fixed one. */
+  readonly account: 'invoice_number' | 'patient_id' | { readonly ends: string } | null;
+}
+
 interface MoneySum {
   readonly count: number;
   /** "1500.00" */
@@ -41,6 +49,12 @@ export type IdentityEmail =
       at: string;
       labName: string;
       changedBy: string;
+      /** Only what changed. Never a full number (SEC-C-83). */
+      changes: readonly {
+        readonly what: 'mpesa' | 'bank';
+        readonly before: WayToPay | null;
+        readonly now: WayToPay | null;
+      }[];
     }
   /** To every Lab Admin: the footer can tell patients where to pay (SEC-C-67). */
   | {

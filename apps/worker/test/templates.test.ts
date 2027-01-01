@@ -99,6 +99,18 @@ const ALL: Email[] = [
     at: '2026-12-25T07:42:00.000Z',
     labName: 'Test Lab A',
     changedBy: 'Test User 2',
+    changes: [
+      {
+        what: 'mpesa',
+        before: { kind: 'paybill', ends: '001', account: 'invoice_number' },
+        now: { kind: 'paybill', ends: '002', account: { ends: '' } },
+      },
+      {
+        what: 'bank',
+        before: { kind: 'bank', ends: '003', account: null },
+        now: { kind: 'bank', ends: '003', account: null },
+      },
+    ],
   },
   {
     kind: 'invoice_footer_changed',
