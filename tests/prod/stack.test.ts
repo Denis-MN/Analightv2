@@ -14,7 +14,7 @@ describe('the web server', () => {
     /\/assets\/[\w.-]+\.js/.exec(await (await fetch(WEB)).text())?.[0] ?? '';
 
   it('sends exactly WEB_SECURITY_HEADERS with every answer of its own (security/22)', async () => {
-    const pages = ['/', '/login', '/l/any-lab/staff', await asset(), '/assets/missing.js', '/healthz', '/api/v1/ready']; // prettier-ignore
+    const pages = ['/', '/login', '/l/any-lab/staff', '/invoice', await asset(), '/assets/missing.js', '/healthz', '/api/v1/ready']; // prettier-ignore
     for (const page of pages) {
       const { headers } = await fetch(WEB + page);
       for (const [name, value] of Object.entries(WEB_SECURITY_HEADERS)) {
