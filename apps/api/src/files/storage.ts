@@ -34,6 +34,8 @@ export interface FileStorage {
       readonly mimeType: string;
       readonly filename: string;
       readonly expiresInSeconds: number;
+      /** Opens in the browser instead of being saved. Only a PDF we made (security/57). */
+      readonly inline?: boolean;
     },
   ): { readonly url: string; readonly expiresAt: Date };
   /**
@@ -94,6 +96,9 @@ export function s3Storage(options: S3Options): FileStorage {
     signedDownload(object) {
       const path = pathOf(object);
       if (!FILENAME.test(object.filename)) throw new StorageError('bad download name');
+      if (object.inline && object.mimeType !== 'application/pdf') {
+        throw new StorageError('only a PDF opens in the browser');
+      }
       const at = now();
       const date = amzDate(at);
       const query = {
@@ -102,10 +107,10 @@ export function s3Storage(options: S3Options): FileStorage {
         'X-Amz-Date': date,
         'X-Amz-Expires': String(object.expiresInSeconds),
         'X-Amz-SignedHeaders': 'host',
-        // Signed too, so a file is always saved, never opened as a page, and
-        // no one can change how the browser treats it.
+        // Signed too, so no one can change how the browser treats it. A file is saved,
+        // never opened as a page, unless it is a PDF to print.
         'response-cache-control': 'private, no-store',
-        'response-content-disposition': `attachment; filename="${object.filename}"`,
+        'response-content-disposition': `${object.inline ? 'inline' : 'attachment'}; filename="${object.filename}"`,
         'response-content-type': object.mimeType,
       };
       const signed = signature({

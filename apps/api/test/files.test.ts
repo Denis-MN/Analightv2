@@ -47,6 +47,14 @@ describe('s3Storage', () => {
     expect(expiresAt.toISOString()).toBe('2026-12-24T10:01:00.000Z');
   });
 
+  it('opens in the browser only when asked, and only a PDF', () => {
+    const pdf = { mimeType: 'application/pdf', filename: 'invoice-pdf-1.pdf', inline: true };
+    const q = new URL(link(pdf).url).searchParams;
+    expect(q.get('response-content-disposition')).toBe('inline; filename="invoice-pdf-1.pdf"');
+    expect(q.get('response-content-type')).toBe('application/pdf');
+    expect(() => link({ inline: true })).toThrow(StorageError);
+  });
+
   it.each([
     ["another lab's key", { tenantId: randomUUID() }],
     ['a path that climbs out', { key: `tenants/${lab}/logo/../../x.png` }],

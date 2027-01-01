@@ -1,5 +1,5 @@
 // W-15: one patient invoice. REQ-FIN-02, REQ-FIN-04 to 07, REQ-PRV-02, REQ-PRV-04.
-// Printing from the page and emailing come later in P1-12. People print the PDF.
+// Emailing an invoice to a patient is not in Phase 1 (security/57).
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Pencil } from 'lucide-react';
@@ -54,6 +54,7 @@ export function InvoicePage({
         invoice={invoice}
         verified={lab.status !== 'pending_review'}
         gives={lab.status === 'active'}
+        prints={wide}
         seesProvider={permissions.includes('providers.read')}
         may={{
           adjust: works && permissions.includes('billing.adjust'),
@@ -95,6 +96,7 @@ function Loaded({
   invoice: n,
   verified,
   gives,
+  prints,
   seesProvider,
   may,
 }: {
@@ -104,6 +106,7 @@ function Loaded({
   /** Only a verified lab gives out invoices (D-02), and only while it is active (D-15). */
   readonly verified: boolean;
   readonly gives: boolean;
+  readonly prints: boolean;
   readonly seesProvider: boolean;
   readonly may: Readonly<Record<'adjust' | 'record' | 'void' | 'cancel', boolean>>;
 }) {
@@ -214,7 +217,7 @@ function Loaded({
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {gives && <DownloadInvoice labId={labId} invoiceId={n.id} />}
+          {gives && <DownloadInvoice labId={labId} invoiceId={n.id} prints={prints} />}
           {may.cancel && nothingPaid && n.cancelled === null && (
             <Button
               variant="dangerOutline"

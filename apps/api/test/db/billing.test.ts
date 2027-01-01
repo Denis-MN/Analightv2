@@ -797,7 +797,7 @@ describe('the invoice PDF (REQ-FIN-08, D-02, D-46)', () => {
   async function printed(mode: 'cash' | 'credit' = 'cash') {
     const t = await billed(mode);
     const ask = async (as = t.desk): Promise<Pdf> => {
-      const r = await call(as, 'POST', `${t.url}/pdf`);
+      const r = await call(as, 'POST', `${t.url}/pdf`, { use: 'save' });
       expect(r.statusCode, r.body).toBe(200);
       return r.json<Pdf>();
     };
@@ -934,12 +934,18 @@ describe('the invoice PDF (REQ-FIN-08, D-02, D-46)', () => {
     const t = await printed();
     const other = await printed();
     const admin = await join(t.lab, 'lab_admin');
-    expect((await call(t.desk, 'POST', `/labs/${t.lab}/invoices/${other.invoice.id}/pdf`)).statusCode).toBe(404); // prettier-ignore
-    expect((await call(other.desk, 'POST', `${t.url}/pdf`)).statusCode).toBe(404);
+    expect((await call(t.desk, 'POST', `/labs/${t.lab}/invoices/${other.invoice.id}/pdf`, { use: 'save' })).statusCode).toBe(404); // prettier-ignore
+    expect((await call(other.desk, 'POST', `${t.url}/pdf`, { use: 'save' })).statusCode).toBe(404);
     await asOwner(t.lab, sql`UPDATE app.tenants SET status = 'pending_review' WHERE id = ${t.lab}`);
-    expect(answer(await call(t.desk, 'POST', `${t.url}/pdf`))).toEqual([403, 'LAB_NOT_VERIFIED']);
+    expect(answer(await call(t.desk, 'POST', `${t.url}/pdf`, { use: 'save' }))).toEqual([
+      403,
+      'LAB_NOT_VERIFIED',
+    ]);
     await asOwner(t.lab, sql`UPDATE app.tenants SET status = 'suspended' WHERE id = ${t.lab}`);
-    expect(answer(await call(admin, 'POST', `${t.url}/pdf`))).toEqual([403, 'LAB_READ_ONLY']);
+    expect(answer(await call(admin, 'POST', `${t.url}/pdf`, { use: 'save' }))).toEqual([
+      403,
+      'LAB_READ_ONLY',
+    ]);
     expect(await t.documents()).toEqual([]);
   });
 

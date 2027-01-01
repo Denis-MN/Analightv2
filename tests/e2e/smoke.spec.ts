@@ -972,6 +972,18 @@ test('the invoice: a price, a discount, a part payment and a void (REQ-FIN-04 to
   await adminPage.getByRole('button', { name: 'Download PDF' }).click();
   expect((await file).suggestedFilename()).toBe('invoice.pdf');
   expect(link).toMatch(/\/invoice_pdf\/.*X-Amz-Expires=60/);
+  expect(link).toContain('response-content-disposition=attachment');
+
+  // To print it opens in a tab of its own, which can't reach back to this page.
+  await adminPage.context().route(`${STORAGE}**`, (route) => route.fulfill({ contentType: 'text/html', body: '<p>Synthetic</p>' })); // prettier-ignore
+  const opened = adminPage.context().waitForEvent('page');
+  await adminPage.getByRole('button', { name: 'Print' }).click();
+  const tab = await opened;
+  await tab.waitForLoadState();
+  expect(tab.url()).toContain('response-content-disposition=inline');
+  expect(await tab.evaluate<boolean>('window.opener === null')).toBe(true);
+  await tab.close();
+  await adminPage.context().unroute(`${STORAGE}**`);
   await adminPage.unroute(`${STORAGE}**`);
 });
 

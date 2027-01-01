@@ -178,6 +178,42 @@ describe('the PDF (W-16, D-02, D-46)', () => {
     expect(await button('Download PDF')).toBeTruthy();
   });
 
+  it('opens in a new tab to print, which knows nothing of this page', async () => {
+    inLabAs('receptionist');
+    shows(invoice);
+    const tab = vi.fn();
+    vi.stubGlobal('open', tab);
+    api.answer(downloadInvoice, ready, `${URL}/pdf`);
+    await openIt();
+    await user.click(await button('Print'));
+    await waitFor(() => {
+      expect(tab).toHaveBeenCalledWith(PDF, '_blank', 'noopener,noreferrer');
+    });
+    expect(went).not.toHaveBeenCalled();
+    expect(api.calls(`POST ${URL}/pdf`)[0]?.body).toEqual({ use: 'print' });
+  });
+
+  it('asks for one more press when the PDF came too late to open by itself', async () => {
+    inLabAs('receptionist');
+    shows(invoice);
+    const tab = vi.fn();
+    vi.stubGlobal('open', tab);
+    const active = { isActive: false };
+    Object.defineProperty(navigator, 'userActivation', { value: active, configurable: true });
+    api.answer(downloadInvoice, ready, `${URL}/pdf`);
+    await openIt();
+    await user.click(await button('Print'));
+    const again = await button('Open to print');
+    expect(tab).not.toHaveBeenCalled();
+    active.isActive = true;
+    await user.click(again);
+    await waitFor(() => {
+      expect(tab).toHaveBeenCalledOnce();
+    });
+    expect(await button('Print')).toBeTruthy();
+    Reflect.deleteProperty(navigator, 'userActivation');
+  });
+
   it('downloads nothing once a shared computer is locked (SEC-C-51)', async () => {
     inLabAs('receptionist');
     api.on('GET /me', { body: meAs('active', true) });
@@ -200,6 +236,7 @@ describe('the PDF (W-16, D-02, D-46)', () => {
     await openIt();
     expect(screen.getByText("Invoice PDFs can't be made until your lab is verified.")).toBeTruthy();
     none('Download PDF');
+    none('Print');
   });
 });
 

@@ -203,7 +203,7 @@ const SAMPLES: Readonly<Record<string, () => readonly Sample[]>> = {
   getVisit: () => [{ params: { visitId } }],
   listPatientVisits: () => [{ params: { patientId } }],
   getInvoice: () => [{ params: { invoiceId } }],
-  downloadInvoice: () => [{ params: { invoiceId } }],
+  downloadInvoice: () => [{ params: { invoiceId }, body: { use: 'save' } }],
   searchInvoices: () => [{ body: {} }, { body: { term: 'Test' } }],
   // The next role is asked the same things, so the invoice stays open.
   setLinePrice: () => [
