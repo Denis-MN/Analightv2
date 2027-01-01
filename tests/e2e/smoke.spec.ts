@@ -937,6 +937,22 @@ test('the invoice: a price, a discount, a part payment and a void (REQ-FIN-04 to
   await expect(adminPage.getByText('Paid in full')).toBeVisible();
   await expect(amount).toHaveCount(0);
   await fitsPhones();
+
+  // The worker makes the PDF. The test answers for storage, as for a report.
+  let link = '';
+  await adminPage.route(`${STORAGE}**`, async (route) => {
+    link = route.request().url();
+    await route.fulfill({
+      contentType: 'application/pdf',
+      headers: { 'content-disposition': 'attachment; filename="invoice.pdf"' },
+      body: '%PDF-synthetic',
+    });
+  });
+  const file = adminPage.waitForEvent('download', { timeout: 40_000 });
+  await adminPage.getByRole('button', { name: 'Download PDF' }).click();
+  expect((await file).suggestedFilename()).toBe('invoice.pdf');
+  expect(link).toMatch(/\/invoice_pdf\/.*X-Amz-Expires=60/);
+  await adminPage.unroute(`${STORAGE}**`);
 });
 
 test('the invoice list adds up, and the words stay out of the address (REQ-FIN-01)', async () => {

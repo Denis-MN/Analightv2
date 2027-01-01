@@ -104,6 +104,19 @@ export const getInvoice = defineRoute({
   response: invoice,
 });
 
+export const downloadInvoice = defineRoute({
+  id: 'downloadInvoice',
+  method: 'POST',
+  path: `${INVOICE}/pdf`,
+  summary:
+    'A private link to the PDF of the invoice as it is now, valid for 60 seconds (REQ-FIN-08). The same file while nothing on it changed. preparing: it is being made, so ask again in a few seconds. For someone who may record payments this hands it to the patient, so a pending invoice becomes sent (D-46). Only a verified lab gives out invoices (D-02). Every download is recorded.',
+  access: { kind: 'lab', permission: 'billing.read' },
+  response: z.discriminatedUnion('state', [
+    z.strictObject({ state: z.literal('ready'), url: z.url(), expiresAt: z.iso.datetime() }),
+    z.strictObject({ state: z.literal('preparing') }),
+  ]),
+});
+
 export const INVOICES_PER_PAGE = 25;
 /** Sums of many invoices. */
 const sum = z.string().regex(/^\d{1,16}\.\d{2}$/);
@@ -254,6 +267,7 @@ export const cancelInvoice = defineRoute({
 
 export const BILLING_ROUTES = [
   getInvoice,
+  downloadInvoice,
   searchInvoices,
   setLinePrice,
   setDiscount,

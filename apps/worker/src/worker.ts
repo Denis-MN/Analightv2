@@ -6,11 +6,14 @@ import {
   createQueueConnection,
   createUpkeep,
   createWorkerDatabase,
+  INVOICE_TOPIC,
 } from '@labflow/db/worker';
 import { s3AnchorStore } from './anchor.js';
 import type { WorkerConfig } from './config.js';
 import { giveUpEmail, sendEmail, type EmailSender } from './email.js';
-import { giveUpReport, renderReport } from './report.js';
+import { renderInvoice } from './invoice.js';
+import { giveUpPdf } from './pdf.js';
+import { renderReport } from './report.js';
 import type { Logger } from './log.js';
 import { relayOnce, startRelay } from './relay.js';
 import { runJob, type JobHandler } from './run-job.js';
@@ -95,16 +98,18 @@ export async function startWorker(options: WorkerOptions): Promise<RunningWorker
   const { reports } = options;
   const report: JobHandler | null = reports && {
     run: (job, jobId) =>
-      renderReport(
-        {
-          labs,
-          storage: reports.storage,
-          codes: createCheckCodes(reports.checkKey, reports.webUrl),
-        },
-        job,
-        jobId,
-      ),
-    giveUp: (job, jobId) => giveUpReport({ labs }, job, jobId),
+      job.topic === INVOICE_TOPIC
+        ? renderInvoice({ labs, storage: reports.storage }, job, jobId)
+        : renderReport(
+            {
+              labs,
+              storage: reports.storage,
+              codes: createCheckCodes(reports.checkKey, reports.webUrl),
+            },
+            job,
+            jobId,
+          ),
+    giveUp: (job, jobId) => giveUpPdf(labs, job, jobId),
   };
 
   const upkeep = createUpkeep(queue);

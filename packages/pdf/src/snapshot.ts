@@ -31,17 +31,19 @@ interface SnapshotTest {
     readonly checkedBy: string | null;
   };
 }
+export interface SnapshotLab {
+  readonly name: string;
+  readonly address: string | null;
+  readonly city: string | null;
+  readonly poBox: string | null;
+  readonly phone: string | null;
+  readonly email: string | null;
+  readonly logoFileId: string | null;
+  readonly header: string | null;
+  readonly footer: string | null;
+}
 export interface Snapshot {
-  readonly lab: {
-    readonly name: string;
-    readonly address: string | null;
-    readonly city: string | null;
-    readonly poBox: string | null;
-    readonly phone: string | null;
-    readonly email: string | null;
-    readonly logoFileId: string | null;
-    readonly header: string | null;
-    readonly footer: string | null;
+  readonly lab: SnapshotLab & {
     /** What the lab calls whoever checks. */
     readonly labManager: string;
   };
@@ -71,7 +73,8 @@ export function filesOf({ lab, tests }: Snapshot): string[] {
 
 const joined = (parts: readonly (string | null | false)[], by: string): string | null =>
   parts.filter((p) => p !== null && p !== false && p !== '').join(by) || null;
-const phone = (n: string): string => n.replace(/^(\+254)(\d{3})(\d{3})(\d{3})$/, '$1 $2 $3 $4');
+export const phone = (n: string): string =>
+  n.replace(/^(\+254)(\d{3})(\d{3})(\d{3})$/, '$1 $2 $3 $4');
 const SEX: Readonly<Record<string, string>> = { female: 'Female', male: 'Male', other: 'Other' };
 
 /** Months for a child under two (REQ-PAT-02), years after that. */
@@ -110,6 +113,23 @@ export interface Issue {
   readonly sizes: ReadonlyMap<string, Omit<Picture, 'key'>>;
 }
 
+/** The lab as a letterhead prints it. */
+export function labOf(
+  lab: SnapshotLab,
+  sizes: ReadonlyMap<string, Omit<Picture, 'key'>>,
+): Report['lab'] {
+  const logo = lab.logoFileId === null ? undefined : sizes.get(lab.logoFileId);
+  if (lab.logoFileId !== null && !logo) throw new Error('a picture of this report is missing');
+  return {
+    name: lab.name,
+    logo: logo && lab.logoFileId !== null ? { key: lab.logoFileId, ...logo } : null,
+    header: lab.header,
+    address: joined([lab.address, lab.poBox !== null && `P.O. Box ${lab.poBox}`, lab.city], ', '),
+    contact: joined([lab.phone !== null && `Tel: ${phone(lab.phone)}`, lab.email], ' · '),
+    footer: lab.footer,
+  };
+}
+
 export function reportFrom(s: Snapshot, issue: Issue): Report {
   const picture = (key: string | null): Picture | null => {
     if (key === null) return null;
@@ -121,17 +141,7 @@ export function reportFrom(s: Snapshot, issue: Issue): Report {
   const changed = (t: SnapshotTest) => issue.amended && t.reason !== null;
   const titles = [...new Set(s.tests.map((t) => t.category ?? 'Other tests'))];
   return {
-    lab: {
-      name: s.lab.name,
-      logo: picture(s.lab.logoFileId),
-      header: s.lab.header,
-      address: joined(
-        [s.lab.address, s.lab.poBox !== null && `P.O. Box ${s.lab.poBox}`, s.lab.city],
-        ', ',
-      ),
-      contact: joined([s.lab.phone !== null && `Tel: ${phone(s.lab.phone)}`, s.lab.email], ' · '),
-      footer: s.lab.footer,
-    },
+    lab: labOf(s.lab, issue.sizes),
     patient: {
       name: s.patient.name,
       number: s.patient.number,

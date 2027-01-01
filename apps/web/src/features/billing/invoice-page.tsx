@@ -1,5 +1,5 @@
 // W-15: one patient invoice. REQ-FIN-02, REQ-FIN-04 to 07, REQ-PRV-02, REQ-PRV-04.
-// The PDF, printing and emailing come with the invoice PDF, a later part of P1-12.
+// Printing from the page and emailing come later in P1-12. People print the PDF.
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Pencil } from 'lucide-react';
@@ -18,7 +18,8 @@ import { useCleared, useTitle, useWide } from '../../shared/lib/hooks.js';
 import { dayOf } from '../../shared/lib/labels.js';
 import { actionError } from '../../shared/lib/step-up.js';
 import { Button, LinkButton } from '../../shared/ui/button.js';
-import { Badge, Card, ErrorNote, textLink } from '../../shared/ui/surface.js';
+import { Badge, Card, ErrorNote, QuietNote, textLink } from '../../shared/ui/surface.js';
+import { DownloadInvoice } from './download.js';
 import { CancelInvoiceDialog, DiscountDialog, PriceDialog, VoidDialog } from './dialogs.js';
 import { PaymentPanel } from './payment-panel.js';
 
@@ -50,6 +51,8 @@ export function InvoicePage({
         labId={lab.id}
         labSlug={lab.slug}
         invoice={invoice}
+        verified={lab.status !== 'pending_review'}
+        gives={lab.status === 'active'}
         seesProvider={permissions.includes('providers.read')}
         may={{
           adjust: works && permissions.includes('billing.adjust'),
@@ -89,12 +92,17 @@ function Loaded({
   labId,
   labSlug,
   invoice: n,
+  verified,
+  gives,
   seesProvider,
   may,
 }: {
   readonly labId: string;
   readonly labSlug: string;
   readonly invoice: Invoice;
+  /** Only a verified lab gives out invoices (D-02), and only while it is active (D-15). */
+  readonly verified: boolean;
+  readonly gives: boolean;
   readonly seesProvider: boolean;
   readonly may: Readonly<Record<'adjust' | 'record' | 'void' | 'cancel', boolean>>;
 }) {
@@ -117,6 +125,7 @@ function Loaded({
         </Link>{' '}
         / <span className="font-mono">{n.invoiceNumber}</span>
       </nav>
+      {!verified && <QuietNote>Invoice PDFs can't be made until your lab is verified.</QuietNote>}
       {n.cancelled && (
         <p role="status" className="rounded-md bg-sunken px-4 py-3 break-words">
           Cancelled on {when(n.cancelled.at)}
@@ -184,16 +193,19 @@ function Loaded({
             </span>
           </p>
         </div>
-        {may.cancel && nothingPaid && n.cancelled === null && (
-          <Button
-            variant="dangerOutline"
-            onClick={() => {
-              setOpen({ kind: 'cancel' });
-            }}
-          >
-            Cancel invoice
-          </Button>
-        )}
+        <div className="flex flex-wrap gap-2">
+          {gives && <DownloadInvoice labId={labId} invoiceId={n.id} />}
+          {may.cancel && nothingPaid && n.cancelled === null && (
+            <Button
+              variant="dangerOutline"
+              onClick={() => {
+                setOpen({ kind: 'cancel' });
+              }}
+            >
+              Cancel invoice
+            </Button>
+          )}
+        </div>
       </section>
       <div className={pays ? 'grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_360px]' : ''}>
         <div className="flex min-w-0 flex-col gap-5">
