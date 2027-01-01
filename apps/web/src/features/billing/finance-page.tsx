@@ -155,7 +155,7 @@ function Collected({ data: { days: all, periods, today } }: { readonly data: Fin
     );
   }
   return (
-    <div className="grid items-start gap-4 min-[1180px]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+    <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 min-[1180px]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
       <Card
         title="Collected per day"
         end={
