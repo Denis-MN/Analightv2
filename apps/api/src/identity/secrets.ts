@@ -14,7 +14,7 @@ import {
   timingSafeEqual,
 } from 'node:crypto';
 
-export type KeyPurpose = 'csrf' | 'throttle' | 'recovery' | 'captcha';
+export type KeyPurpose = 'csrf' | 'throttle' | 'recovery' | 'captcha' | 'invoice-code';
 
 export interface IdentityKeys {
   /** HMAC-SHA256 of value under the purpose's key, as hex. */
@@ -40,7 +40,10 @@ function derive(secret: string, info: string): Buffer {
 export function createIdentityKeys(authSecret: string, mfaKeys: string): IdentityKeys {
   if (authSecret.length < MIN_SECRET) throw new Error('AUTH_SECRET is too short');
   const purposeKeys = new Map<KeyPurpose, Buffer>(
-    (['csrf', 'throttle', 'recovery', 'captcha'] as const).map((p) => [p, derive(authSecret, p)]),
+    (['csrf', 'throttle', 'recovery', 'captcha', 'invoice-code'] as const).map((p) => [
+      p,
+      derive(authSecret, p),
+    ]),
   );
   const mfa = mfaKeys.split(',').map((entry) => {
     const at = entry.indexOf(':');

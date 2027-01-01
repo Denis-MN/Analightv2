@@ -142,6 +142,13 @@ export function registerProviderBillingRoutes(
       provider: { ...p.provider, kind: p.provider.kind as View['provider']['kind'] },
       createdAt: iso(p.createdAt),
       cancelled: stamped(p.cancelled),
+      sent: p.sent && {
+        ...p.sent,
+        at: iso(p.sent.at),
+        until: iso(p.sent.until),
+        openedAt: p.sent.openedAt === null ? null : iso(p.sent.openedAt),
+        ended: p.sent.ended as NonNullable<View['sent']>['ended'],
+      },
       items: p.items.map((i) => ({ ...visit(i), paid: i.paid })),
       payments: p.payments.map((y) => ({
         ...y,

@@ -21,6 +21,15 @@ export const PROVIDER_INVOICE_STATUSES = [
 export const PROVIDER_PAYMENT_METHODS = ['cheque', 'bank', 'mpesa'] as const;
 export type ProviderPaymentMethod = (typeof PROVIDER_PAYMENT_METHODS)[number];
 
+/** Why a link to an invoice stopped. */
+export const LINK_ENDS = [
+  'replaced',
+  'cancelled',
+  'email_changed',
+  'provider_inactive',
+  'tries',
+] as const;
+
 const money = z.string().regex(/^\d{1,12}\.\d{2}$/);
 const sum = z.string().regex(/^\d{1,16}\.\d{2}$/);
 /** What a person types: whole shillings, or with one or two decimals. More than zero. */
@@ -133,6 +142,18 @@ export const getProviderInvoice = defineRoute({
     createdAt: z.iso.datetime(),
     createdBy: z.string().nullable(),
     cancelled: stamp.nullable(),
+    /** The last time it was sent to the provider (D-120). live: the link still works. */
+    sent: z
+      .strictObject({
+        at: z.iso.datetime(),
+        to: z.string(),
+        by: z.string().nullable(),
+        until: z.iso.datetime(),
+        live: z.boolean(),
+        openedAt: z.iso.datetime().nullable(),
+        ended: z.enum(LINK_ENDS).nullable(),
+      })
+      .nullable(),
     /** paid: what was split to it. */
     items: z.array(z.strictObject({ ...visit.shape, paid: money })),
     /** Oldest first, voided ones too (REQ-FIN-06). */
@@ -164,6 +185,89 @@ export const downloadProviderInvoice = defineRoute({
   access: { kind: 'lab', permission: 'billing.read' },
   body: pdfUse,
   response: pdfLink,
+});
+
+export const sendProviderInvoice = defineRoute({
+  id: 'sendProviderInvoice',
+  method: 'POST',
+  path: `${PROVIDER_INVOICE}/send`,
+  summary:
+    "Emails the provider's billing address that this invoice is ready, with a link that works for 48 hours (D-120). The email holds no patient, test or sum. The link opens the PDF as it is now, after a code sent to the same address. Sending again ends the link before. preparing: the PDF is being made and nothing was sent yet, so ask again in a few seconds. PROVIDER_NO_ADDRESS without a billing email. 5 an hour for each provider, then RATE_LIMITED.",
+  access: makes,
+  response: z.discriminatedUnion('state', [
+    z.strictObject({ state: z.literal('sent'), to: z.string(), until: z.iso.datetime() }),
+    z.strictObject({ state: z.literal('preparing') }),
+  ]),
+});
+
+// The page of the link (P-12). Nobody is signed in. Any link that can't be used gets the same
+// NOT_FOUND: unknown, used, ended or too old (security/50). 10 requests a minute from one
+// address. The token is never in an address, only in a body.
+const token = z.string().max(100);
+const visitor = { kind: 'public' } as const;
+const LINK = '/provider-invoice-link';
+
+export const openInvoiceLink = defineRoute({
+  id: 'openInvoiceLink',
+  method: 'POST',
+  path: LINK,
+  summary: 'Which lab sent this link, and until when it works. Sends nothing and uses nothing.',
+  access: visitor,
+  body: z.strictObject({ token }),
+  response: z.strictObject({
+    laboratory: z.string(),
+    until: z.iso.datetime(),
+    codesLeft: z.int(),
+  }),
+});
+
+export const sendInvoiceCode = defineRoute({
+  id: 'sendInvoiceCode',
+  method: 'POST',
+  path: `${LINK}/code`,
+  summary:
+    'Emails a 6 digit code to the address the link was sent to. It works for 10 minutes, and ends the code before. 3 for each link, a minute apart. sent: false when it is too soon or none are left.',
+  access: visitor,
+  body: z.strictObject({ token }),
+  response: z.strictObject({ sent: z.boolean(), codesLeft: z.int(), waitSeconds: z.int() }),
+});
+
+const opened = {
+  /** The PDF, for 60 seconds. */
+  url: z.url(),
+  downloadsLeft: z.int(),
+  /** The last moment to download again. */
+  until: z.iso.datetime(),
+};
+export const unlockInvoiceLink = defineRoute({
+  id: 'unlockInvoiceLink',
+  method: 'POST',
+  path: `${LINK}/open`,
+  summary:
+    'Opens the invoice with the code, and uses the link. grant downloads it again from the same page for 15 minutes. wrong: the fifth wrong code ends the link. expired: no code was sent in the last 10 minutes, and nothing is counted.',
+  access: visitor,
+  body: z.strictObject({ token, code: z.string().regex(/^\d{6}$/) }),
+  response: z.discriminatedUnion('state', [
+    z.strictObject({
+      state: z.literal('open'),
+      laboratory: z.string(),
+      invoiceNumber: z.string(),
+      grant: z.string(),
+      ...opened,
+    }),
+    z.strictObject({ state: z.literal('wrong'), triesLeft: z.int() }),
+    z.strictObject({ state: z.literal('expired') }),
+  ]),
+});
+
+export const downloadInvoiceAgain = defineRoute({
+  id: 'downloadInvoiceAgain',
+  method: 'POST',
+  path: `${LINK}/download`,
+  summary: 'The same PDF again, with the grant, within 15 minutes and 5 times in all.',
+  access: visitor,
+  body: z.strictObject({ token, grant: z.string().max(100) }),
+  response: z.strictObject(opened),
 });
 
 export const cancelProviderInvoice = defineRoute({
@@ -223,6 +327,11 @@ export const PROVIDER_BILLING_ROUTES = [
   listProviderInvoices,
   getProviderInvoice,
   downloadProviderInvoice,
+  sendProviderInvoice,
+  openInvoiceLink,
+  sendInvoiceCode,
+  unlockInvoiceLink,
+  downloadInvoiceAgain,
   cancelProviderInvoice,
   recordProviderPayment,
   changePaymentSplit,
