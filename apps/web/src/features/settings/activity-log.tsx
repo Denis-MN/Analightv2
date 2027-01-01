@@ -306,7 +306,10 @@ function Found({
           Nothing here. Change the filters to see more.
         </p>
       ) : (
-        <div aria-busy={isPlaceholderData} className="relative overflow-x-auto aria-busy:opacity-70">
+        <div
+          aria-busy={isPlaceholderData}
+          className="relative overflow-x-auto aria-busy:opacity-70"
+        >
           <table aria-label="Activity" className="w-full min-w-[600px] border-collapse text-left">
             <thead>
               <tr className="border-b border-line">
