@@ -1046,6 +1046,17 @@ test('a Lab Admin sees what took money off the books today (D-125)', async () =>
   await expect(card('Recently released').getByRole('listitem')).toHaveCount(1);
   await expect(card('Balances to collect')).toContainText('Nobody owes anything for today.');
   await fitsPhones();
+  // The card links to the activity log (W-29, REQ-CMP-02).
+  await adminPage.getByRole('link', { name: 'View Voided payments' }).click();
+  const log = adminPage.getByRole('table', { name: 'Activity' });
+  await expect(log.getByRole('row')).toHaveCount(2);
+  await expect(log).toContainText('Test AdminVoided a payment');
+  await adminPage.getByRole('button', { name: 'Show everything' }).click();
+  await expect(log).toContainText('Issued a report');
+  await expect(log).not.toContainText('Test Patient');
+  await adminPage.screenshot({ path: '/private/tmp/claude-501/s/687626846360/scratchpad/shots/log.png' }); // prettier-ignore
+  await fitsPhones();
+  await main.getByRole('link', { name: 'Dashboard' }).click();
   await adminPage.getByRole('link', { name: 'Register patient' }).click();
   await expect(adminPage.getByRole('dialog', { name: 'Register patient' })).toBeVisible();
   await adminPage.keyboard.press('Escape');

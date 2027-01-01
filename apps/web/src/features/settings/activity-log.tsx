@@ -138,7 +138,7 @@ export function ActivityLog({
   const [area, setArea] = useState('');
   const [views, setViews] = useState(false);
   const [only, setOnly] = useState(kind);
-  /** The last line of each page before this one. */
+  /** Where each page after the first starts. */
   const [pages, setPages] = useState<readonly string[]>([]);
   const members = useQuery({
     ...membersQuery(lab.id),
@@ -245,8 +245,8 @@ export function ActivityLog({
           active={active}
           body={body}
           first={pages.length === 0}
-          onOlder={(last) => {
-            setPages([...pages, last]);
+          onOlder={(next) => {
+            setPages([...pages, next]);
           }}
           onNewer={() => {
             setPages(pages.slice(0, -1));
@@ -274,7 +274,7 @@ function Found({
   readonly active: ActiveLab;
   readonly body: Body;
   readonly first: boolean;
-  readonly onOlder: (last: string) => void;
+  readonly onOlder: (next: string) => void;
   readonly onNewer: () => void;
 }) {
   const { data, error, isPlaceholderData, refetch } = useQuery({
@@ -298,10 +298,10 @@ function Found({
       </p>
     );
   }
-  const last = data.data.at(-1);
+  const { next } = data;
   return (
     <>
-      {last === undefined ? (
+      {data.data.length === 0 ? (
         <p role="status" className="text-muted">
           Nothing here. Change the filters to see more.
         </p>
@@ -338,16 +338,16 @@ function Found({
           </table>
         </div>
       )}
-      {(!first || data.more) && (
+      {(!first || next !== null) && (
         <div className="flex gap-2">
           <Button variant="secondary" disabled={first || isPlaceholderData} onClick={onNewer}>
             Newer
           </Button>
           <Button
             variant="secondary"
-            disabled={!data.more || last === undefined || isPlaceholderData}
+            disabled={next === null || isPlaceholderData}
             onClick={() => {
-              if (last) onOlder(last.id);
+              if (next !== null) onOlder(next);
             }}
           >
             Older

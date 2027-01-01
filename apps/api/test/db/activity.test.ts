@@ -5,7 +5,7 @@ import { ACTIVITY_PER_PAGE, type ResponseOf, type searchActivity } from '@labflo
 import { QUIET_TABLES, TOLD_TABLES } from '@labflow/db';
 import { sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
-import { asOwner, call, code, daysAgo, join, setUp, sign, useBench } from './bench.js';
+import { asOwner, call, code, daysAgo, db, join, setUp, sign, useBench } from './bench.js';
 
 useBench();
 
@@ -62,8 +62,11 @@ describe('the activity log (W-29)', () => {
     expect(line('patient.registered')?.target).toEqual({ kind: 'patient', id: t.patientId, providerId: null }); // prettier-ignore
     const times = found.data.map((l) => l.at);
     expect(times).toEqual([...times].sort().reverse());
-    for (const secret of ['Test Patient', 'TST-0001', '+2547', '"12"', 'high', 'Test Town']) {
+    for (const secret of ['Test Patient', 'TST-0001', '+2547', 'high', 'Test Town']) {
       expect(JSON.stringify(found)).not.toContain(secret);
+    }
+    for (const l of found.data) {
+      expect(Object.keys(l).sort()).toEqual(['at', 'by', 'event', 'id', 'target', 'times']);
     }
     // Looks are left out until asked for.
     expect(found.data.some((l) => l.event.startsWith('view.'))).toBe(false);
@@ -74,13 +77,13 @@ describe('the activity log (W-29)', () => {
     await t.order();
     const [invoice] = await asOwner(t.lab, sql`SELECT id FROM app.invoices`);
     const id = String(invoice?.['id']);
-    const paid = await call(t.desk, 'POST', `/labs/${t.lab}/invoices/${id}/payments`, { amount: '37', method: 'cash', reference: null, paidOn: daysAgo(0) }, `test-key-${randomUUID()}`); // prettier-ignore
+    const paid = await call(t.desk, 'POST', `/labs/${t.lab}/invoices/${id}/payments`, { amount: '37.41', method: 'cash', reference: null, paidOn: daysAgo(0) }, `test-key-${randomUUID()}`); // prettier-ignore
     expect(paid.statusCode, paid.body).toBe(201);
     await asOwner(t.lab, sql`UPDATE app.payments SET voided_at = now(), voided_by = ${t.admin}, void_reason = 'Synthetic reason'`); // prettier-ignore
     const found = await t.log({ area: 'billing' });
     expect(found.data.map((l) => l.event)).toEqual(['payment.voided', 'payment.recorded']);
     expect(found.data.map((l) => l.target)).toEqual([0, 1].map(() => ({ kind: 'invoice', id, providerId: null }))); // prettier-ignore
-    expect(JSON.stringify(found)).not.toMatch(/37|Synthetic/);
+    expect(JSON.stringify(found)).not.toMatch(/37\.41|Synthetic/);
     expect(await t.events({ events: ['payment.voided'] })).toEqual(['payment.voided']);
   });
 
@@ -129,13 +132,18 @@ describe('the activity log (W-29)', () => {
   it('gives 50 at a time, each line once', async () => {
     const t = await start();
     for (let n = 0; n < ACTIVITY_PER_PAGE + 5; n += 1) {
-      await asOwner(t.lab, sql`INSERT INTO app.test_categories (tenant_id, name, sort_order) SELECT ${t.lab}, ${`Synthetic ${String(n)}`}, ${n + 100} FROM (SELECT set_config('app.request_id', ${randomUUID()}, true)) own`); // prettier-ignore
+      // Each in a request of its own.
+      await db.withTenant({ tenantId: t.lab, userId: t.admin, requestId: randomUUID() }, (tx) =>
+        tx.execute(
+          sql`INSERT INTO app.test_categories (tenant_id, name, sort_order)
+              VALUES (${t.lab}, ${`Synthetic ${String(n)}`}, ${n + 100})`,
+        ),
+      );
     }
     const first = await t.log({ area: 'catalogue', events: ['category.changed'] });
-    expect([first.data.length, first.more]).toEqual([ACTIVITY_PER_PAGE, true]);
-    const last = first.data.at(-1)?.id;
-    const second = await t.log({ events: ['category.changed'], before: last });
-    expect(second.more).toBe(false);
+    expect([first.data.length, first.next !== null]).toEqual([ACTIVITY_PER_PAGE, true]);
+    const second = await t.log({ events: ['category.changed'], before: first.next });
+    expect(second.next).toBeNull();
     expect(second.data.length).toBeGreaterThanOrEqual(5);
     const ids = [...first.data, ...second.data].map((l) => l.id);
     expect(new Set(ids).size).toBe(ids.length);

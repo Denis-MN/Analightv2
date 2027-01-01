@@ -22,13 +22,8 @@ export function registerActivityRoutes(
         (only === null ? views || !isView(e) : only.includes(e)) &&
         (area === null || ACTIVITY[e] === area),
     );
-    const found =
-      events.length === 0 ? [] : await searchActivity(db, { ...rest, events }, ACTIVITY_PER_PAGE);
-    const data = found.slice(0, ACTIVITY_PER_PAGE);
-    await recordActivitySearch(db, lab.labId, { ...body, listed: data.length });
-    return {
-      data: data.map((l) => ({ ...l, at: l.at.toISOString() })),
-      more: found.length > ACTIVITY_PER_PAGE,
-    };
+    const { lines, next } = await searchActivity(db, { ...rest, events }, ACTIVITY_PER_PAGE);
+    await recordActivitySearch(db, lab.labId, { ...body, listed: lines.length });
+    return { data: lines.map((l) => ({ ...l, at: l.at.toISOString() })), next };
   });
 }

@@ -134,17 +134,17 @@ export const searchActivity = defineRoute({
       area: z.enum(ACTIVITY_AREAS).nullable().default(null),
       events: z.array(z.enum(ACTIVITY_EVENTS)).min(1).max(10).nullable().default(null),
       views: z.boolean().default(false),
-      /** The last line of the page before. */
+      /** next of the page before. */
       before: z
         .string()
         .regex(/^\d{1,18}$/)
         .nullable()
         .default(null),
     })
-    .refine((b) => b.from <= b.to, { path: ['to'], message: 'Choose a day after From.' })
+    .refine((b) => b.from <= b.to, { path: ['to'], error: 'Choose a day after From.' })
     .refine((b) => Date.parse(b.to) - Date.parse(b.from) < ACTIVITY_DAYS * 86_400_000, {
       path: ['from'],
-      message: 'Choose a year or less.',
+      error: 'Choose a year or less.',
     }),
   response: z.strictObject({
     data: z.array(
@@ -166,7 +166,7 @@ export const searchActivity = defineRoute({
           .nullable(),
       }),
     ),
-    /** There are older ones. */
-    more: z.boolean(),
+    /** Older ones start here. null: there are none. */
+    next: z.string().nullable(),
   }),
 });

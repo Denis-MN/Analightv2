@@ -171,15 +171,15 @@ const PEOPLE = sql`('read.search_patients', 'read.find_similar_patients', 'read.
   'read.search_reports', 'read.search_invoices', 'read.list_billable_patients',
   'read.list_provider_patients', 'read.dashboard')`;
 
-const LOOKS = sql`CASE
-  WHEN e.action IN ${QUIET_ACTIONS} THEN NULL
-  WHEN e.action IN ${PEOPLE} THEN 'view.patients'
-  WHEN e.entity_type = 'patient' THEN 'view.patient'
-  WHEN e.entity_type = 'visit' THEN 'view.visit'
-  WHEN e.entity_type IN ('order_test', 'test') THEN 'view.result'
-  WHEN e.entity_type = 'report_version' THEN 'view.report'
-  WHEN e.entity_type IN ('invoice', 'provider_invoice') THEN 'view.invoice'
-  WHEN e.entity_type = 'provider' THEN 'view.provider'
+const looksOf: When = (e) => sql`CASE
+  WHEN ${e}.action IN ${QUIET_ACTIONS} THEN NULL
+  WHEN ${e}.action IN ${PEOPLE} THEN 'view.patients'
+  WHEN ${e}.entity_type = 'patient' THEN 'view.patient'
+  WHEN ${e}.entity_type = 'visit' THEN 'view.visit'
+  WHEN ${e}.entity_type IN ('order_test', 'test') THEN 'view.result'
+  WHEN ${e}.entity_type = 'report_version' THEN 'view.report'
+  WHEN ${e}.entity_type IN ('invoice', 'provider_invoice') THEN 'view.invoice'
+  WHEN ${e}.entity_type = 'provider' THEN 'view.provider'
   ELSE 'view.page' END`;
 type ViewEvent =
   | 'view.patient'
@@ -193,26 +193,42 @@ type ViewEvent =
 export type Told = TableEvent | (typeof ACTIONS)[number]['event'] | ViewEvent;
 
 /** Which event a line e is. null: none to show. */
-const EVENT = sql`CASE
+const eventOf: When = (e) => sql`CASE
   ${sql.join(
-    ACTIONS.map((a) => sql`WHEN ${a.when(sql`e`)} THEN ${a.event}::text`),
+    ACTIONS.map((a) => sql`WHEN ${a.when(e)} THEN ${a.event}::text`),
     sql` `,
   )}
-  WHEN e.action LIKE 'read.%' THEN ${LOOKS}
-  ELSE CASE e.entity_type
+  WHEN ${e}.action LIKE 'read.%' THEN ${looksOf(e)}
+  ELSE CASE ${e}.entity_type
   ${sql.join(
     Object.entries(TABLES).map(
       ([table, rules]) =>
         sql`WHEN ${table} THEN CASE ${sql.join(
           (rules as readonly Rule<string>[]).map(
             (r) =>
-              sql`WHEN e.action = ${r.action} AND ${r.when?.(sql`e`) ?? sql`true`} THEN ${r.event}::text`,
+              sql`WHEN ${e}.action = ${r.action} AND ${r.when?.(e) ?? sql`true`} THEN ${r.event}::text`,
           ),
           sql` `,
         )} END`,
     ),
     sql` `,
   )} END END`;
+
+/** Without reading `changes`: a line e that can't be one of these is skipped at once. */
+function maybe(events: readonly Told[]): SQL {
+  const wanted = new Set<string>(events);
+  const either: SQL[] = ACTIONS.filter((a) => wanted.has(a.event)).map((a) => a.when(sql`e`));
+  if (events.some((e) => e.startsWith('view.'))) either.push(sql`e.action LIKE 'read.%'`);
+  for (const action of ['insert', 'update'] as const) {
+    const tables = Object.entries(TABLES)
+      .filter(([, rules]) => rules.some((r) => r.action === action && wanted.has(r.event)))
+      .map(([table]) => sql`${table}`);
+    if (tables.length > 0) {
+      either.push(sql`(e.action = ${action} AND e.entity_type IN (${sql.join(tables, sql`, `)}))`);
+    }
+  }
+  return sql`(${sql.join(either, sql` OR `)})`;
+}
 
 const to = (kind: string, id: SQL, providerId: SQL = sql`NULL`): SQL =>
   sql`jsonb_build_object('kind', ${kind}::text, 'id', ${id}, 'providerId', ${providerId})`;
@@ -288,68 +304,121 @@ export interface ActivityLine {
 }
 
 const ZONE = sql`(SELECT t.timezone FROM app.tenants t WHERE t.id = app.current_tenant_id())`;
+type Row = Record<string, unknown>;
+const rows = async (tx: TenantDb, query: SQL): Promise<Row[]> =>
+  (await tx.execute<Row>(query)).rows;
+const listOf = (values: readonly string[], type: SQL): SQL =>
+  sql`(${sql.join(
+    values.map((v) => sql`${v}::${type}`),
+    sql`, `,
+  )})`;
 
-/** Newest first. One more than `most` when there are more. */
+/** Lines read at a time, and how often before a page is given as it is. */
+const BATCH = 500;
+const BATCHES = 20;
+
+interface Group {
+  readonly id: string;
+  readonly event: Told;
+  times: number;
+}
+
+/**
+ * Newest first. The same thing done many times in one request is one line: its newest.
+ * next: where the page after this one starts. null: there is none.
+ *
+ * This is the largest table there is, so each question is a plain walk along the index on
+ * time, with fixed ends, and the lines of one request are put together here.
+ */
 export async function searchActivity(
   tx: TenantDb,
   { from, to: until, membershipId, events, before }: ActivitySearch,
   most: number,
-): Promise<readonly ActivityLine[]> {
-  const where = [
-    sql`e.tenant_id = app.current_tenant_id()`,
-    sql`e.occurred_at >= (${from}::date)::timestamp AT TIME ZONE ${ZONE}`,
-    sql`e.occurred_at < (${until}::date + 1)::timestamp AT TIME ZONE ${ZONE}`,
-  ];
-  if (membershipId !== null) {
-    where.push(
-      sql`e.actor_user_id = (SELECT m.user_id FROM app.memberships m WHERE m.id = ${membershipId})`,
-    );
-  }
-  const older =
-    before === null
-      ? sql`true`
-      : sql`(e.occurred_at, e.id) < (SELECT b.occurred_at, b.id FROM audit.audit_events b
-              WHERE b.tenant_id = app.current_tenant_id() AND b.id = ${before}::bigint)`;
-  const wanted = sql`(${sql.join(
-    events.map((e) => sql`${e}::text`),
-    sql`, `,
-  )})`;
-  // The same thing done many times in one request is one line: its newest. All of them are
-  // in one transaction, so a minute is more than enough to look for the others.
-  const { rows } = await tx.execute<Record<string, unknown>>(
-    sql`WITH named AS NOT MATERIALIZED (
-          SELECT e.id, e.occurred_at, e.actor_user_id, e.entity_type, e.entity_id, e.request_id,
-                 e.tenant_id, ${EVENT} AS event
-            FROM audit.audit_events e WHERE ${sql.join(where, sql` AND `)}),
-        found AS (
-          SELECT e.* FROM named e
-           WHERE e.event IN ${wanted} AND ${older}
-             AND NOT EXISTS (
-               SELECT 1 FROM named x
-                WHERE x.request_id = e.request_id AND x.event = e.event
-                  AND x.occurred_at >= e.occurred_at
-                  AND x.occurred_at < e.occurred_at + interval '1 minute'
-                  AND (x.occurred_at, x.id) > (e.occurred_at, e.id))
-           ORDER BY e.occurred_at DESC, e.id DESC LIMIT ${most + 1})
-        SELECT f.id::text AS id, f.occurred_at, f.event, ${TARGET} AS target,
-               (SELECT count(*)::int FROM named x
-                 WHERE x.request_id = f.request_id AND x.event = f.event
-                   AND x.occurred_at > f.occurred_at - interval '1 minute'
-                   AND x.occurred_at <= f.occurred_at) AS times,
-               coalesce(m.display_name, p.full_name) AS by_name, f.actor_user_id IS NULL AS by_system
-          FROM found f
-          LEFT JOIN app.memberships m ON m.tenant_id = f.tenant_id AND m.user_id = f.actor_user_id
-          LEFT JOIN identity.lab_member_profiles() p ON p.user_id = f.actor_user_id
-         ORDER BY f.occurred_at DESC, f.id DESC`,
+): Promise<{ readonly lines: readonly ActivityLine[]; readonly next: string | null }> {
+  const nothing = { lines: [], next: null };
+  const [ends] = await rows(
+    tx,
+    sql`SELECT ((${from}::date)::timestamp AT TIME ZONE ${ZONE})::text AS first,
+               ((${until}::date + 1)::timestamp AT TIME ZONE ${ZONE})::text AS past,
+               (SELECT m.user_id FROM app.memberships m
+                 WHERE m.tenant_id = app.current_tenant_id() AND m.id = ${membershipId}::uuid) AS who,
+               (SELECT b.occurred_at::text FROM audit.audit_events b
+                 WHERE b.tenant_id = app.current_tenant_id() AND b.id = ${before}::bigint) AS at`,
   );
-  return rows.map((r) => ({
-    id: r['id'] as string,
-    at: new Date(r['occurred_at'] as string | Date),
-    event: r['event'] as Told,
-    times: Math.max(1, r['times'] as number),
-    by: r['by_system'] === true ? null : ((r['by_name'] ?? 'Someone else') as string),
-    target: r['target'] as ActivityLine['target'],
-  }));
+  const who = ends?.['who'] ?? null;
+  let at: unknown = ends?.['at'] ?? null;
+  let id = before;
+  if (events.length === 0) return nothing;
+  if ((membershipId !== null && who === null) || (before !== null && at === null)) return nothing;
+
+  const groups = new Map<string, Group>();
+  let next: string | null = null;
+  for (let batch = 0; batch < BATCHES && next === null; batch += 1) {
+    const found = await rows(
+      tx,
+      sql`SELECT e.id::text AS id, e.occurred_at::text AS at, e.request_id, ${eventOf(sql`e`)} AS event
+            FROM audit.audit_events e
+           WHERE e.tenant_id = app.current_tenant_id()
+             AND e.occurred_at >= ${ends?.['first']}::timestamptz
+             AND e.occurred_at < ${ends?.['past']}::timestamptz
+             ${who === null ? sql`` : sql`AND e.actor_user_id = ${who}::uuid`}
+             ${id === null ? sql`` : sql`AND (e.occurred_at, e.id) < (${at}::timestamptz, ${id}::bigint)`}
+             AND ${maybe(events)} AND ${eventOf(sql`e`)} IN ${listOf(events, sql`text`)}
+           ORDER BY e.occurred_at DESC, e.id DESC LIMIT ${BATCH}`,
+    );
+    for (const r of found) {
+      const event = r['event'] as Told;
+      const key = `${(r['request_id'] ?? r['id']) as string} ${event}`;
+      const group = groups.get(key);
+      if (group) group.times += 1;
+      else if (groups.size === most) {
+        next = id;
+        break;
+      } else groups.set(key, { id: r['id'] as string, event, times: 1 });
+      id = r['id'] as string;
+      at = r['at'];
+    }
+    if (found.length < BATCH) break;
+    // Given as it is. The next page goes on from here.
+    if (batch === BATCHES - 1) next = id;
+  }
+  if (groups.size === 0) return { ...nothing, next };
+
+  const shown = [...groups.values()];
+  const about = new Map(
+    (
+      await rows(
+        tx,
+        sql`SELECT f.id::text AS id, f.occurred_at, ${TARGET} AS target,
+                   coalesce(m.display_name, p.full_name) AS by_name,
+                   f.actor_user_id IS NULL AS by_system
+              FROM audit.audit_events f
+              LEFT JOIN app.memberships m ON m.tenant_id = f.tenant_id AND m.user_id = f.actor_user_id
+              LEFT JOIN identity.lab_member_profiles() p ON p.user_id = f.actor_user_id
+             WHERE f.tenant_id = app.current_tenant_id()
+               AND f.id IN ${listOf(
+                 shown.map((g) => g.id),
+                 sql`bigint`,
+               )}`,
+      )
+    ).map((r) => [r['id'] as string, r]),
+  );
+  return {
+    next,
+    lines: shown.flatMap((g) => {
+      const r = about.get(g.id);
+      return r
+        ? {
+            id: g.id,
+            at: new Date(r['occurred_at'] as string | Date),
+            event: g.event,
+            times: g.times,
+            by: r['by_system'] === true ? null : ((r['by_name'] ?? 'Someone else') as string),
+            target: r['target'] as ActivityLine['target'],
+          }
+        : [];
+    }),
+  };
 }
 
 /** That someone read the log, and with which filters. */

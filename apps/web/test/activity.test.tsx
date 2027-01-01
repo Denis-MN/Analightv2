@@ -35,7 +35,7 @@ const line = (n: number, over: Partial<Found['data'][number]>): Found['data'][nu
   ...over,
 });
 const found: Found = {
-  more: true,
+  next: '7',
   data: [
     line(9, { event: 'payment.voided', target: { kind: 'invoice', id: id(1), providerId: null } }),
     line(8, { event: 'result.entered', times: 3, target: { kind: 'visit', id: id(2), providerId: null } }),
@@ -102,7 +102,8 @@ describe('the activity log (W-29)', () => {
     const [voided, entered, branding] = await rows();
     expect(voided?.textContent).toContain('Test User 1Voided a payment');
     expect(voided?.textContent).toContain('Billing');
-    const link = within(voided as HTMLElement).getByRole('link', { name: 'Open the invoice' });
+    if (!voided) throw new Error('no line');
+    const link = within(voided).getByRole('link', { name: 'Open the invoice' });
     expect(link.getAttribute('href')).toBe(`/l/test-lab-a/finance/invoices/${id(1)}`);
     expect(entered?.textContent).toContain('Entered a result (3 times)');
     expect(branding?.textContent).toContain('Laki HealthChanged the branding');
