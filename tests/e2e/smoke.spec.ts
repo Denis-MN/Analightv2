@@ -1056,7 +1056,7 @@ test('a Lab Admin sees what took money off the books today (D-125)', async () =>
   await expect(
     adminPage.getByRole('heading', { name: "Today's voids, write offs and cancellations" }),
   ).toBeVisible();
-  await expect(adminPage.getByRole('row', { name: /^Voided payments 1 KES 800 Test Admin$/ })).toBeVisible(); // prettier-ignore
+  await expect(adminPage.getByRole('row', { name: /^Voided payments 1 KES 800 Test Admin View/ })).toBeVisible(); // prettier-ignore
   await fitsPhones();
   // The short lists, with names (security/68). All is paid, and the report is out.
   const card = (title: string) =>
@@ -1072,7 +1072,6 @@ test('a Lab Admin sees what took money off the books today (D-125)', async () =>
   await adminPage.getByRole('button', { name: 'Show everything' }).click();
   await expect(log).toContainText('Issued a report');
   await expect(log).not.toContainText('Test Patient');
-  await adminPage.screenshot({ path: '/private/tmp/claude-501/s/687626846360/scratchpad/shots/log.png' }); // prettier-ignore
   await fitsPhones();
   await main.getByRole('link', { name: 'Dashboard' }).click();
   await adminPage.getByRole('link', { name: 'Register patient' }).click();
