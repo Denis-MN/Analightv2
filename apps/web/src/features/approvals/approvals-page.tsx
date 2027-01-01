@@ -34,8 +34,8 @@ const LABELS: Readonly<Record<QueueList, string>> = {
   approved: 'Approved today',
 };
 const EMPTY: Readonly<Record<QueueList, string>> = {
-  check: 'Nothing waiting. Well done.',
-  approve: 'Nothing waiting. Well done.',
+  check: 'Nothing waiting for approval.',
+  approve: 'Nothing waiting for approval.',
   returned: 'Nothing is waiting to be entered again.',
   approved: 'Nothing was approved today.',
 };

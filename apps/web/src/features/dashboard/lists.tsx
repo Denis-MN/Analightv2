@@ -105,11 +105,11 @@ export function WaitingForYou({ lab, waiting }: { readonly lab: Lab; readonly wa
       }
     >
       {waiting === 0 ? (
-        <p className="text-muted">Nothing waiting. Well done.</p>
+        <p className="text-muted">Nothing waiting for approval.</p>
       ) : (
         <Answer query={query}>
           {({ data }) => (
-            <List rows={data} none="Nothing waiting. Well done." idOf={(r) => r.visitId}>
+            <List rows={data} none="Nothing waiting for approval." idOf={(r) => r.visitId}>
               {(r) => (
                 <>
                   <Who patient={r.patient}>

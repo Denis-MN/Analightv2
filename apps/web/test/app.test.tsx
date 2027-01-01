@@ -524,11 +524,11 @@ describe("today's voids, write offs and cancellations (W-01, D-125)", () => {
     expect(await screen.findByText('5 today')).toBeTruthy();
     const rows = screen.getAllByRole('row').map((r) => r.textContent);
     expect(rows).toEqual([
-      'KindCountTotalBy',
-      'Voided payments2KES 1,500Test User 1, Test User 2',
-      'Moved from cash to credit1KES 250Test User 1',
-      'Large discounts (50% or more)1KES 600Test User 2',
-      'Payment splits changed1KES 120Test User 1',
+      'KindCountTotalByActivity',
+      'Voided payments2KES 1,500Test User 1, Test User 2View Voided payments',
+      'Moved from cash to credit1KES 250Test User 1View Moved from cash to credit',
+      'Large discounts (50% or more)1KES 600Test User 2View Large discounts (50% or more)',
+      'Payment splits changed1KES 120Test User 1View Payment splits changed',
     ]);
     expect(screen.getByText(/^Only Lab Admins and Auditors see this/)).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Show today' })).toBeNull();
