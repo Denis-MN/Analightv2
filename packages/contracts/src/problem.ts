@@ -225,6 +225,17 @@ export const ERRORS = {
     detail:
       "Something is already paid on this invoice, so it can't change. Void the payment first.",
   },
+  INVOICE_BILLED: {
+    status: 409,
+    title: 'Conflict',
+    detail:
+      "This visit is on a provider invoice, so it can't change. Cancel the provider invoice first.",
+  },
+  BILLABLE_CHANGED: {
+    status: 409,
+    title: 'Conflict',
+    detail: 'One of these visits was billed or changed since you opened the list. Check it again.',
+  },
   INVOICE_STATE_CONFLICT: {
     status: 409,
     title: 'Conflict',

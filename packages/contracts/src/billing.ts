@@ -39,6 +39,8 @@ const invoice = z.strictObject({
     .nullable(),
   /** The last time who pays was changed. from: the provider before, or null for cash. */
   payerChanged: z.strictObject({ ...stamp, from: z.string().nullable() }).nullable(),
+  /** The provider invoice it is on. From then on prices, tests and who pays stand (REQ-PRV-04). */
+  providerInvoice: z.strictObject({ id: z.uuid(), invoiceNumber: z.string() }).nullable(),
   /** The provider who asked for the tests. keptFrom: the patient asked not to share (D-87). */
   requester: z.strictObject({ name: z.string(), keptFrom: z.boolean() }).nullable(),
   issueDate: z.iso.date(),
@@ -178,6 +180,7 @@ export const searchInvoices = defineRoute({
       owedByPatients: sum,
       /** How many of those are past their due date. */
       overdue: z.number().int(),
+      /** Credit visits on no provider invoice yet. */
       onCredit: sum,
       creditVisits: z.number().int(),
     }),

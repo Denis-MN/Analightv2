@@ -118,7 +118,8 @@ function Loaded({
   const nothingPaid = Number(n.paid) === 0;
   const owes = Number(n.balance) > 0;
   // Only the server knows for sure. This hides what it would refuse.
-  const adjusts = may.adjust && nothingPaid && n.cancelled === null;
+  const changeable = nothingPaid && n.cancelled === null && n.providerInvoice === null;
+  const adjusts = may.adjust && changeable;
   const pays = may.record && n.billTo === null && n.cancelled === null && owes;
   const dialog = { labId, invoiceId: n.id, onClose: close };
   return (
@@ -192,6 +193,12 @@ function Loaded({
               </>
             )}
           </p>
+          {n.providerInvoice && (
+            <p className="text-muted">
+              On provider invoice{' '}
+              <span className="font-mono">{n.providerInvoice.invoiceNumber}</span>
+            </p>
+          )}
           {n.payerChanged && (
             <p className="break-words text-muted">
               Changed from {n.payerChanged.from ?? 'cash'}
@@ -218,7 +225,7 @@ function Loaded({
         </div>
         <div className="flex flex-wrap gap-2">
           {gives && <DownloadInvoice labId={labId} invoiceId={n.id} prints={prints} />}
-          {may.cancel && nothingPaid && n.cancelled === null && (
+          {may.cancel && changeable && (
             <Button
               variant="dangerOutline"
               onClick={() => {
@@ -235,7 +242,7 @@ function Loaded({
           <Tests
             invoice={n}
             adjusts={adjusts}
-            locked={may.adjust && !nothingPaid}
+            locked={may.adjust && (!nothingPaid || n.providerInvoice !== null)}
             onPrice={(line) => {
               setOpen({ kind: 'price', line });
             }}
@@ -362,7 +369,9 @@ function Tests({
       ))}
       {locked && (
         <p className="text-muted">
-          Prices are locked because a payment is recorded. Void the payment first to change them.
+          {n.providerInvoice === null
+            ? 'Prices are locked because a payment is recorded. Void the payment first to change them.'
+            : 'Prices are locked because this visit is on a provider invoice. Cancel that one first to change them.'}
         </p>
       )}
       <dl className="flex flex-col">

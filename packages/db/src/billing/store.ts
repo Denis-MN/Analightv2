@@ -27,6 +27,7 @@ export interface Invoice {
     readonly memberNumber: string | null;
   } | null;
   readonly payerChanged: (Stamp & { readonly from: string | null }) | null;
+  readonly providerInvoice: { readonly id: string; readonly invoiceNumber: string } | null;
   readonly requester: { readonly name: string; readonly keptFrom: boolean } | null;
   readonly issueDate: string;
   readonly dueDate: string | null;
@@ -79,6 +80,12 @@ export async function getInvoice(tx: TenantDb, id: string): Promise<Invoice | nu
                  'billTo', CASE WHEN b.id IS NOT NULL THEN jsonb_build_object('providerId', b.id,
                    'name', b.name, 'kind', b.kind, 'memberNumber', v.provider_member_number) END,
                  'payerChanged', m.moved,
+                 'providerInvoice', (
+                   SELECT jsonb_build_object('id', o.id, 'invoiceNumber', o.invoice_number)
+                     FROM app.provider_invoice_items i
+                     JOIN app.provider_invoices o ON o.tenant_id = i.tenant_id
+                      AND o.id = i.provider_invoice_id
+                    WHERE i.tenant_id = n.tenant_id AND i.invoice_id = n.id AND i.live),
                  'requester', CASE WHEN v.requested_by_provider_id IS NOT NULL THEN
                    jsonb_build_object('name', v.requested_by,
                      'keptFrom', v.withhold_from_provider) END,
@@ -210,19 +217,21 @@ export async function searchInvoices(
   // OFFSET 0: the day is worked out once, not for every invoice. Five times faster (REQ-NFR-01).
   const matches = sql`
     SELECT n.id, n.invoice_number, n.issue_date, n.created_at, n.total, n.amount_paid,
-           n.payment_mode, n.bill_to_provider_id, p.id AS patient_id, p.patient_number, p.full_name,
+           n.payment_mode, n.bill_to_provider_id, i.id IS NOT NULL AS billed, p.id AS patient_id, p.patient_number, p.full_name,
            app.invoice_status(n, t.today) AS status,
            CASE WHEN n.cancelled_at IS NULL THEN n.total - n.amount_paid ELSE 0 END AS balance
       FROM (SELECT app.lab_today(app.current_tenant_id()) AS today OFFSET 0) t
      CROSS JOIN app.invoices n
       JOIN app.visits v ON v.tenant_id = n.tenant_id AND v.id = n.visit_id
       JOIN app.patients p ON p.tenant_id = v.tenant_id AND p.id = v.patient_id
+      LEFT JOIN app.provider_invoice_items i ON i.tenant_id = n.tenant_id
+       AND i.invoice_id = n.id AND i.live
      WHERE ${sql.join(where, sql` AND `)}`;
   const only = search.status === null ? sql`true` : sql`f.status = ${search.status}`;
   const money = (of: SQL, when: SQL) =>
     sql`(coalesce(sum(${of}) FILTER (WHERE ${when}), 0)::numeric(18, 2))::text`;
   const cash = sql`f.payment_mode = 'cash'`;
-  const credit = sql`f.payment_mode = 'credit'`;
+  const credit = sql`f.payment_mode = 'credit' AND NOT f.billed`;
   const { rows: summed } = await tx.execute<{ total: number; sums: InvoiceSums }>(
     sql`SELECT count(*)::int AS total, jsonb_build_object(
                  'invoiced', ${money(sql`f.total`, sql`f.status <> 'cancelled'`)},
@@ -258,6 +267,7 @@ export type BillingRefusal =
   | 'missing'
   | 'cancelled'
   | 'paid'
+  | 'billed'
   | 'on_credit'
   | 'over_balance'
   | 'paid_on'
@@ -269,6 +279,7 @@ export type BillingRefusal =
 const REFUSALS: Readonly<Record<string, BillingRefusal>> = {
   invoices_step: 'cancelled',
   invoice_adjustments_line_live: 'cancelled',
+  invoices_billed: 'billed',
   invoices_paid_total: 'paid',
   invoices_cancelled_unpaid: 'paid',
   invoices_paid_within_total: 'over_balance',

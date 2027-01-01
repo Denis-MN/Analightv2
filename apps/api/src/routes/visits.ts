@@ -215,6 +215,7 @@ export function registerVisitRoutes(
     const answer = await visits.cancelOrder(db, orderId, body.reason);
     if (answer === 'missing') throw new AppError('NOT_FOUND');
     if (answer === 'paid') throw new AppError('ORDER_PAID');
+    if (answer === 'billed') throw new AppError('INVOICE_BILLED');
     if (answer === 'has_results') throw new AppError('ORDER_HAS_RESULTS');
     if (answer === 'conflict') throw new AppError('ORDER_STATE_CONFLICT');
     // Its report may have waited for this order alone (D-119).

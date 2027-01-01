@@ -232,6 +232,19 @@ const SAMPLES: Readonly<Record<string, () => readonly Sample[]>> = {
   cancelInvoice: () => [
     { params: { invoiceId: randomUUID() }, body: { reason: 'Synthetic reason' }, status: 404 },
   ],
+  listBillable: () => [{ params: { providerId } }],
+  listProviderInvoices: () => [{ params: { providerId } }],
+  createProviderInvoice: () => [
+    {
+      body: { providerId, invoiceIds: [randomUUID()], expectedTotal: '1.00' },
+      status: 409,
+    },
+  ],
+  // With a visit on it: provider-invoices.test.ts looks at each field.
+  getProviderInvoice: () => [{ params: { providerInvoiceId: randomUUID() }, status: 404 }],
+  cancelProviderInvoice: () => [
+    { params: { providerInvoiceId: randomUUID() }, body: { reason: 'Synthetic reason' }, status: 404 },
+  ], // prettier-ignore
   // Tested with a form on the visit in visits.test.ts. It holds no result.
   getRequestForm: () => [{ params: { visitId }, status: 404 }],
   setRequestForm: () => [{ params: { visitId }, body: { image: 'AAAA' }, status: 400 }],

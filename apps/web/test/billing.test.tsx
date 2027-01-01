@@ -59,6 +59,7 @@ const invoice: Invoice = {
   patient: { id: id(9), patientNumber: 'TST-0001', fullName: 'Test Patient 1' },
   billTo: null,
   payerChanged: null,
+  providerInvoice: null,
   requester: null,
   issueDate: '2030-01-09',
   dueDate: '2030-01-16',
@@ -458,6 +459,15 @@ describe('changing it', () => {
     for (const name of [/^Change/, /^Add/, 'Cancel invoice']) none(name);
     expect(screen.getByText(/^Prices are locked because a payment is recorded/)).toBeTruthy();
     expect(await button('Void payment of KES 500')).toBeTruthy();
+  });
+
+  it('is not offered while the visit is on a provider invoice (W-15, REQ-PRV-04)', async () => {
+    inLabAs('finance_officer');
+    shows({ ...invoice, providerInvoice: { id: id(51), invoiceNumber: 'PRV-2030-0001' } });
+    await openIt();
+    expect(screen.getByText('PRV-2030-0001')).toBeTruthy();
+    for (const name of [/^Change/, /^Add/, 'Cancel invoice']) none(name);
+    expect(screen.getByText(/^Prices are locked because this visit is on a provider/)).toBeTruthy();
   });
 
   it('cancels it with a reason from the list or in their own words', async () => {
