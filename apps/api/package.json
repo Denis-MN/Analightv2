@@ -26,6 +26,7 @@
     "@fastify/rate-limit": "11.3.0",
     "@labflow/contracts": "workspace:*",
     "@labflow/db": "workspace:*",
+    "@labflow/pdf": "workspace:*",
     "@labflow/storage": "workspace:*",
     "altcha-lib": "2.10.0",
     "drizzle-orm": "0.45.4",

@@ -1,8 +1,9 @@
 // The Trends card of a patient (W-04). REQ-LAB-13, REQ-ACC-23, SEC-C-51. Only for people who
-// may read results. Export comes with the second part of P1-14 (REQ-LAB-14).
+// may read results.
+import { trendIsNumbers } from '@labflow/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { countOf, limitsLabel, valueLabel } from '../../shared/data/results.js';
 import {
   patientTestsQuery,
@@ -19,7 +20,7 @@ import { Button, LinkButton } from '../../shared/ui/button.js';
 import { SelectField } from '../../shared/ui/field.js';
 import { Flag } from '../../shared/ui/flag.js';
 import { Badge, Card, ErrorNote, textLink, WarnNote } from '../../shared/ui/surface.js';
-import { isNumbers } from './layout.js';
+import { ExportMenu } from './export-menu.js';
 import { changeLabel, TrendChart } from './trend-chart.js';
 
 interface Props {
@@ -129,6 +130,7 @@ function OneTest({
   years,
   table,
 }: Props & { readonly testId: string; readonly years: Years; readonly table: boolean }) {
+  const chart = useRef<SVGSVGElement>(null);
   const from = years === null ? null : yearsAgo(years, todayHere());
   const { data, error, refetch, isPlaceholderData } = useQuery({
     ...trendQuery(labId, patientId, testId, from),
@@ -143,12 +145,17 @@ function OneTest({
   return (
     <div aria-busy={isPlaceholderData} className="flex flex-col gap-3 aria-busy:opacity-70">
       {more && <WarnNote>Only the newest {points.length} results are here.</WarnNote>}
-      {table ? (
-        <Table points={points} labSlug={labSlug} />
-      ) : isNumbers(points) ? (
-        <TrendChart trend={data} />
+      {table && <Table points={points} labSlug={labSlug} />}
+      {trendIsNumbers(points) ? (
+        // Still there behind the table, so it can be exported.
+        <div hidden={table}>
+          <TrendChart trend={data} chartRef={chart} />
+        </div>
       ) : (
-        <Timeline points={points} />
+        !table && <Timeline points={points} />
+      )}
+      {!isPlaceholderData && (
+        <ExportMenu labId={labId} patientId={patientId} trend={data} from={from} chart={chart} />
       )}
       {points.length === 1 && (
         <p className="text-muted">One result so far. A trend needs at least two.</p>

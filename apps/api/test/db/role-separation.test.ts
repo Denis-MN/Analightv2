@@ -203,6 +203,9 @@ const SAMPLES: Readonly<Record<string, () => readonly Sample[]>> = {
   getVisit: () => [{ params: { visitId } }],
   listPatientVisits: () => [{ params: { patientId } }],
   listPatientTests: () => [{ params: { patientId } }],
+  exportTrend: () => [
+    { params: { patientId, testId: itemId }, body: { format: 'png', from: null }, status: 404 },
+  ],
   getTrend: () => [{ params: { patientId, testId: itemId }, status: 404 }],
   getMoneyCheck: () => [{}],
   getInvoice: () => [{ params: { invoiceId } }],

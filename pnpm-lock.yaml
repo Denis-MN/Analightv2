@@ -239,6 +239,9 @@ importers:
       '@labflow/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@labflow/pdf':
+        specifier: workspace:*
+        version: link:../../packages/pdf
       '@labflow/storage':
         specifier: workspace:*
         version: link:../../packages/storage
@@ -387,6 +390,9 @@ importers:
       '@fontsource/inter':
         specifier: 5.3.2
         version: 5.3.2
+      '@labflow/contracts':
+        specifier: workspace:*
+        version: link:../contracts
       pdfkit:
         specifier: 0.21.0
         version: 0.21.0

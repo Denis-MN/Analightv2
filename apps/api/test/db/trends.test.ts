@@ -152,3 +152,67 @@ it('is only for who may read results, one patient at a time, and every look is r
   expect(seen.length).toBeGreaterThan(0);
   expect(JSON.stringify(seen)).not.toContain('Test Patient');
 });
+
+it('records every export before it answers, without a name (REQ-LAB-14)', async () => {
+  const t = await start();
+  await t.released('2026-01-10', '5');
+  await t.released('2026-02-10', '6');
+  const take = (body: object = {}, as = t.doctor, patient = t.patientId) =>
+    call(as, 'POST', `/labs/${t.lab}/patients/${patient}/trends/${t.itemId}/export`, {
+      format: 'png',
+      from: null,
+      ...body,
+    });
+  const events = () =>
+    asOwner(
+      t.lab,
+      sql`SELECT entity_type, entity_id, actor_user_id, changes FROM audit.audit_events
+           WHERE action = 'export.trend' ORDER BY seq`,
+    );
+  const done = await take();
+  expect(done.statusCode, done.body).toBe(200);
+  expect(done.json()).toMatchObject({ patientNumber: 'TST-0001' });
+  expect(done.body).not.toContain('Test Patient');
+  expect((await take({ from: '2026-02-01' })).statusCode).toBe(200);
+  const event = (from: string | null, results: number) => ({
+    entity_type: 'patients',
+    entity_id: t.patientId,
+    actor_user_id: t.doctor,
+    changes: { testId: t.itemId, format: 'png', from, results },
+  });
+  expect(await events()).toEqual([event(null, 2), event('2026-02-01', 1)]);
+
+  // A PDF comes back in the answer. Nothing is stored.
+  const pdf = await take({ format: 'pdf' });
+  expect(pdf.statusCode, pdf.body).toBe(200);
+  expect(pdf.headers['content-disposition']).toBe('attachment; filename="trend.pdf"');
+  expect(pdf.headers['cache-control']).toBe('no-store');
+  const bytes = Buffer.from(pdf.json<{ pdf: string }>().pdf, 'base64');
+  expect(bytes.subarray(0, 5).toString()).toBe('%PDF-');
+  expect(await asOwner(t.lab, sql`SELECT 1 FROM app.files WHERE kind NOT IN ('signature', 'logo')`)).toEqual([]); // prettier-ignore
+  expect((await events()).at(-1)).toMatchObject({ changes: { format: 'pdf', results: 2 } });
+
+  // Ten an hour for each person. Another one still can.
+  for (let i = 3; i < 10; i++) expect((await take()).statusCode).toBe(200);
+  const over = await take();
+  expect([over.statusCode, Number(over.headers['retry-after']) > 3500]).toEqual([429, true]);
+  const other = await join(t.lab, 'pathologist');
+  expect((await take({}, other)).statusCode).toBe(200);
+  const before = (await events()).length;
+  expect(before).toBe(11);
+
+  // Nothing of these leaves a record, because nothing left.
+  for (const role of ['receptionist', 'finance_officer'] as const) {
+    expect((await take({}, await join(t.lab, role))).statusCode).toBe(403);
+  }
+  expect((await take({ from: '2029-01-01' }, other)).statusCode).toBe(404);
+  expect((await take({}, other, await t.addPatient('TST-0002'))).statusCode).toBe(404);
+  expect((await take({ format: 'gif' })).statusCode).toBe(400);
+  await asOwner(t.lab, sql`UPDATE app.tenants SET status = 'pending_review' WHERE id = ${t.lab}`);
+  const early = await take({}, other);
+  expect([early.statusCode, early.json<{ code: string }>().code]).toEqual([403, 'LAB_NOT_VERIFIED']); // prettier-ignore
+  await asOwner(t.lab, sql`UPDATE app.tenants SET status = 'suspended' WHERE id = ${t.lab}`);
+  const admin = await join(t.lab, 'lab_admin');
+  expect((await take({}, admin)).json()).toMatchObject({ code: 'LAB_READ_ONLY' });
+  expect(await events()).toHaveLength(before);
+});

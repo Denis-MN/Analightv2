@@ -2,27 +2,31 @@
 // One test over time on a patient's page (W-04) against a fake API. REQ-LAB-13,
 // REQ-ACC-23, SEC-C-51. Made-up people only (D-73).
 import {
+  exportTrend,
   getPatient,
   getTrend,
   labContext,
   listPatientTests,
   permissionsOf,
+  TREND_WIDTH,
+  trendLayout,
   USUAL_NAMES,
   type RoleKey,
 } from '@labflow/contracts';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router';
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeClient } from '../src/app/client.js';
 import { makeRouter } from '../src/app/router.js';
-import { layoutOf, WIDTH } from '../src/features/trends/layout.js';
+import { savePicture } from '../src/features/trends/picture.js';
+import { saveFile } from '../src/features/trends/save-file.js';
 import { yearsAgo } from '../src/features/trends/trends-card.js';
 import type { Trend, TrendPoint } from '../src/shared/data/trends.js';
 import { setCsrfToken } from '../src/shared/lib/api.js';
 import { locked } from '../src/shared/lib/session.js';
-import { FakeApi, LAB_A, labA, meAs, withLabs } from './fake-api.js';
+import { FakeApi, LAB_A, labA, meAs, problem, withLabs } from './fake-api.js';
 
 const LAB = `/labs/${LAB_A}`;
 const id = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -60,7 +64,7 @@ const three = [
 
 describe('where everything goes', () => {
   it('spreads the points by time, and keeps the range behind them', () => {
-    const { spots, lines, bands, changes } = layoutOf([
+    const { spots, lines, bands, changes } = trendLayout([
       point(1, '2030-01-01', '5'),
       point(2, '2030-01-11', '12'),
       point(3, '2030-02-10', '3'),
@@ -72,17 +76,19 @@ describe('where everything goes', () => {
     expect(changes).toEqual([]);
     const [band] = bands;
     expect(bands).toHaveLength(1);
-    expect([band?.x, band?.width]).toEqual([0, WIDTH]);
+    expect([band?.x, band?.width]).toEqual([0, TREND_WIDTH]);
     const [top, bottom] = [band?.y ?? 0, (band?.y ?? 0) + (band?.height ?? 0)];
     expect(b?.y).toBeLessThan(top);
     expect(a?.y).toBeGreaterThan(top);
     expect(a?.y).toBeLessThan(bottom);
     expect(c?.y).toBeGreaterThan(bottom);
+    // The line comes down to the last one, so its value goes under it.
+    expect(spots.map((s) => s.below)).toEqual([true, false, true]);
   });
 
   it('never joins two units, and gives each its own scale', () => {
     const mgdl = { unit: 'mg/dL', range: range('70', '200') };
-    const { spots, lines, bands, changes } = layoutOf([
+    const { spots, lines, bands, changes } = trendLayout([
       point(1, '2030-01-01', '5'),
       point(2, '2030-01-11', '6'),
       point(3, '2030-01-21', '90', { ...mgdl, changed: ['unit', 'range'] }),
@@ -102,13 +108,13 @@ describe('where everything goes', () => {
       (_, i) =>
       point(1, new Date(Date.UTC(2030, 0, 1 + i)).toISOString().slice(0, 10), i === 50 ? '20' : '5', i === 50 ? { flag: 'high' } : {}), // prettier-ignore
     );
-    const { spots } = layoutOf(many);
+    const { spots } = trendLayout(many);
     expect(spots).toHaveLength(100);
     expect(spots.filter((s) => s.label).length).toBeLessThan(13);
     // The newest and the high one are always there.
     expect(spots[99]?.label).toBe(true);
     expect(spots[50]?.label).toBe(true);
-    const stepped = layoutOf([
+    const stepped = trendLayout([
       point(1, '2030-01-01', '5'),
       point(2, '2030-01-11', '5', { changed: ['range'], range: range('4.0', null) }),
       point(3, '2030-01-21', '5', { changed: ['range'], range: null, flag: null }),
@@ -118,10 +124,10 @@ describe('where everything goes', () => {
   });
 
   it('puts one result in the middle, and two at the same minute next to nothing', () => {
-    expect(layoutOf([point(1, '2030-01-01', '0', { range: null, flag: null })]).spots[0]?.x).toBe(WIDTH / 2); // prettier-ignore
-    const same = layoutOf([point(1, '2030-01-01', '5'), point(2, '2030-01-01', '5')]);
+    expect(trendLayout([point(1, '2030-01-01', '0', { range: null, flag: null })]).spots[0]?.x).toBe(TREND_WIDTH / 2); // prettier-ignore
+    const same = trendLayout([point(1, '2030-01-01', '5'), point(2, '2030-01-01', '5')]);
     for (const s of same.spots) expect(Number.isFinite(s.x) && Number.isFinite(s.y)).toBe(true);
-    expect(layoutOf([]).spots).toEqual([]);
+    expect(trendLayout([]).spots).toEqual([]);
   });
 
   it('counts years back by the calendar', () => {
@@ -129,6 +135,11 @@ describe('where everything goes', () => {
     expect(yearsAgo(1, '2028-02-29')).toBe('2027-03-01');
   });
 });
+
+vi.mock('../src/features/trends/save-file.js', () => ({ saveFile: vi.fn() }));
+vi.mock('../src/features/trends/picture.js', () => ({
+  savePicture: vi.fn(() => Promise.resolve()),
+}));
 
 let api: FakeApi;
 let user: ReturnType<typeof userEvent.setup>;
@@ -295,6 +306,56 @@ describe('the Trends card (W-04, REQ-LAB-13)', () => {
     });
     expect(screen.queryByText('12 H')).toBeNull();
     expect(screen.queryByRole('option')).toBeNull();
+  });
+
+  it('makes the picture only once the export is recorded (REQ-LAB-14)', async () => {
+    inLabAs('pathologist');
+    has([{ ...number, results: 3 }]);
+    api.answer(getTrend, trend(number, three), `${PAGE}/trends/${NUM}`);
+    const path = `POST ${PAGE}/trends/${NUM}/export`;
+    api.on(path, problem('FORBIDDEN'));
+    open();
+    await screen.findByText('12 H');
+    const take = async () => {
+      await user.click(screen.getByRole('button', { name: 'Export' }));
+      await user.click(screen.getByRole('menuitem', { name: /^PNG image/ }));
+    };
+    await take();
+    await screen.findByRole('alert');
+    expect(savePicture).not.toHaveBeenCalled();
+    api.answer(exportTrend, { lab: 'Test Lab A', patientNumber: 'TST-0001', exported: { date: '2030-01-09', time: '08:00' }, pdf: null }, `${PAGE}/trends/${NUM}/export`); // prettier-ignore
+    // Behind the table the chart is still there to draw.
+    await user.click(screen.getByRole('button', { name: 'Show as table' }));
+    await take();
+    await waitFor(() => {
+      expect(savePicture).toHaveBeenCalledTimes(1);
+    });
+    expect(api.calls(path).map((c) => c.body)).toEqual(Array(2).fill({ format: 'png', from: null })); // prettier-ignore
+    const [chart, words, file] = vi.mocked(savePicture).mock.calls[0] ?? [];
+    expect(chart?.textContent).toContain('12 H');
+    expect(words).toEqual({
+      head: ['Test Lab A', 'Synthetic test 1, g/L · 1 Jan 2028 to 1 Jan 2030'],
+      foot: 'Patient ID TST-0001 · Exported 9 Jan 2030, 08:00',
+    });
+    expect(file).toBe('TST-0001-TST-1-trend.png');
+  });
+
+  it('saves the PDF the API made, of a test without a line too', async () => {
+    inLabAs('pathologist');
+    has([{ ...binary, results: 1 }]);
+    const yes = point(4, '2030-01-02', 'positive', { kind: 'binary', unit: null, flag: null, range: null }); // prettier-ignore
+    api.answer(getTrend, trend(binary, [yes]), `${PAGE}/trends/${BIN}`);
+    api.answer(exportTrend, { lab: 'Test Lab A', patientNumber: 'TST-0001', exported: { date: '2030-01-09', time: '08:00' }, pdf: btoa('%PDF-synthetic') }, `${PAGE}/trends/${BIN}/export`); // prettier-ignore
+    open();
+    await user.click(await screen.findByRole('button', { name: 'Export' }));
+    expect(screen.queryByRole('menuitem', { name: 'PNG image' })).toBeNull();
+    await user.click(screen.getByRole('menuitem', { name: 'PDF, A4' }));
+    await waitFor(() => {
+      expect(saveFile).toHaveBeenCalledTimes(1);
+    });
+    const [file, name] = vi.mocked(saveFile).mock.calls[0] ?? [];
+    expect([file?.type, file?.size, name]).toEqual(['application/pdf', 14, 'TST-0001-TST-2-trend.pdf']); // prettier-ignore
+    expect(api.calls(`POST ${PAGE}/trends/${BIN}/export`).map((c) => c.body)).toEqual([{ format: 'pdf', from: null }]); // prettier-ignore
   });
 
   it('is never there for the front desk or Finance (REQ-ACC-23)', async () => {

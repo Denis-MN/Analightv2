@@ -55,6 +55,25 @@ export async function patientTests(
   return found.map((r) => r['test'] as TrendTest & { results: number });
 }
 
+/** What an export says about where it comes from. null: no such patient. */
+export async function exportFacts(tx: TenantDb, patientId: string) {
+  const [r] = await rows(
+    tx,
+    sql`SELECT t.name, t.status, p.patient_number,
+               to_char(now() AT TIME ZONE t.timezone, 'YYYY-MM-DD') AS today,
+               to_char(now() AT TIME ZONE t.timezone, 'HH24:MI') AS now
+          FROM app.patients p JOIN app.tenants t ON t.id = p.tenant_id
+         WHERE p.id = ${patientId}`,
+  );
+  if (!r) return null;
+  return {
+    lab: r['name'] as string,
+    active: r['status'] === 'active',
+    patientNumber: r['patient_number'] as string,
+    exported: { date: r['today'] as string, time: r['now'] as string },
+  };
+}
+
 /** Newest first, most + 1 at most. */
 export async function trend(
   tx: TenantDb,

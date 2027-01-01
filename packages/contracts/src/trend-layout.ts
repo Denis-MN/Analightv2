@@ -1,9 +1,13 @@
-// Where everything of a trend chart goes (W-04). REQ-LAB-13. No React and no colours, so it
-// can be tested by itself.
-import type { TrendPoint } from '../../shared/data/trends.js';
+// Where everything of a trend chart goes, on screen (W-04) and on paper. REQ-LAB-13,
+// REQ-LAB-14. No React and no colours, so both draw the same chart.
+import type { ResponseOf } from './routes.js';
+import type { getTrend } from './trends.js';
 
-export const WIDTH = 760;
-export const HEIGHT = 280;
+export type TrendPoint = ResponseOf<typeof getTrend>['points'][number];
+
+export const TREND_WIDTH = 760;
+export const TREND_HEIGHT = 280;
+const [WIDTH, HEIGHT] = [TREND_WIDTH, TREND_HEIGHT];
 const LEFT = 36;
 const RIGHT = WIDTH - 36;
 const TOP = 64;
@@ -11,33 +15,35 @@ const BOTTOM = HEIGHT - 40;
 /** Room one value, or one date, needs. */
 const LABEL = 64;
 
-export interface Spot {
+export interface TrendSpot {
   readonly point: TrendPoint;
   readonly x: number;
   readonly y: number;
   /** Too close to another one: its value is in the table, and on the point itself. */
   readonly label: boolean;
+  /** The line comes down to it, so its value goes under it. */
+  readonly below: boolean;
   readonly day: boolean;
 }
-export interface Band {
+export interface TrendBand {
   readonly x: number;
   readonly width: number;
   readonly y: number;
   readonly height: number;
   readonly range: NonNullable<TrendPoint['range']>;
 }
-export interface Chart {
-  readonly spots: readonly Spot[];
+export interface TrendLayout {
+  readonly spots: readonly TrendSpot[];
   /** One for each unit: a line never joins two units. */
   readonly lines: readonly string[];
-  readonly bands: readonly Band[];
+  readonly bands: readonly TrendBand[];
   readonly changes: readonly { readonly x: number; readonly point: TrendPoint }[];
 }
 
 /** Numbers only, from the first to the last. Anything else is a row of results. */
-export const isNumbers = (points: readonly TrendPoint[]): boolean =>
+export const trendIsNumbers = (points: readonly TrendPoint[]): boolean =>
   points.every((p) => p.kind === 'number');
-export const isOut = (p: TrendPoint): boolean => p.flag !== null && p.flag !== 'normal';
+export const trendIsOut = (p: TrendPoint): boolean => p.flag !== null && p.flag !== 'normal';
 
 const at = ({ collected: c }: TrendPoint): number => Date.parse(`${c.date}T${c.time}:00Z`);
 const limitsOf = (p: TrendPoint): readonly number[] =>
@@ -53,7 +59,7 @@ function roomy(order: readonly number[], xs: readonly number[]): ReadonlySet<num
   return new Set(taken);
 }
 
-export function layoutOf(points: readonly TrendPoint[]): Chart {
+export function trendLayout(points: readonly TrendPoint[]): TrendLayout {
   const times = points.map(at);
   const first = times[0] ?? 0;
   const span = (times.at(-1) ?? 0) - first;
@@ -95,18 +101,28 @@ export function layoutOf(points: readonly TrendPoint[]): Chart {
 
   const indexes = points.map((_, i) => i);
   const newestFirst = [...indexes].reverse();
-  const out = (i: number): boolean => points.slice(i, i + 1).some(isOut);
+  const out = (i: number): boolean => points.slice(i, i + 1).some(trendIsOut);
   // The newest, then high and low ones, then the rest.
   const values = roomy(
     [...newestFirst.slice(0, 1), ...newestFirst.filter(out), ...newestFirst],
     xs,
   );
+  const ys = points.map((p, i) => yOf(i, Number(p.value)));
+  /** Lower than what its line joins it to. Down the page is a larger y. */
+  const isLow = (i: number): boolean => {
+    const joined = [
+      ...(points[i]?.changed.includes('unit') ? [] : ys.slice(Math.max(i - 1, 0), i)),
+      ...(points[i + 1]?.changed.includes('unit') ? [] : ys.slice(i + 1, i + 2)),
+    ];
+    return joined.length > 0 && joined.every((y) => y < (ys[i] ?? 0));
+  };
   const days = roomy([...newestFirst.slice(0, 1), 0, ...newestFirst], xs);
   return {
     spots: points.map((point, i) => ({
       point,
       x: xs[i] ?? 0,
-      y: yOf(i, Number(point.value)),
+      y: ys[i] ?? 0,
+      below: isLow(i),
       label: values.has(i),
       day: days.has(i),
     })),

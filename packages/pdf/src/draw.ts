@@ -43,6 +43,17 @@ export type Mark =
       readonly h: number;
     }
   | {
+      /** A line through points, "M0 0L10 10". */
+      readonly kind: 'line';
+      readonly d: string;
+      readonly x: number;
+      readonly y: number;
+      readonly scale: number;
+      readonly color: string;
+      readonly thick: number;
+      readonly dash?: number;
+    }
+  | {
       readonly kind: 'shape';
       readonly d: string;
       readonly x: number;
@@ -167,6 +178,12 @@ export async function drawPdf(pages: readonly Page[], options: PdfOptions): Prom
           doc.image(picture as never, mark.x, mark.y, { width: mark.w, height: mark.h });
           break;
         }
+        case 'line':
+          doc.translate(mark.x, mark.y).scale(mark.scale);
+          doc.path(mark.d).lineWidth(mark.thick / mark.scale);
+          if (mark.dash !== undefined) doc.dash(mark.dash, { space: mark.dash });
+          doc.stroke(mark.color);
+          break;
         case 'shape':
           doc.translate(mark.x, mark.y).scale(mark.scale);
           doc.path(mark.d).fill(mark.fill);

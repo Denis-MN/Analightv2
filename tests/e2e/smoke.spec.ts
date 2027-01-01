@@ -831,6 +831,19 @@ test('the visit has its report, and anyone can check it (REQ-REP-04, REQ-REP-06)
   await adminPage.getByRole('link', { name: 'Test Patient', exact: true }).first().click();
   // The amended result is the one in the trend (REQ-LAB-13).
   await expect(adminPage.getByRole('img', { name: /^Synthetic test, \d+ results?/ })).toContainText('14.5'); // prettier-ignore
+  await adminPage.getByRole('button', { name: 'Export' }).click();
+  const [picture] = await Promise.all([
+    adminPage.waitForEvent('download'),
+    adminPage.getByRole('menuitem', { name: /^PNG image/ }).click(),
+  ]);
+  // The patient ID, never the name (REQ-LAB-14).
+  expect(picture.suggestedFilename()).toMatch(/^[A-Z0-9-]+-trend\.png$/);
+  await adminPage.getByRole('button', { name: 'Export' }).click();
+  const [paper] = await Promise.all([
+    adminPage.waitForEvent('download'),
+    adminPage.getByRole('menuitem', { name: 'PDF, A4' }).click(),
+  ]);
+  expect(paper.suggestedFilename()).toMatch(/^[A-Z0-9-]+-trend\.pdf$/);
   await fitsPhones();
   await adminPage.getByRole('link', { name: /^VIS-/ }).first().click();
   const report = adminPage.locator('section', {

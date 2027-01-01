@@ -278,8 +278,15 @@ export function runningHead(s: Sheet, r: Paper, page: number, pages: number): Bl
   };
 }
 
-export function foot(s: Sheet, r: Paper, page: number, pages: number): Mark[] {
-  const y = FOOT - 14;
+/** up: room for something below it. */
+export function foot(
+  s: Sheet,
+  r: Pick<Paper, 'number'>,
+  page: number,
+  pages: number,
+  up = 0,
+): Mark[] {
+  const y = FOOT - 14 - up;
   const mark = (11 / WORDMARK.height) * WORDMARK.scale;
   const wide = (11 / WORDMARK.height) * WORDMARK.width;
   const left = SIDE + WIDE - wide;

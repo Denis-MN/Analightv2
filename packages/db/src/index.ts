@@ -71,7 +71,7 @@ export * as designatedDoctor from './settings/doctor.js';
 export type { DesignatedDoctor } from './settings/doctor.js';
 export { nextNumber, type NumberKind } from './settings/numbers.js';
 export type { PageState, PaymentValues, SecurityValues } from './settings/store.js';
-export { recordRead, type ReadEvent } from './audit/store.js';
+export { exportWait, recordExport, recordRead, type ReadEvent } from './audit/store.js';
 export * as bookings from './bookings/store.js';
 export * as billing from './billing/store.js';
 export * as providerActivity from './billing/provider-activity.js';

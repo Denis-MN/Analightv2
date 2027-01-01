@@ -1,8 +1,9 @@
 // Numbers as a line with the reference range behind it (W-04). REQ-LAB-13.
+import { TREND_HEIGHT, TREND_WIDTH, trendIsOut, trendLayout } from '@labflow/contracts';
+import type { Ref } from 'react';
 import { limitsLabel, valueLabel } from '../../shared/data/results.js';
 import type { Trend, TrendPoint } from '../../shared/data/trends.js';
 import { dayOf } from '../../shared/lib/labels.js';
-import { HEIGHT, isOut, layoutOf, WIDTH } from './layout.js';
 
 const LETTER = {
   critical_low: ' critical L',
@@ -15,17 +16,24 @@ const letterOf = ({ flag }: TrendPoint): string => (flag === null ? '' : LETTER[
 export const changeLabel = ({ changed, collected }: TrendPoint): string =>
   `${changed.length === 2 ? 'Unit and range' : changed[0] === 'unit' ? 'Unit' : 'Range'} changed ${dayOf(collected.date)}`;
 
-export function TrendChart({ trend: { test, points } }: { readonly trend: Trend }) {
-  const { spots, lines, bands, changes } = layoutOf(points);
+export function TrendChart({
+  trend: { test, points },
+  chartRef,
+}: {
+  readonly trend: Trend;
+  readonly chartRef?: Ref<SVGSVGElement>;
+}) {
+  const { spots, lines, bands, changes } = trendLayout(points);
   const ends = [points[0], points.at(-1)].flatMap((p) => (p ? [dayOf(p.collected.date)] : []));
-  const out = points.filter(isOut).length;
+  const out = points.filter(trendIsOut).length;
   return (
     <div className="flex flex-col gap-3">
       <div className="overflow-x-auto">
         <svg
+          ref={chartRef}
           role="img"
           aria-label={`${test.name}, ${String(points.length)} ${points.length === 1 ? 'result' : 'results'}, ${[...new Set(ends)].join(' to ')}. ${String(out)} high or low. "Show as table" lists each one.`}
-          viewBox={`0 0 ${String(WIDTH)} ${String(HEIGHT)}`}
+          viewBox={`0 0 ${String(TREND_WIDTH)} ${String(TREND_HEIGHT)}`}
           className="text-small w-full min-w-[620px]"
         >
           {bands.map((b) => (
@@ -45,14 +53,14 @@ export function TrendChart({ trend: { test, points } }: { readonly trend: Trend 
             </g>
           ))}
           {changes.map((c, i) => {
-            const before = c.x > WIDTH / 2;
+            const before = c.x > TREND_WIDTH / 2;
             return (
               <g key={c.x}>
                 <line
                   x1={c.x}
                   x2={c.x}
                   y1={8}
-                  y2={HEIGHT - 32}
+                  y2={TREND_HEIGHT - 32}
                   strokeWidth={1.5}
                   strokeDasharray="5 4"
                   className="stroke-accent"
@@ -77,7 +85,7 @@ export function TrendChart({ trend: { test, points } }: { readonly trend: Trend 
                 cx={s.x}
                 cy={s.y}
                 r={4.5}
-                className={isOut(s.point) ? 'fill-danger' : 'fill-primary'}
+                className={trendIsOut(s.point) ? 'fill-danger' : 'fill-primary'}
               >
                 <title>
                   {`${dayOf(s.point.collected.date)}: ${valueLabel(s.point.value, s.point.kind, s.point.unit)}${letterOf(s.point)}`}
@@ -86,15 +94,15 @@ export function TrendChart({ trend: { test, points } }: { readonly trend: Trend 
               {s.label && (
                 <text
                   x={s.x}
-                  y={s.y - 11}
-                  className={`font-medium ${isOut(s.point) ? 'fill-danger' : 'fill-ink'}`}
+                  y={s.below ? s.y + 20 : s.y - 11}
+                  className={`font-medium ${trendIsOut(s.point) ? 'fill-danger' : 'fill-ink'}`}
                 >
                   {s.point.value}
                   {letterOf(s.point)}
                 </text>
               )}
               {s.day && (
-                <text x={s.x} y={HEIGHT - 12} className="fill-muted">
+                <text x={s.x} y={TREND_HEIGHT - 12} className="fill-muted">
                   {dayOf(s.point.collected.date)}
                 </text>
               )}
