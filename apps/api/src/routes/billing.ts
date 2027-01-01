@@ -66,6 +66,7 @@ const REFUSED: Readonly<Record<billing.BillingRefusal, ErrorCode | FieldError>> 
   missing: 'NOT_FOUND',
   cancelled: 'INVOICE_STATE_CONFLICT',
   paid: 'INVOICE_PAID',
+  billed: 'INVOICE_BILLED',
   on_credit: 'INVOICE_ON_CREDIT',
   voided: 'PAYMENT_VOIDED',
   over_balance: wrong('amount', 'over_balance', "That's more than the balance due."),

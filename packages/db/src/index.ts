@@ -74,6 +74,7 @@ export type { PageState, PaymentValues, SecurityValues } from './settings/store.
 export { recordRead, type ReadEvent } from './audit/store.js';
 export * as bookings from './bookings/store.js';
 export * as billing from './billing/store.js';
+export * as providerInvoices from './billing/provider-invoices.js';
 export * as moneyCheck from './billing/money-check.js';
 export * as invoiceDocuments from './billing/documents.js';
 export * as visits from './visits/store.js';

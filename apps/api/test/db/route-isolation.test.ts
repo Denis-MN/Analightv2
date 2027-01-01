@@ -273,6 +273,23 @@ const RECORDS: Readonly<Record<string, (lab: string, route: string) => Promise<s
     );
     return String(invoice?.['id']);
   },
+  providerInvoiceId: async (lab, route) => {
+    const invoiceId = await RECORDS['invoiceId']?.(lab, route);
+    const providerId = await RECORDS['providerId']?.(lab, route);
+    const moved = await ask('PUT', `/labs/${lab}/invoices/${String(invoiceId)}/payer`, {
+      payment: { mode: 'credit', providerId, memberNumber: null, keepFromRequester: false },
+      reason: 'Synthetic',
+    });
+    expect(moved.statusCode, moved.body).toBe(204);
+    const [invoice] = await asOwner(
+      lab,
+      sql`SELECT total::text FROM app.invoices WHERE id = ${invoiceId}`,
+    );
+    const body = { providerId, invoiceIds: [invoiceId], expectedTotal: invoice?.['total'] };
+    const r = await ask('POST', `/labs/${lab}/provider-invoices`, body, true);
+    expect(r.statusCode, r.body).toBe(201);
+    return r.json<{ id: string }>().id;
+  },
   // Of the invoice made just before it, which is the lab's newest.
   lineId: async (lab) => {
     const [newest] = await asOwner(
@@ -423,6 +440,7 @@ const BODIES: Record<string, object> = {
   recordPayment: PAID,
   voidPayment: { reason: 'Synthetic reason' },
   cancelInvoice: { reason: 'Synthetic reason' },
+  cancelProviderInvoice: { reason: 'Synthetic reason' },
   eraseRequestForm: { reason: 'Synthetic reason' },
   setResult: { version: 0, value: '5', note: null, confirmed: false },
   amendResult: { version: 1, value: '6', note: null, reason: 'Synthetic', confirmed: false },
@@ -488,6 +506,8 @@ async function everythingIn(lab: string): Promise<unknown> {
     'app.invoice_documents',
     'app.visit_payer_changes',
     'app.daily_money_emails',
+    'app.provider_invoices',
+    'app.provider_invoice_items',
     'app.visit_request_forms',
     'app.result_versions',
     'app.result_approvals',

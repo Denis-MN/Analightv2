@@ -403,6 +403,10 @@ const PAST_WORKLIST = 'read.list_past_worklist';
 const SEARCHED_REPORTS = 'read.search_reports';
 /** So does the invoice list (security/54). */
 const SEARCHED_INVOICES = 'read.search_invoices';
+/** So do a provider's visits to bill, and a provider invoice (security/60). */
+const BILLABLE = 'read.list_billable_patients';
+const PROVIDER_INVOICE = 'read.provider_invoice_patients';
+const COUNTED_INVOICE = 'read.provider_invoice_counted';
 const LIMIT_REACHED = 'read.patient_limit_reached';
 
 /** A look that shows nobody counts as one. The query below says the same. */
@@ -430,7 +434,7 @@ export async function shownLastHour(
          WHERE e.entity_type = 'lab' AND e.entity_id = app.current_tenant_id()
            AND e.occurred_at > now() - interval '1 hour'
            AND e.action IN (${SEARCHED}, ${PAST_BOOKINGS}, ${PAST_WORKLIST}, ${SEARCHED_REPORTS},
-                            ${SEARCHED_INVOICES})
+                            ${SEARCHED_INVOICES}, ${BILLABLE}, ${PROVIDER_INVOICE})
            AND e.actor_user_id = app.current_user_id()`,
   );
   return {
@@ -473,6 +477,40 @@ export const recordInvoiceSearch = (
     entityId: labId,
     counts: seen,
   });
+
+/** How many patients a provider's visits to bill showed (security/60). */
+export const recordBillable = (tx: TenantDb, labId: string, shown: number) =>
+  recordRead(tx, { action: BILLABLE, entityType: 'lab', entityId: labId, counts: { shown } });
+
+/** This person already opened it in the last hour, and it counted then (security/60). */
+export async function providerInvoiceCounted(tx: TenantDb, id: string): Promise<boolean> {
+  const found = await rows(
+    tx,
+    sql`SELECT 1 FROM audit.audit_events e
+         WHERE e.entity_type = 'provider_invoice' AND e.entity_id = ${id}
+           AND e.occurred_at > now() - interval '1 hour'
+           AND e.action = ${COUNTED_INVOICE} AND e.actor_user_id = app.current_user_id()
+         LIMIT 1`,
+  );
+  return found.length > 0;
+}
+
+/** How many patients it showed, and that this one counted. Opening it again is free for an hour. */
+export async function recordProviderInvoice(
+  tx: TenantDb,
+  labId: string,
+  id: string,
+  shown: number,
+): Promise<void> {
+  const entityType = 'provider_invoice';
+  await recordRead(tx, { action: COUNTED_INVOICE, entityType, entityId: id });
+  await recordRead(tx, {
+    action: PROVIDER_INVOICE,
+    entityType: 'lab',
+    entityId: labId,
+    counts: { shown },
+  });
+}
 
 /**
  * That a list of bookings was opened and how many it showed (SEC-C-74). Only a
