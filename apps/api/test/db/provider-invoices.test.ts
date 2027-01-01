@@ -16,6 +16,7 @@ import {
   type getVisit,
   type listBillable,
   type listProviderPatients,
+  type listAllProviderInvoices,
   type listProviderInvoices,
   type ResponseOf,
   type searchInvoices,
@@ -94,8 +95,8 @@ async function withProvider() {
       expectedTotal: `${String(invoiceIds.length * 100)}.00`,
       ...more,
     }, sent); // prettier-ignore
-  const created = async (invoiceIds: string[]): Promise<string> => {
-    const r = await create(invoiceIds);
+  const created = async (invoiceIds: string[], more: object = {}): Promise<string> => {
+    const r = await create(invoiceIds, more);
     expect(r.statusCode, r.body).toBe(201);
     return r.json<{ id: string }>().id;
   };
@@ -341,6 +342,29 @@ describe('a visit on a provider invoice stands (REQ-PRV-04, W-15)', () => {
         (s: number[]) => s.join() === '201,409' || s.join() === '204,409',
       );
     }
+  });
+
+  it('is in the list of every provider, and in the invoice list while it is live (W-14)', async () => {
+    const t = await withProvider();
+    const other = await t.addProvider('Test Provider 2');
+    const [a, b] = [await t.visit(), await t.visit(0, other)];
+    const first = await t.created([a.invoiceId]);
+    const second = await t.created([b.invoiceId], { providerId: other });
+    const all = async (as = t.finance) => call(as, 'GET', t.at('provider-invoices'));
+    const { data, more } = (await all()).json<ResponseOf<typeof listAllProviderInvoices>>();
+    expect(more).toBe(false);
+    expect(data.map((p) => [p.id, p.provider])).toEqual([
+      [second, { id: other, name: 'Test Provider 2' }],
+      [first, { id: t.providerId, name: 'Test Provider 1' }],
+    ]);
+    expect((await all(await join(t.lab, 'pathologist'))).statusCode).toBe(403);
+    const on = async () => {
+      const r = await call(t.finance, 'POST', t.at('invoices/search'), { providerId: other });
+      return r.json<ResponseOf<typeof searchInvoices>>().data.map((n) => n.providerInvoice);
+    };
+    expect(await on()).toEqual([{ id: second, invoiceNumber: data[0]?.invoiceNumber }]);
+    expect((await t.cancel(second)).statusCode).toBe(204);
+    expect(await on()).toEqual([null]);
   });
 
   it('no longer counts as credit to bill in the invoice list', async () => {

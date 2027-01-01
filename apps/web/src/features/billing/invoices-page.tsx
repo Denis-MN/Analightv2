@@ -1,5 +1,4 @@
-// W-14: every patient invoice. REQ-FIN-01, REQ-FIN-02, REQ-FIN-03, SEC-B-06, SEC-C-51.
-// Provider invoices, and which one a credit visit is on, come with P1-13.
+// W-14: every patient invoice, and every provider invoice. REQ-FIN-01, REQ-FIN-02, REQ-FIN-03, SEC-B-06, SEC-C-51.
 import { INVOICE_STATUSES, INVOICES_PER_PAGE } from '@labflow/contracts';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -10,6 +9,7 @@ import {
   type InvoicesFound,
 } from '../../shared/data/billing.js';
 import { priceLabel, type ActiveLab } from '../../shared/data/catalogue.js';
+import { allProviderInvoicesQuery } from '../../shared/data/provider-billing.js';
 import { providersQuery } from '../../shared/data/providers.js';
 import { INVOICE_STATUS } from '../../shared/data/visits.js';
 import { FIRST_DAY, isDay } from '../../shared/lib/days.js';
@@ -19,7 +19,8 @@ import { actionError } from '../../shared/lib/step-up.js';
 import { Button, buttonClass } from '../../shared/ui/button.js';
 import { Field, SelectField } from '../../shared/ui/field.js';
 import { Tile } from '../../shared/ui/tile.js';
-import { Badge, ErrorNote, textLink } from '../../shared/ui/surface.js';
+import { Badge, ErrorNote, textLink, WarnNote } from '../../shared/ui/surface.js';
+import { ProviderInvoiceList } from './provider-invoice-list.js';
 
 type Row = InvoicesFound['data'][number];
 
@@ -33,8 +34,87 @@ const WHEN = [
 ];
 const NONE = { typed: '', status: '', payment: '', provider: '', when: '', from: '', to: '' };
 
+const KINDS = [
+  { key: 'patient', label: 'Patient invoices' },
+  { key: 'provider', label: 'Provider invoices' },
+] as const;
+
 export function InvoicesPage({ active }: { readonly active: ActiveLab }) {
   useTitle('Invoices');
+  const [kind, setKind] = useState<(typeof KINDS)[number]['key']>('patient');
+  return (
+    <>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-h1">Invoices</h1>
+          <p className="text-muted">
+            {kind === 'patient'
+              ? 'Every patient invoice. Invoices are made when tests are ordered.'
+              : 'Every invoice to a provider, newest first.'}
+          </p>
+        </div>
+        {active.permissions.includes('providers.read') && (
+          <div role="group" aria-label="Show" className="flex flex-wrap gap-2">
+            {KINDS.map((k) => (
+              <button
+                key={k.key}
+                type="button"
+                aria-pressed={kind === k.key}
+                onClick={() => {
+                  setKind(k.key);
+                }}
+                className="rounded-full border border-line-strong bg-surface px-3 py-1.5 font-medium hover:bg-sunken aria-pressed:border-primary aria-pressed:bg-primary-subtle aria-pressed:text-primary-strong"
+              >
+                {k.label}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      {kind === 'patient' ? <PatientInvoices active={active} /> : <ToProviders active={active} />}
+    </>
+  );
+}
+
+function ToProviders({ active: { lab } }: { readonly active: ActiveLab }) {
+  const { data, error, refetch } = useQuery(allProviderInvoicesQuery(lab.id));
+  if (error) {
+    return (
+      <>
+        <ErrorNote>{actionError(error)}</ErrorNote>
+        <Button className="self-start" onClick={() => void refetch()}>
+          Try again
+        </Button>
+      </>
+    );
+  }
+  return (
+    <section
+      aria-label="Provider invoices"
+      className="flex flex-col gap-4 rounded-lg border border-line bg-surface p-6 shadow-sm"
+    >
+      {data === undefined ? (
+        <p role="status" className="text-muted">
+          Loading invoices…
+        </p>
+      ) : data.data.length === 0 ? (
+        <p role="status">No provider invoices yet. Make one on the page of a provider.</p>
+      ) : (
+        <>
+          {data.more && (
+            <WarnNote>
+              Only the last {data.data.length} are here. Older ones are on the page of each
+              provider.
+            </WarnNote>
+          )}
+          <ProviderInvoiceList labSlug={lab.slug} rows={data.data} />
+        </>
+      )}
+    </section>
+  );
+}
+
+function PatientInvoices({ active }: { readonly active: ActiveLab }) {
   const { lab, permissions } = active;
   const cleared = useCleared();
   const [form, setForm] = useState(NONE);
@@ -69,12 +149,6 @@ export function InvoicesPage({ active }: { readonly active: ActiveLab }) {
   const filtered = Object.values(form).some((v) => v !== '');
   return (
     <>
-      <div>
-        <h1 className="text-h1">Invoices</h1>
-        <p className="text-muted">
-          Every patient invoice. Invoices are made when tests are ordered.
-        </p>
-      </div>
       <section
         aria-label="Find invoices"
         className="flex flex-wrap items-end gap-5 rounded-lg border border-line bg-surface p-6 shadow-sm"
@@ -348,7 +422,11 @@ function InvoiceTable({ rows, labSlug }: ListProps) {
                       <strong>Credit</strong> · {n.billTo.name}
                     </span>
                     {n.status !== 'cancelled' && (
-                      <span className="text-small text-muted">Not on a provider invoice yet</span>
+                      <span className="text-small text-muted">
+                        {n.providerInvoice === null
+                          ? 'Not on a provider invoice yet'
+                          : `On ${n.providerInvoice.invoiceNumber}`}
+                      </span>
                     )}
                   </>
                 )}

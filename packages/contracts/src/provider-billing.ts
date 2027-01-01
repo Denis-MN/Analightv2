@@ -221,6 +221,21 @@ export const listProviderInvoices = defineRoute({
   response: z.strictObject({ data: z.array(z.strictObject(row)) }),
 });
 
+export const listAllProviderInvoices = defineRoute({
+  id: 'listAllProviderInvoices',
+  method: 'GET',
+  path: '/labs/:labId/provider-invoices',
+  summary:
+    'The invoices of every provider, newest first, the last 500 (W-14). more: there are older ones, on the page of each provider. No patient is in it.',
+  access: reads,
+  response: z.strictObject({
+    data: z.array(
+      z.strictObject({ ...row, provider: z.strictObject({ id: z.uuid(), name: z.string() }) }),
+    ),
+    more: z.boolean(),
+  }),
+});
+
 export const getProviderInvoice = defineRoute({
   id: 'getProviderInvoice',
   method: 'GET',
@@ -420,6 +435,7 @@ export const PROVIDER_BILLING_ROUTES = [
   listBillable,
   createProviderInvoice,
   listProviderInvoices,
+  listAllProviderInvoices,
   getProviderInvoice,
   downloadProviderInvoice,
   getProviderBalances,

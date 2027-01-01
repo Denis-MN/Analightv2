@@ -193,6 +193,7 @@ export interface InvoiceRow {
     readonly fullName: string;
   };
   readonly billTo: { readonly providerId: string; readonly name: string } | null;
+  readonly providerInvoice: { readonly id: string; readonly invoiceNumber: string } | null;
   readonly issueDate: string;
   readonly total: string;
   readonly balance: string;
@@ -240,7 +241,8 @@ export async function searchInvoices(
   // OFFSET 0: the day is worked out once, not for every invoice. Five times faster (REQ-NFR-01).
   const matches = sql`
     SELECT n.id, n.invoice_number, n.issue_date, n.created_at, n.total, n.amount_paid,
-           n.payment_mode, n.bill_to_provider_id, i.id IS NOT NULL AS billed, p.id AS patient_id, p.patient_number, p.full_name,
+           n.payment_mode, n.bill_to_provider_id, i.id IS NOT NULL AS billed,
+           i.provider_invoice_id, p.id AS patient_id, p.patient_number, p.full_name,
            app.invoice_status(n, t.today) AS status,
            CASE WHEN n.cancelled_at IS NULL THEN n.total - n.amount_paid ELSE 0 END AS balance
       FROM (SELECT app.lab_today(app.current_tenant_id()) AS today OFFSET 0) t
@@ -272,10 +274,13 @@ export async function searchInvoices(
                    'patientNumber', f.patient_number, 'fullName', f.full_name),
                  'billTo', CASE WHEN b.id IS NOT NULL THEN
                    jsonb_build_object('providerId', b.id, 'name', b.name) END,
+                 'providerInvoice', CASE WHEN o.id IS NOT NULL THEN
+                   jsonb_build_object('id', o.id, 'invoiceNumber', o.invoice_number) END,
                  'issueDate', f.issue_date, 'total', f.total::text,
                  'balance', f.balance::numeric(14, 2)::text) AS invoice
           FROM (${matches}) f
           LEFT JOIN app.providers b ON b.id = f.bill_to_provider_id
+          LEFT JOIN app.provider_invoices o ON o.id = f.provider_invoice_id
          WHERE ${only}
          ORDER BY f.issue_date DESC, f.created_at DESC, f.id
          LIMIT ${perPage} OFFSET ${(search.page - 1) * perPage}`,
