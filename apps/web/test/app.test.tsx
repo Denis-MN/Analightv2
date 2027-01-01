@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // The web shell end to end against a fake API: sign in, picker, switcher, lock.
 // REQ-TEN-02, ACC-04, ACC-05, ACC-12, ACC-14, ACC-15, ACC-18.
-import { labContext } from '@labflow/contracts';
+import { getMoneyCheck, labContext, type AnswerOf, type Permission } from '@labflow/contracts';
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -77,7 +77,9 @@ describe('sign in (P-06)', () => {
       return { body: { next: 'done', csrfToken: 'csrf-signed-in' } };
     });
     await typeSignIn(user);
-    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeTruthy();
+    expect(
+      await screen.findByRole('heading', { name: /^Good (morning|afternoon|evening), / }),
+    ).toBeTruthy();
     expect(router.state.location.pathname).toBe('/l/test-lab-b/dashboard');
     const sent = api.calls(loginPath)[0];
     expect(sent?.headers['X-CSRF-Token'] ?? sent?.headers['x-csrf-token']).toBe('csrf-signed-out');
@@ -132,7 +134,9 @@ describe('sign in (P-06)', () => {
       return { body: { next: 'done', csrfToken: 'csrf-2', codesLeft: 7 } };
     });
     await user.click(screen.getByRole('button', { name: 'Verify' }));
-    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeTruthy();
+    expect(
+      await screen.findByRole('heading', { name: /^Good (morning|afternoon|evening), / }),
+    ).toBeTruthy();
     expect(api.calls('POST /auth/mfa/verify').at(-1)?.body).toEqual({ backupCode: 'TEST-CODE' });
   });
 
@@ -153,7 +157,9 @@ describe('choosing a lab (S-03, S-04)', () => {
     withLabs(api, labA);
     signedIn();
     const router = open('/labs');
-    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeTruthy();
+    expect(
+      await screen.findByRole('heading', { name: /^Good (morning|afternoon|evening), / }),
+    ).toBeTruthy();
     expect(router.state.location.pathname).toBe('/l/test-lab-a/dashboard');
     expect(screen.queryByRole('button', { name: /Switch lab/ })).toBeNull();
   });
@@ -181,12 +187,12 @@ describe('choosing a lab (S-03, S-04)', () => {
     withLabs(api, labA);
     signedIn();
     open('/labs');
-    await screen.findByRole('heading', { name: 'Dashboard' });
+    await screen.findByRole('heading', { name: /^Good (morning|afternoon|evening), / });
     expect(localStorage.getItem('labflow.lastLab')).toBe(LAB_A);
     cleanup();
     api.on('GET /me', { body: meAs('active', true) });
     open('/labs');
-    await screen.findByRole('heading', { name: 'Dashboard' });
+    await screen.findByRole('heading', { name: /^Good (morning|afternoon|evening), / });
     expect(localStorage.length).toBe(0);
   });
 });
@@ -205,7 +211,7 @@ describe('inside a lab (S-01, S-02)', () => {
     withLabs(api, labA, labB);
     signedIn();
     const router = open('/l/test-lab-a/dashboard');
-    await screen.findByRole('heading', { name: 'Dashboard' });
+    await screen.findByRole('heading', { name: /^Good (morning|afternoon|evening), / });
     client.setQueryData(['lab', LAB_A, 'patients'], ['Test Patient 1']);
     await user.click(screen.getByRole('button', { name: /Switch lab/ }));
     await user.click(await screen.findByRole('menuitem', { name: /Test Lab B/ }));
@@ -312,7 +318,9 @@ describe('two-step setup (O-07)', () => {
     expect(done.disabled).toBe(true);
     await user.click(screen.getByLabelText("I've saved them somewhere safe"));
     await user.click(done);
-    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeTruthy();
+    expect(
+      await screen.findByRole('heading', { name: /^Good (morning|afternoon|evening), / }),
+    ).toBeTruthy();
     expect(api.calls('POST /auth/mfa/enroll')).toHaveLength(1);
   });
 });
@@ -326,7 +334,7 @@ describe('lock and idle (S-06, REQ-ACC-18)', () => {
       return { status: 204 };
     });
     const router = open('/l/test-lab-a/dashboard');
-    await screen.findByRole('heading', { name: 'Dashboard' });
+    await screen.findByRole('heading', { name: /^Good (morning|afternoon|evening), / });
     return router;
   };
 
@@ -336,8 +344,12 @@ describe('lock and idle (S-06, REQ-ACC-18)', () => {
     await user.click(screen.getByRole('button', { name: 'Lock screen' }));
     expect(await screen.findByRole('dialog', { name: 'Locked' })).toBeTruthy();
     // Hidden from people and screen readers, but still there.
-    expect(screen.queryByRole('heading', { name: 'Dashboard' })).toBeNull();
-    expect(screen.getByRole('heading', { name: 'Dashboard', hidden: true })).toBeTruthy();
+    expect(
+      screen.queryByRole('heading', { name: /^Good (morning|afternoon|evening), / }),
+    ).toBeNull();
+    expect(
+      screen.getByRole('heading', { name: /^Good (morning|afternoon|evening), /, hidden: true }),
+    ).toBeTruthy();
     expect(screen.getByText(/Test Lab A · Test User was signed in/)).toBeTruthy();
     api.on('POST /auth/unlock', () => {
       signedIn();
@@ -345,7 +357,9 @@ describe('lock and idle (S-06, REQ-ACC-18)', () => {
     });
     await user.type(screen.getByLabelText('Password'), 'not a real one');
     await user.click(screen.getByRole('button', { name: 'Continue as Test' }));
-    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeTruthy();
+    expect(
+      await screen.findByRole('heading', { name: /^Good (morning|afternoon|evening), / }),
+    ).toBeTruthy();
     await waitFor(() => {
       expect(api.calls('GET /me').length).toBeGreaterThan(1);
     });
@@ -416,7 +430,7 @@ describe('lock and idle (S-06, REQ-ACC-18)', () => {
     signedIn();
     api.on('POST /auth/lock', { status: 204 });
     open('/l/test-lab-a/dashboard');
-    await screen.findByRole('heading', { name: 'Dashboard' });
+    await screen.findByRole('heading', { name: /^Good (morning|afternoon|evening), / });
     await act(() => vi.advanceTimersByTimeAsync(3 * 60_000 + 2_000));
     expect(screen.getByRole('alertdialog', { name: 'Still there?' })).toBeTruthy();
     await act(() => vi.advanceTimersByTimeAsync(2 * 60_000));
@@ -426,8 +440,9 @@ describe('lock and idle (S-06, REQ-ACC-18)', () => {
   it('stays open when asked to, and tells the API', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     await inLab();
-    const before = api.calls('GET /me').length;
     await act(() => vi.advanceTimersByTimeAsync(13 * 60_000 + 2_000));
+    // From here: a part of the page that came late may have asked once more before.
+    const before = api.calls('GET /me').length;
     act(() => {
       screen.getByRole('button', { name: 'Stay signed in' }).click();
     });
@@ -465,5 +480,83 @@ describe('signing out', () => {
     await user.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
     expect(await screen.findByText(/We couldn't sign you out/)).toBeTruthy();
     expect(router.state.location.pathname).toBe('/l/test-lab-a/dashboard');
+  });
+});
+
+describe("today's voids, write offs and cancellations (W-01, D-125)", () => {
+  const PATH = `/labs/${LAB_A}/money-check`;
+  const inLab = (...permissions: Permission[]) =>
+    withLabs(api, labA).answer(
+      labContext,
+      {
+        lab: { id: labA.id, slug: labA.slug, name: labA.name, status: labA.status },
+        membershipId: '00000000-0000-4000-8000-0000000000e1',
+        roles: labA.roles,
+        roleNames: labA.roleNames,
+        permissions: ['profile.self', ...permissions],
+        grantableRoles: [],
+        idleMinutes: 15,
+        approvalsOff: false,
+        lostDoctor: null,
+      },
+      `/labs/${LAB_A}/context`,
+    );
+  const none = { count: 0, total: '0.00', by: [] };
+  const check = (more: Partial<AnswerOf<typeof getMoneyCheck>> = {}) => ({
+    day: '2030-01-10',
+    today: '2030-01-10',
+    count: 5,
+    total: '2470.00',
+    kinds: [
+      { kind: 'voided_payment' as const, count: 2, total: '1500.00', by: ['Test User 1', 'Test User 2'] }, // prettier-ignore
+      { kind: 'written_off' as const, ...none },
+      { kind: 'cancelled_order' as const, ...none },
+      { kind: 'moved_to_credit' as const, count: 1, total: '250.00', by: ['Test User 1'] },
+      { kind: 'large_discount' as const, count: 1, total: '600.00', by: ['Test User 2'] },
+      { kind: 'changed_split' as const, count: 1, total: '120.00', by: ['Test User 1'] },
+    ],
+    ...more,
+  });
+
+  it('shows a Lab Admin what there was, how much, and who', async () => {
+    signedIn();
+    inLab('audit.read').answer(getMoneyCheck, check(), PATH);
+    open('/l/test-lab-a/dashboard');
+    expect(await screen.findByText('5 today')).toBeTruthy();
+    const rows = screen.getAllByRole('row').map((r) => r.textContent);
+    expect(rows).toEqual([
+      'KindCountTotalByActivity',
+      'Voided payments2KES 1,500Test User 1, Test User 2View Voided payments',
+      'Moved from cash to credit1KES 250Test User 1View Moved from cash to credit',
+      'Large discounts (50% or more)1KES 600Test User 2View Large discounts (50% or more)',
+      'Payment splits changed1KES 120Test User 1View Payment splits changed',
+    ]);
+    expect(screen.getByText(/^Only Lab Admins and Auditors see this/)).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Show today' })).toBeNull();
+  });
+
+  it('opens the day the email names, and goes back to today', async () => {
+    signedIn();
+    inLab('audit.read')
+      .answer(getMoneyCheck, check({ day: '2030-01-09' }), `${PATH}?from=2030-01-09`)
+      .answer(getMoneyCheck, check({ count: 0, total: '0.00', kinds: [] }), PATH);
+    open('/l/test-lab-a/dashboard?day=2030-01-09');
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Voids, write offs and cancellations on 9 Jan 2030',
+      }),
+    ).toBeTruthy();
+    expect(screen.getByText('5 that day')).toBeTruthy();
+    fireEvent.click(screen.getByRole('link', { name: 'Show today' }));
+    expect(await screen.findByText('Nothing voided, written off or cancelled today.')).toBeTruthy();
+  });
+
+  it('is not there for anyone else, and nothing is asked', async () => {
+    signedIn();
+    inLab('billing.read');
+    open('/l/test-lab-a/dashboard');
+    await screen.findByRole('heading', { name: /^Good (morning|afternoon|evening), / });
+    expect(screen.queryByText(/voids, write offs/i)).toBeNull();
+    expect(api.calls(`GET ${PATH}`)).toEqual([]);
   });
 });

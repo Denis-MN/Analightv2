@@ -5,7 +5,18 @@ import { randomUUID } from 'node:crypto';
 import type { LightMyRequestResponse } from 'fastify';
 import { sql, type SQL } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
-import type { getApprovalPolicy, listApprovals, ResponseOf, RoleKey } from '@labflow/contracts';
+import type {
+  getApprovalPolicy,
+  getBenchOverview,
+  getDashboard,
+  getDashboardLists,
+  getWaitingApprovals,
+  listApprovals,
+  ResponseOf,
+  RoleKey,
+} from '@labflow/contracts';
+import { PATIENTS_SHOWN_PER_HOUR } from '@labflow/contracts';
+import { patients } from '@labflow/db';
 import { asOwner, call, code, daysAgo, db, join, setUp, sign, useBench } from './bench.js';
 
 useBench();
@@ -603,5 +614,213 @@ describe('Settings, Result approval (REQ-SET-05, REQ-SET-09)', () => {
     // The Doctor is still there, but can't check.
     expect(answer(await call(t.admin, 'POST', url, {}))).toEqual([409, 'LAST_APPROVER']);
     expect((await call(t.admin, 'POST', url, { confirmLastApprover: true })).statusCode).toBe(200);
+  });
+});
+
+describe('the dashboard (P1-15b, REQ-DSH-01, REQ-DSH-03)', () => {
+  const answerOf = async <T>(as: string, url: string): Promise<T> => {
+    const r = await call(as, 'GET', url);
+    expect(r.statusCode, r.body).toBe(200);
+    return r.json<T>();
+  };
+  async function opened(mode?: 'single' | 'two_step') {
+    const t = await start(mode);
+    const at = (path: string) => `/labs/${t.lab}/analytics/${path}`;
+    return {
+      ...t,
+      at,
+      today: (as: string) => answerOf<ResponseOf<typeof getDashboard>>(as, at('dashboard')),
+      work: (as: string) => answerOf<ResponseOf<typeof getBenchOverview>>(as, at('bench')),
+    };
+  }
+
+  it('counts today at the front desk, and nobody by name', async () => {
+    const t = await opened();
+    expect(await t.today(t.desk)).toMatchObject({
+      today: daysAgo(0),
+      started: false,
+      patients: { today: 0, new: 0 },
+      unpaid: { owed: '0.00', invoices: 0 },
+      bookings: 0,
+      cash: '0.00',
+    });
+    const old = await t.addPatient('TST-0002');
+    const rules = (on: SQL) => asOwner(t.lab, sql`ALTER TABLE app.patients ${on} TRIGGER USER`);
+    await rules(sql`DISABLE`);
+    try {
+      await asOwner(t.lab, sql`UPDATE app.patients SET registered_at = now() - interval '2 days' WHERE id = ${old}`); // prettier-ignore
+    } finally {
+      await rules(sql`ENABLE`);
+    }
+    await t.order();
+    await t.order();
+    await t.order([t.itemId], { patient: old });
+    const before = await t.order([t.itemId], { patient: await t.addPatient('TST-0003') });
+    await asOwner(t.lab, sql`UPDATE app.visits SET opened_at = opened_at - interval '1 day' WHERE id = ${before}`); // prettier-ignore
+    const booked: string[] = [];
+    for (const when of ['0 days', '0 days', '1 day']) {
+      const [b] = await asOwner(
+        t.lab,
+        sql`INSERT INTO app.bookings (tenant_id, patient_id, scheduled_at, notes, booked_by)
+            VALUES (${t.lab}, ${old}, now() + ${when}::interval, 'Synthetic note', ${t.desk})
+            RETURNING id`,
+      );
+      booked.push(String(b?.['id']));
+    }
+    await asOwner(t.lab, sql`UPDATE app.bookings SET status = 'cancelled', cancelled_at = now(), cancelled_by = ${t.desk}, cancel_reason = 'Synthetic reason' WHERE id = ${booked[0] ?? ''}`); // prettier-ignore
+    const [invoice] = await asOwner(t.lab, sql`SELECT id FROM app.invoices LIMIT 1`);
+    const paid = await call(t.desk, 'POST', `/labs/${t.lab}/invoices/${String(invoice?.['id'])}/payments`, { amount: '30', method: 'cash', reference: null, paidOn: daysAgo(0) }, `test-key-${randomUUID()}`); // prettier-ignore
+    expect(paid.statusCode, paid.body).toBe(201);
+
+    const now = await t.today(t.desk);
+    expect(now).toMatchObject({
+      started: true,
+      patients: { today: 2, new: 1 },
+      unpaid: { owed: '370.00', invoices: 4 },
+      bookings: 1,
+      cash: '30.00',
+    });
+    expect(now.hour).toBeGreaterThanOrEqual(0);
+    expect(JSON.stringify(now)).not.toContain('Test Patient');
+  });
+
+  it('leaves out what a person may not see, and keeps the bench from the front desk', async () => {
+    const t = await opened();
+    // A Technician takes no money. Nobody at the front desk or in Finance sees the bench.
+    expect(await t.today(t.technician)).toMatchObject({ cash: null, bookings: 0 });
+    const finance = await join(t.lab, 'finance_officer');
+    for (const person of [t.desk, finance]) {
+      expect(answer(await call(person, 'GET', t.at('bench')))).toEqual([403, 'FORBIDDEN']);
+    }
+    const other = await start();
+    for (const path of ['dashboard', 'bench']) {
+      expect((await call(other.admin, 'GET', t.at(path))).statusCode).toBe(404);
+    }
+  });
+
+  it('counts the bench, and what waits for an approval as the queue does', async () => {
+    const t = await opened();
+    const first = await t.one('5');
+    await t.one('12');
+    await t.order();
+    const back = await t.one('5');
+    await t.back(t.doctor, back.visit, [back.test]);
+    const now = await t.work(t.doctor);
+    expect(now.tests).toEqual({ today: 4, waiting: 2 });
+    expect(now.approval).toEqual({ visits: 2, abnormal: 1 });
+    expect(now.approval?.visits).toBe((await t.queue(t.doctor, 'approve')).counts.approve);
+    // Only who approves has the count.
+    expect((await t.work(t.technician)).approval).toBeNull();
+
+    await t.decide(t.doctor, 'approve', first.visit, [first.test]);
+    const then = await t.work(t.doctor);
+    expect(then.approval).toEqual({ visits: 1, abnormal: 1 });
+    expect(then.days).toHaveLength(90);
+    expect(then.days[0]).toEqual({ date: daysAgo(89), released: 0 });
+    expect(then.days[89]).toEqual({ date: daysAgo(0), released: 1 });
+  });
+
+  it('counts a result once in a lab with two steps', async () => {
+    const t = await opened('two_step');
+    const { visit, test } = await t.one();
+    expect((await t.work(t.doctor)).approval).toEqual({ visits: 0, abnormal: 0 });
+    await t.decide(t.manager, 'check', visit, [test]);
+    expect((await t.work(t.doctor)).approval).toEqual({ visits: 1, abnormal: 0 });
+    await t.decide(t.doctor, 'approve', visit, [test]);
+    expect((await t.work(t.doctor)).days[89]?.released).toBe(1);
+  });
+
+  const shown = (bench: { lab: string }, who: string) =>
+    asOwner(
+      bench.lab,
+      sql`SELECT changes FROM audit.audit_events
+           WHERE action = 'read.dashboard' AND entity_id = ${bench.lab} AND actor_user_id = ${who}
+           ORDER BY id`,
+    ).then((found) => found.map((e) => e['changes']));
+
+  it('lists the three that wait longest, in the order of the queue', async () => {
+    const t = await opened();
+    const visits: string[] = [];
+    for (const value of ['5', '12', '5', '5']) visits.push((await t.one(value)).visit);
+    const list = await answerOf<ResponseOf<typeof getWaitingApprovals>>(t.doctor, t.at('bench/approvals')); // prettier-ignore
+    const queue = (await t.queue(t.doctor, 'approve')).data.slice(0, 3);
+    expect(list.data.map((v) => [v.visitId, v.since, v.patient.id, v.tests])).toEqual(
+      queue.map((v) => [v.visitId, v.since, v.patient.id, v.tests.map((x) => x.name)]),
+    );
+    expect(list.data.map((v) => v.visitId)).toEqual(visits.slice(0, 3));
+    expect(list.data.map((v) => v.abnormal)).toEqual([false, true, false]);
+    expect(await shown(t, t.doctor)).toEqual([{ approvals: 3, shown: 3 }]);
+    for (const person of [t.technician, t.admin, t.desk]) {
+      expect(answer(await call(person, 'GET', t.at('bench/approvals')))).toEqual([403, 'FORBIDDEN']); // prettier-ignore
+    }
+  });
+
+  it('lists who owes, who is expected and what went out, each by its own permission', async () => {
+    const t = await opened();
+    const lists = (as: string) =>
+      answerOf<ResponseOf<typeof getDashboardLists>>(as, t.at('dashboard/lists'));
+    const nobody = { total: 0, data: [] };
+    expect(await lists(t.desk)).toEqual({ reports: null, balances: nobody, bookings: nobody });
+
+    await asOwner(t.lab, sql`UPDATE app.tenants SET status = 'active' WHERE id = ${t.lab}`);
+    const first = await t.one('12');
+    await t.decide(t.doctor, 'approve', first.visit, [first.test]);
+    const old = await t.order();
+    await asOwner(t.lab, sql`UPDATE app.visits SET opened_at = opened_at - interval '1 day' WHERE id = ${old}`); // prettier-ignore
+    for (let n = 0; n < 5; n += 1) await t.order();
+    const [patient] = await asOwner(t.lab, sql`SELECT id FROM app.patients LIMIT 1`);
+    for (const when of ['0 days', '1 day']) {
+      await asOwner(
+        t.lab,
+        sql`INSERT INTO app.bookings (tenant_id, patient_id, scheduled_at, notes, booked_by)
+            VALUES (${t.lab}, ${String(patient?.['id'])}, now() + ${when}::interval, 'Synthetic note', ${t.desk})`,
+      );
+    }
+
+    const desk = await lists(t.desk);
+    expect(desk.reports).toBeNull();
+    // Five of the six visits of today. Yesterday's is not one of them.
+    expect([desk.balances?.total, desk.balances?.data.length]).toEqual([6, 5]);
+    expect(desk.balances?.data[0]).toMatchObject({ patient: { id: patient?.['id'] }, balance: '100.00' }); // prettier-ignore
+    expect(desk.bookings).toMatchObject({ total: 1, data: [{ tests: [] }] });
+    // Who paid leaves the list.
+    const [owes] = desk.balances?.data ?? [];
+    const paid = await call(t.desk, 'POST', `/labs/${t.lab}/invoices/${String(owes?.invoiceId)}/payments`, { amount: '100', method: 'cash', reference: null, paidOn: daysAgo(0) }, `test-key-${randomUUID()}`); // prettier-ignore
+    expect(paid.statusCode, paid.body).toBe(201);
+    const then = (await lists(t.desk)).balances;
+    expect(then?.total).toBe(5);
+    expect(then?.data.map((r) => r.invoiceId)).not.toContain(owes?.invoiceId);
+
+    const doctor = await lists(t.doctor);
+    expect(doctor.balances).toBeNull();
+    expect(doctor.reports).toHaveLength(1);
+    expect(doctor.reports?.[0]).toMatchObject({ visitId: first.visit, patient: { id: patient?.['id'] } }); // prettier-ignore
+    expect(doctor.reports?.[0]?.tests).toHaveLength(1);
+
+    // How many, and no name or value in the record.
+    expect(await shown(t, t.desk)).toEqual([
+      { balances: 0, bookings: 0, shown: 0 },
+      { balances: 5, bookings: 1, shown: 6 },
+      { balances: 5, bookings: 1, shown: 6 },
+    ]);
+    expect(await shown(t, t.doctor)).toEqual([{ bookings: 1, reports: 1, shown: 2 }]);
+    const other = await start();
+    for (const path of ['dashboard/lists', 'bench/approvals']) {
+      expect((await call(other.doctor, 'GET', t.at(path))).statusCode).toBe(404);
+    }
+  });
+
+  it('counts the rows toward the hourly limit (SEC-C-71)', async () => {
+    const t = await opened();
+    await t.one();
+    await db.withTenant({ tenantId: t.lab, userId: t.doctor, requestId: 'test' }, (tx) =>
+      patients.recordReportSearch(tx, t.lab, PATIENTS_SHOWN_PER_HOUR - 1, 5000),
+    );
+    expect((await call(t.doctor, 'GET', t.at('bench/approvals'))).statusCode).toBe(200);
+    for (const path of ['dashboard/lists', 'bench/approvals']) {
+      expect(answer(await call(t.doctor, 'GET', t.at(path)))).toEqual([429, 'PATIENT_SEARCH_LIMIT']); // prettier-ignore
+    }
+    // The counts name nobody, so they stay.
+    expect((await call(t.doctor, 'GET', t.at('bench'))).statusCode).toBe(200);
   });
 });

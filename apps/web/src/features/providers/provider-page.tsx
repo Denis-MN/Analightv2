@@ -1,9 +1,9 @@
-// W-34: one provider. REQ-PRV-01. Only its account for now: figures, aging and
-// invoices come with provider billing (P1-13), the agreement in Phase 3.
+// W-34: one provider's account. REQ-PRV-01. Its money is the children, which belong to
+// billing. The agreement comes in Phase 3.
 import type { AnswerOf, labContext } from '@labflow/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { daysLabel, providerQuery } from '../../shared/data/providers.js';
 import { isApiError } from '../../shared/lib/api.js';
 import { useKept, useTitle, useWide } from '../../shared/lib/hooks.js';
@@ -18,9 +18,11 @@ const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', y
 export function ProviderPage({
   active: { lab, permissions },
   providerId,
+  children,
 }: {
   readonly active: AnswerOf<typeof labContext>;
   readonly providerId: string;
+  readonly children?: ReactNode;
 }) {
   // Never the name: a doctor is a person, and titles stay in the browser's history.
   useTitle('Provider');
@@ -94,6 +96,7 @@ export function ProviderPage({
           )}
         </section>
       )}
+      {p && children}
       {editing && canEdit && p && (
         <ProviderSheet
           labId={lab.id}

@@ -14,7 +14,7 @@ describe('the web server', () => {
     /\/assets\/[\w.-]+\.js/.exec(await (await fetch(WEB)).text())?.[0] ?? '';
 
   it('sends exactly WEB_SECURITY_HEADERS with every answer of its own (security/22)', async () => {
-    const pages = ['/', '/login', '/l/any-lab/staff', await asset(), '/assets/missing.js', '/healthz', '/api/v1/ready']; // prettier-ignore
+    const pages = ['/', '/login', '/l/any-lab/staff', '/invoice', await asset(), '/assets/missing.js', '/healthz', '/api/v1/ready']; // prettier-ignore
     for (const page of pages) {
       const { headers } = await fetch(WEB + page);
       for (const [name, value] of Object.entries(WEB_SECURITY_HEADERS)) {
@@ -407,24 +407,26 @@ describe('the storage keys (SEC-C-36, architecture/20)', () => {
     expect(tries('api', 'S3', [['GET', 'files', form], ['GET', 'files', report]])).toEqual([404, 200]); // prettier-ignore
   });
 
-  it('reports are written with a key that can not read one, or anything else (P1-11b)', () => {
+  it('reports and invoices are written with a key that can not read one, or anything else (P1-11b)', () => {
     const lab = 'tenants/00000000-0000-4000-8000-00000000000a';
     const at = (kind: string, ext: string) =>
       `${lab}/${kind}/2030/01/00000000-0000-4000-8000-000000000004.${ext}`;
-    const [report, signature, form] = [at('report_pdf', 'pdf'), at('signature', 'png'), at('request_form', 'jpg')]; // prettier-ignore
+    const [report, invoice, signature, form] = [at('report_pdf', 'pdf'), at('invoice_pdf', 'pdf'), at('signature', 'png'), at('request_form', 'jpg')]; // prettier-ignore
     expect(tries('api', 'S3', [['PUT', 'files', signature], ['PUT', 'files', form]])).toEqual([200, 200]); // prettier-ignore
     expect(
       tries('worker', 'REPORTS', [
         ['GET', 'files', signature],
         ['PUT', 'files', report],
+        ['PUT', 'files', invoice],
         ['GET', 'files', report],
+        ['GET', 'files', invoice],
         ['DELETE', 'files', report],
         ['PUT', 'files', signature],
         ['GET', 'files', form],
         ['GET', 'files'],
         ['GET', 'anchors'],
       ]),
-    ).toEqual([200, 200, 403, 403, 403, 403, 403, 403]);
+    ).toEqual([200, 200, 200, 403, 403, 403, 403, 403, 403, 403]);
   });
 
   it('anchors are written and read, and never deleted', () => {
@@ -477,7 +479,7 @@ describe('the containers', () => {
 
 describe('the nightly jobs', () => {
   // The sweep needs a good anchor first, so the order matters.
-  it.each(['upkeep.anchor', 'upkeep.sweep', 'upkeep.tidy', 'upkeep.erase'])(
+  it.each(['upkeep.anchor', 'upkeep.sweep', 'upkeep.tidy', 'upkeep.erase', 'upkeep.money'])(
     '%s works with production logins and limited keys',
     async (topic) => {
       const before = sql(

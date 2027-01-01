@@ -73,7 +73,7 @@ const KEYS = [
     ],
   },
   {
-    // Draws report PDFs (P1-11b). It can't read one back, or a request form.
+    // Draws report and invoice PDFs (P1-11b, P1-12d). It can't read one back, or a request form.
     policy: 'labflow-reports',
     user: need('REPORTS_ACCESS_KEY'),
     secret: need('REPORTS_SECRET_KEY'),
@@ -82,7 +82,10 @@ const KEYS = [
         ['s3:GetObject'],
         [arn(`${files}/tenants/*/signature/*`), arn(`${files}/tenants/*/logo/*`)],
       ),
-      allow(['s3:PutObject'], [arn(`${files}/tenants/*/report_pdf/*`)]),
+      allow(
+        ['s3:PutObject'],
+        [arn(`${files}/tenants/*/report_pdf/*`), arn(`${files}/tenants/*/invoice_pdf/*`)],
+      ),
     ],
   },
   {

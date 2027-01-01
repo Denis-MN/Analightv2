@@ -13,7 +13,7 @@ export async function cancelOrder(
   tx: TenantDb,
   orderId: string,
   reason: string,
-): Promise<'done' | 'missing' | 'paid' | 'conflict' | 'has_results'> {
+): Promise<'done' | 'missing' | 'paid' | 'billed' | 'conflict' | 'has_results'> {
   // The invoice first: two orders of one visit, or a payment, wait for each other here.
   const { rows } = await tx.execute<{ id: string; paid: boolean; cancelled: boolean }>(
     sql`SELECT n.id, n.amount_paid > 0 AS paid, n.cancelled_at IS NOT NULL AS cancelled
@@ -35,6 +35,7 @@ export async function cancelOrder(
     );
   } catch (error) {
     if (brokenConstraint(error) === 'orders_pending_only') return 'has_results';
+    if (brokenConstraint(error) === 'invoices_billed') return 'billed';
     throw error;
   }
   if (cancelled.rows.length === 0) return 'conflict';

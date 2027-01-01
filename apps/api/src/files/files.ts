@@ -84,8 +84,19 @@ export async function storeFile(
   return record;
 }
 
+/** What our own worker makes. Anything a person uploaded is only ever saved. */
+const OPENS: readonly string[] = ['invoice_pdf'] satisfies FileKind[];
+
 /** A 60 second link. The name says the kind and a short id, never who it is about. */
-export function downloadLink(storage: FileStorage, tenantId: string, file: FileRecord) {
+export function downloadLink(
+  storage: FileStorage,
+  tenantId: string,
+  file: FileRecord,
+  use: 'save' | 'print' = 'save',
+) {
+  if (use === 'print' && !OPENS.includes(file.kind)) {
+    throw new FileRefusedError('this kind of file only downloads');
+  }
   const extension = file.storageKey.slice(file.storageKey.lastIndexOf('.') + 1);
   return storage.signedDownload({
     tenantId,
@@ -93,5 +104,6 @@ export function downloadLink(storage: FileStorage, tenantId: string, file: FileR
     mimeType: file.mimeType,
     filename: `${file.kind.replaceAll('_', '-')}-${file.id.slice(0, 8)}.${extension}`,
     expiresInSeconds: FILE_LINK_SECONDS,
+    inline: use === 'print',
   });
 }

@@ -17,7 +17,7 @@
 // Values must be synthetic (D-45, D-73): nothing that looks like a real person,
 // lab or patient. app.tenants is the root and is built by the suite.
 
-import { randomBytes, randomInt, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 
 export type Fixture = (tenantId: string) => Record<string, unknown>;
 
@@ -191,6 +191,12 @@ export const FIXTURES: Readonly<Record<string, FixtureEntry>> = {
     numeric_value: 1,
     entered_by: '00000000-0000-4000-8000-000000000001',
   }),
+  // P1-15e. How far one person read.
+  'app.notification_reads': () => ({
+    user_id: randomUUID(),
+    kind: 'sent_back',
+    seen_at: '2026-01-01T00:00:00Z',
+  }),
   // P1-10a. The version above, checked, and then sent back. The suite makes them in
   // this order.
   'app.result_approvals': () => ({
@@ -239,9 +245,50 @@ export const FIXTURES: Readonly<Record<string, FixtureEntry>> = {
     reason: 'Synthetic reason',
     made_by: '00000000-0000-4000-8000-000000000001',
   }),
+  // P1-12e. As the owner with nobody at work, so nothing moves.
+  'app.visit_payer_changes': () => ({
+    number: 1,
+    payment_mode: 'credit',
+    reason: 'Synthetic reason',
+    made_by: '00000000-0000-4000-8000-000000000001',
+  }),
+  // P1-13a. As the owner with nobody at work, so what it says is what is here.
+  'app.provider_invoices': () => ({
+    invoice_number: `PRV-${randomUUID()}`,
+    issue_date: '2026-01-02',
+    due_date: '2026-02-01',
+    created_by: '00000000-0000-4000-8000-000000000001',
+  }),
+  // Not live, so the lab's invoice is free for the suite's own try.
+  'app.provider_invoice_items': () => ({ amount: '100.00', live: false }),
+  // P1-13b. Not live, so it adds nothing to the invoice.
+  'app.payment_splits': () => ({
+    amount: '1.00',
+    round: 1,
+    made_by: '00000000-0000-4000-8000-000000000001',
+    live: false,
+  }),
+  // P1-12g. A day long over.
+  'app.daily_money_emails': () => ({ day: '2026-01-02' }),
+  // P1-12d. As the owner with nobody at work, so what it says is what is here.
+  'app.invoice_documents': () => ({
+    number: 1,
+    snapshot: '{}',
+    made_by: '00000000-0000-4000-8000-000000000001',
+  }),
+  // P1-13e. Ended, so a second one of the invoice is turned away by the keys.
+  'app.provider_invoice_links': () => ({
+    sent_to: 'billing@example.test',
+    sent_by: '00000000-0000-4000-8000-000000000001',
+    expires_at: '2030-01-02T00:00:00Z',
+    token_hash: createHash('sha256').update(randomUUID()).digest('hex'),
+    ended_at: new Date().toISOString(),
+    ended_why: 'replaced',
+  }),
   'app.payments': () => ({
     amount: '1.00',
-    method: 'cash',
+    method: 'bank',
+    reference: 'TST-1',
     paid_on: '2026-01-02',
     recorded_by: '00000000-0000-4000-8000-000000000001',
     voided_at: new Date().toISOString(),

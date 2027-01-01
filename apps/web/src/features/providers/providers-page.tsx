@@ -1,11 +1,15 @@
-// W-33: who pays for credit visits. REQ-PRV-01, D-36.
-// The amounts and "Make provider invoice" come with provider billing (P1-13).
+// W-33: who pays for credit visits, and what they owe. REQ-PRV-01, REQ-PRV-07, D-36.
 // The whole list is here, so searching never asks the server.
 import { PROVIDER_KINDS, type labContext, type AnswerOf } from '@labflow/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { ChevronRight } from 'lucide-react';
 import { useState } from 'react';
+import { priceLabel } from '../../shared/data/catalogue.js';
+import {
+  providerBalancesQuery,
+  type ProviderBalances,
+} from '../../shared/data/provider-billing.js';
 import {
   daysLabel,
   PROVIDER_LABELS,
@@ -17,6 +21,7 @@ import { actionError } from '../../shared/lib/step-up.js';
 import { Button } from '../../shared/ui/button.js';
 import { Checkbox, Field } from '../../shared/ui/field.js';
 import { ErrorNote, textLink } from '../../shared/ui/surface.js';
+import { Balances, PickProvider } from './balances.js';
 import { KindChip, StatusChip } from './chips.js';
 import { ProviderSheet } from './provider-form.js';
 
@@ -31,7 +36,11 @@ export function ProvidersPage({ active: { lab, permissions } }: { readonly activ
   const wide = useWide();
   const { data, error, refetch } = useQuery(providersQuery(lab.id));
   const all = useKept(data);
+  const money = useQuery(providerBalancesQuery(lab.id));
   const [adding, setAdding] = useState(false);
+  const [billing, setBilling] = useState(false);
+  const bills =
+    wide && lab.status === 'active' && permissions.includes('billing.provider_invoices.manage');
   const canEdit = wide && lab.status !== 'suspended' && permissions.includes('providers.manage');
   const add = (
     <Button
@@ -51,7 +60,21 @@ export function ProvidersPage({ active: { lab, permissions } }: { readonly activ
             Insurers, hospitals, clinics and doctors who pay for credit visits.
           </p>
         </div>
-        {canEdit && all && all.length > 0 && add}
+        {all && all.length > 0 && (
+          <div className="flex flex-wrap gap-2">
+            {bills && (
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setBilling(true);
+                }}
+              >
+                Make provider invoice
+              </Button>
+            )}
+            {canEdit && add}
+          </div>
+        )}
       </div>
       {error && !all && (
         <>
@@ -77,7 +100,29 @@ export function ProvidersPage({ active: { lab, permissions } }: { readonly activ
           {canEdit && add}
         </div>
       )}
-      {all && all.length > 0 && <Providers all={all} labSlug={lab.slug} wide={wide} />}
+      {all && all.length > 0 && (
+        <>
+          {money.data && <Balances sums={money.data} />}
+          {money.error && (
+            <div className="flex flex-wrap items-center gap-3">
+              <ErrorNote>The amounts didn't load.</ErrorNote>
+              <Button variant="secondary" onClick={() => void money.refetch()}>
+                Try again
+              </Button>
+            </div>
+          )}
+          <Providers all={all} labSlug={lab.slug} wide={wide} money={money.data} />
+        </>
+      )}
+      {billing && bills && all && (
+        <PickProvider
+          all={all}
+          labSlug={lab.slug}
+          onClose={() => {
+            setBilling(false);
+          }}
+        />
+      )}
       {adding && canEdit && (
         <ProviderSheet
           labId={lab.id}
@@ -95,11 +140,15 @@ function Providers({
   all,
   labSlug,
   wide,
+  money,
 }: {
   readonly all: readonly ProviderRow[];
   readonly labSlug: string;
   readonly wide: boolean;
+  /** undefined: not loaded. */
+  readonly money: ProviderBalances | undefined;
 }) {
+  const owes = money && new Map(money.providers.map((b) => [b.providerId, b]));
   const [typed, setTyped] = useState('');
   const [kind, setKind] = useState<ProviderRow['kind'] | null>(null);
   const [inactive, setInactive] = useState(false);
@@ -160,7 +209,7 @@ function Providers({
         aria-label="Providers"
         className="flex flex-col gap-4 rounded-lg border border-line bg-surface p-6 shadow-sm"
       >
-        {rows.length > 0 && <List rows={rows} labSlug={labSlug} />}
+        {rows.length > 0 && <List rows={rows} labSlug={labSlug} owes={owes} />}
         <p role="status" className="break-words text-muted">
           {rows.length > 0
             ? `Showing ${String(rows.length)} of ${String(all.length)} ${all.length === 1 ? 'provider' : 'providers'}`
@@ -176,7 +225,10 @@ function Providers({
 interface ListProps {
   readonly rows: readonly ProviderRow[];
   readonly labSlug: string;
+  readonly owes: ReadonlyMap<string, ProviderBalances['providers'][number]> | undefined;
 }
+const NUMBERS = ['Patients this month', 'Owed to us', 'Overdue'];
+const red = (money: string): string => (Number(money) > 0 ? 'font-medium text-danger' : '');
 const CELL = 'px-3 py-3 first:pl-0 last:pr-0';
 /** Reaches over the whole row, so a click anywhere on it opens the provider. */
 const Name = ({ row, labSlug }: { readonly row: ProviderRow; readonly labSlug: string }) => (
@@ -189,14 +241,20 @@ const Name = ({ row, labSlug }: { readonly row: ProviderRow; readonly labSlug: s
   </Link>
 );
 
-function ProviderTable({ rows, labSlug }: ListProps) {
+function ProviderTable({ rows, labSlug, owes }: ListProps) {
   return (
     <div className="relative overflow-x-auto">
-      <table className="w-full min-w-[540px] border-collapse text-left">
+      <table
+        className={`w-full border-collapse text-left ${owes ? 'min-w-[860px]' : 'min-w-[540px]'}`}
+      >
         <thead>
           <tr className="border-b border-line">
-            {['Provider', 'Type', 'Pays in', 'Status'].map((name) => (
-              <th key={name} scope="col" className={`text-small text-subtle ${CELL}`}>
+            {['Provider', 'Type', 'Pays in', ...(owes ? NUMBERS : []), 'Status'].map((name) => (
+              <th
+                key={name}
+                scope="col"
+                className={`text-small text-subtle ${CELL} ${NUMBERS.includes(name) ? 'text-right' : ''}`}
+              >
                 {name}
               </th>
             ))}
@@ -213,6 +271,21 @@ function ProviderTable({ rows, labSlug }: ListProps) {
                 <KindChip kind={p.kind} />
               </td>
               <td className={`whitespace-nowrap ${CELL}`}>{daysLabel(p.termsDays)}</td>
+              {owes && (
+                <>
+                  <td className={`text-right font-mono ${CELL}`}>
+                    {owes.get(p.id)?.patientsThisMonth ?? 0}
+                  </td>
+                  <td className={`text-right font-mono whitespace-nowrap ${CELL}`}>
+                    {priceLabel(owes.get(p.id)?.owed ?? '0.00')}
+                  </td>
+                  <td
+                    className={`text-right font-mono whitespace-nowrap ${CELL} ${red(owes.get(p.id)?.overdue ?? '0')}`}
+                  >
+                    {priceLabel(owes.get(p.id)?.overdue ?? '0.00')}
+                  </td>
+                </>
+              )}
               <td className={CELL}>
                 <StatusChip active={p.active} />
               </td>
@@ -227,7 +300,7 @@ function ProviderTable({ rows, labSlug }: ListProps) {
   );
 }
 
-function Cards({ rows, labSlug }: ListProps) {
+function Cards({ rows, labSlug, owes }: ListProps) {
   return (
     <ul className="flex flex-col">
       {rows.map((p) => (
@@ -238,6 +311,16 @@ function Cards({ rows, labSlug }: ListProps) {
           <span className="min-w-0">
             <Name row={p} labSlug={labSlug} />
             <span className="block text-muted">Pays in {daysLabel(p.termsDays)}</span>
+            {owes && (
+              <span className="block">
+                Owes <span className="font-mono">{priceLabel(owes.get(p.id)?.owed ?? '0.00')}</span>
+                {Number(owes.get(p.id)?.overdue ?? 0) > 0 && (
+                  <span className="text-danger">
+                    , {priceLabel(owes.get(p.id)?.overdue ?? '0.00')} overdue
+                  </span>
+                )}
+              </span>
+            )}
           </span>
           <span className="flex shrink-0 flex-col items-end gap-1">
             <KindChip kind={p.kind} />

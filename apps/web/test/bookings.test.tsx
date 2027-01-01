@@ -547,7 +547,7 @@ describe('the menu on phones (S-01)', () => {
     };
     expect(keys('receptionist')).toEqual(['dashboard', 'patients', 'bookings', 'invoices']);
     expect(keys('lab_technician')).toEqual(['dashboard', 'workbench', 'patients', 'reports']);
-    expect(keys('finance_officer')).toEqual(['dashboard', 'invoices', 'providers']);
+    expect(keys('finance_officer')).toEqual(['dashboard', 'finance', 'invoices', 'providers']);
     expect(phoneItems(all, ['lab_admin', 'receptionist']).bar).toHaveLength(4);
   });
 

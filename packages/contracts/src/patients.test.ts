@@ -56,6 +56,8 @@ describe('contracts that read by POST or record a look', () => {
       // P1-12c, approved by Security before it was built (security/54).
       'searchInvoices',
       // P1-11d, approved by Security before it was built (security/52).
+      // P1-15d, approved by Security before it was built (security/68).
+      'searchActivity',
       'searchReports',
     ]);
     // Security (39, 40): only these write their own audit event, with counts.
@@ -63,6 +65,10 @@ describe('contracts that read by POST or record a look', () => {
       'searchPatients',
       'listBookings',
       'searchInvoices',
+      // P1-15c, approved by Security before they were built (security/68).
+      'getDashboardLists',
+      'getWaitingApprovals',
+      'searchActivity',
       // P1-09a, asked of Security: counts like the bookings.
       'listWorklist',
       // P1-10a, asked of Security: the same for the approval queue.

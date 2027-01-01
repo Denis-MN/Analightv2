@@ -1,17 +1,27 @@
 // Patient invoices of one lab (W-14, W-15). Patient names, so never useKept().
 import {
+  getFinanceOverview,
   getInvoice,
   searchInvoices,
   type AnswerOf,
   type PaymentMethod,
   type SentBodyOf,
+  type MoneyKind,
 } from '@labflow/contracts';
 import { queryOptions } from '@tanstack/react-query';
 import { call } from '../lib/api.js';
 
+export type FinanceOverview = AnswerOf<typeof getFinanceOverview>;
 export type Invoice = AnswerOf<typeof getInvoice>;
 
 export const billingKey = (labId: string) => ['lab', labId, 'billing'] as const;
+
+/** Starts like the invoices' keys, so a payment brings it up to date. */
+export const financeQuery = (labId: string) =>
+  queryOptions({
+    queryKey: [...billingKey(labId), 'finance'],
+    queryFn: () => call(getFinanceOverview, { params: { labId } }),
+  });
 
 /** Each call is a look at the patient, and is recorded (SEC-B-15). */
 export const invoiceQuery = (labId: string, invoiceId: string) =>
@@ -48,3 +58,13 @@ export const plainAmount = (money: string): string => money.replace(/\.00$/, '')
 /** A day some days later, or earlier. Days only, so no time zone is in it. */
 export const plusDays = (day: string, days: number): string =>
   new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+
+/** The lines of the daily money card (D-125), and what the activity log is asked for. */
+export const MONEY_LABELS: Readonly<Record<MoneyKind, string>> = {
+  voided_payment: 'Voided payments',
+  written_off: 'Written off',
+  cancelled_order: 'Cancelled orders',
+  moved_to_credit: 'Moved from cash to credit',
+  large_discount: 'Large discounts (50% or more)',
+  changed_split: 'Payment splits changed',
+};

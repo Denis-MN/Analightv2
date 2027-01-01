@@ -62,7 +62,8 @@ const RESULT_TABLES: Readonly<Record<string, (lab: string) => Promise<void>>> = 
             RETURNING id)
           SELECT id FROM test`,
     );
-    await asOwner(
+    await asRole(
+      'lab_technician',
       sql`INSERT INTO app.result_versions
             (tenant_id, order_test_id, version_no, kind, result_value, note, entered_by)
           SELECT ${id}, t.id, 1, 'text', ${RESULT}, ${RESULT}, ${id}
@@ -82,7 +83,9 @@ const RESULT_TABLES: Readonly<Record<string, (lab: string) => Promise<void>>> = 
     );
   },
   result_returns: async (id) => {
-    await asOwner(
+    // It is checked by now, so it waits for a Doctor.
+    await asRole(
+      'pathologist',
       sql`INSERT INTO app.result_returns (tenant_id, result_version_id, comment)
           SELECT ${id}, r.id, ${RESULT} FROM app.result_versions r`,
     );
@@ -202,13 +205,28 @@ const SAMPLES: Readonly<Record<string, () => readonly Sample[]>> = {
   ],
   getVisit: () => [{ params: { visitId } }],
   listPatientVisits: () => [{ params: { patientId } }],
+  listPatientTests: () => [{ params: { patientId } }],
+  exportTrend: () => [
+    { params: { patientId, testId: itemId }, body: { format: 'png', from: null }, status: 404 },
+  ],
+  getTrend: () => [{ params: { patientId, testId: itemId }, status: 404 }],
+  getMoneyCheck: () => [{}],
   getInvoice: () => [{ params: { invoiceId } }],
+  downloadInvoice: () => [{ params: { invoiceId }, body: { use: 'save' } }],
   searchInvoices: () => [{ body: {} }, { body: { term: 'Test' } }],
   // The next role is asked the same things, so the invoice stays open.
   setLinePrice: () => [
     { params: { invoiceId, lineId: randomUUID() }, body: { price: '1', reason: 'Synthetic' }, status: 404 },
   ], // prettier-ignore
   setDiscount: () => [{ params: { invoiceId }, body: { discount: null } }],
+  // Refused: the patient pays already. Nothing moves, so the next role asks the same.
+  changePayer: () => [
+    {
+      params: { invoiceId },
+      body: { payment: { mode: 'cash' }, reason: 'Synthetic' },
+      status: 400,
+    },
+  ],
   recordPayment: () => [
     {
       params: { invoiceId },
@@ -222,6 +240,59 @@ const SAMPLES: Readonly<Record<string, () => readonly Sample[]>> = {
   cancelInvoice: () => [
     { params: { invoiceId: randomUUID() }, body: { reason: 'Synthetic reason' }, status: 404 },
   ],
+  getFinanceOverview: () => [{}],
+  getDashboard: () => [{}],
+  getBenchOverview: () => [{}],
+  getDashboardLists: () => [{}],
+  getWaitingApprovals: () => [{}],
+  getNotifications: () => [{}],
+  exportInvoices: () => [{ body: {} }],
+  exportActivity: () => [{ body: { from: '2030-01-01', to: '2030-01-31', views: true } }],
+  readNotifications: () => [
+    { body: { upTo: [{ kind: 'sent_back', at: '2030-01-01T00:00:00.000Z' }] } },
+  ],
+  searchActivity: () => [{ body: { from: '2030-01-01', to: '2030-01-31', views: true } }],
+  getProviderBalances: () => [{}],
+  listAllProviderInvoices: () => [{}],
+  getProviderActivity: () => [{ params: { providerId }, query: '?from=2030-01-01&to=2030-01-31' }],
+  listProviderPatients: () => [{ params: { providerId }, query: '?from=2030-01-01&to=2030-01-31' }],
+  listBillable: () => [{ params: { providerId } }],
+  listProviderInvoices: () => [{ params: { providerId } }],
+  createProviderInvoice: () => [
+    {
+      body: { providerId, invoiceIds: [randomUUID()], expectedTotal: '1.00' },
+      status: 409,
+    },
+  ],
+  // With a visit on it: provider-invoices.test.ts looks at each field.
+  getProviderInvoice: () => [{ params: { providerInvoiceId: randomUUID() }, status: 404 }],
+  sendProviderInvoice: () => [{ params: { providerInvoiceId: randomUUID() }, status: 404 }],
+  downloadProviderInvoice: () => [
+    { params: { providerInvoiceId: randomUUID() }, body: { use: 'save' }, status: 404 },
+  ],
+  recordProviderPayment: () => [
+    {
+      params: { providerInvoiceId: randomUUID() },
+      body: {
+        amount: '1',
+        method: 'cheque',
+        reference: 'TST-1',
+        paidOn: '2026-01-02',
+        split: null,
+      },
+      status: 404,
+    },
+  ],
+  changePaymentSplit: () => [
+    {
+      params: { paymentId: randomUUID() },
+      body: { split: [{ invoiceId: randomUUID(), amount: '1' }], reason: 'Synthetic' },
+      status: 404,
+    },
+  ],
+  cancelProviderInvoice: () => [
+    { params: { providerInvoiceId: randomUUID() }, body: { reason: 'Synthetic reason' }, status: 404 },
+  ], // prettier-ignore
   // Tested with a form on the visit in visits.test.ts. It holds no result.
   getRequestForm: () => [{ params: { visitId }, status: 404 }],
   setRequestForm: () => [{ params: { visitId }, body: { image: 'AAAA' }, status: 400 }],
@@ -286,6 +357,12 @@ async function asOwner(query: SQL): Promise<Record<string, unknown>[]> {
     rows: Record<string, unknown>[];
   };
   return result.rows;
+}
+
+/** Only someone with the role may take a step of a result (SEC-C-79). */
+async function asRole(role: RoleKey, query: SQL): Promise<void> {
+  const ctx = { tenantId: lab, userId: await join([role], []), requestId: 'test-setup' };
+  await ownerDb.withTenant(ctx, (tx) => tx.execute(query));
 }
 
 async function join(roles: readonly RoleKey[], extra: readonly string[]): Promise<string> {

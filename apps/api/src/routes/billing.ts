@@ -2,7 +2,11 @@
 import type { FastifyInstance } from 'fastify';
 import {
   cancelInvoice,
+  CASH_DUE_DAYS,
+  changePayer,
+  downloadInvoice,
   getInvoice,
+  getMoneyCheck,
   INVOICES_PER_PAGE,
   recordPayment,
   searchInvoices,
@@ -13,11 +17,20 @@ import {
   type FieldError,
   type ResponseOf,
 } from '@labflow/contracts';
-import { billing, patients, type TenantDb } from '@labflow/db';
+import {
+  billing,
+  invoiceDocuments,
+  moneyCheck,
+  patients,
+  providers,
+  type TenantDb,
+} from '@labflow/db';
+import type { FileStorage } from '../files/storage.js';
 import { AppError } from '../http/errors.js';
 import { isMfaFresh, type Session } from '../http/guards.js';
 import type { addRoute, RouteDeps } from '../http/routes.js';
 import type { EmailQueue } from '../identity/email.js';
+import { pdfLinkOf } from './invoice-pdf.js';
 import { withinPatientLimit } from './patient-limit.js';
 
 type View = ResponseOf<typeof getInvoice>;
@@ -29,12 +42,17 @@ const view = (n: billing.Invoice): View => ({
   status: n.status as View['status'],
   billTo: n.billTo && { ...n.billTo, kind: n.billTo.kind as NonNullable<View['billTo']>['kind'] },
   lines: n.lines.map((l) => ({ ...l, changed: stamped(l.changed) })),
+  payerChanged: stamped(n.payerChanged),
   discount: stamped(n.discount),
   payments: n.payments.map((p) => ({
     ...p,
     method: p.method as View['payments'][number]['method'],
     recordedAt: iso(p.recordedAt),
     voided: stamped(p.voided),
+  })),
+  providerPayments: n.providerPayments.map((p) => ({
+    ...p,
+    method: p.method as View['providerPayments'][number]['method'],
   })),
   cancelled: stamped(n.cancelled),
 });
@@ -51,6 +69,7 @@ const REFUSED: Readonly<Record<billing.BillingRefusal, ErrorCode | FieldError>> 
   missing: 'NOT_FOUND',
   cancelled: 'INVOICE_STATE_CONFLICT',
   paid: 'INVOICE_PAID',
+  billed: 'INVOICE_BILLED',
   on_credit: 'INVOICE_ON_CREDIT',
   voided: 'PAYMENT_VOIDED',
   over_balance: wrong('amount', 'over_balance', "That's more than the balance due."),
@@ -60,6 +79,13 @@ const REFUSED: Readonly<Record<billing.BillingRefusal, ErrorCode | FieldError>> 
     'Pick today or an earlier day, at most 31 days before the invoice.',
   ),
   code_used: codeUsed('another payment'),
+  same_payer: wrong('payment', 'same', 'They already pay for this visit.'),
+  provider_inactive: wrong('payment/providerId', 'not_active', 'Pick an active provider.'),
+  no_requester: wrong(
+    'payment/keepFromRequester',
+    'no_provider',
+    'No provider asked for these tests.',
+  ),
 };
 function refuse(why: billing.BillingRefusal): never {
   const answer = REFUSED[why];
@@ -81,12 +107,28 @@ export function registerBillingRoutes(
   app: FastifyInstance,
   deps: RouteDeps,
   email: EmailQueue,
+  storage: FileStorage,
   add: typeof addRoute,
 ): void {
+  add(app, deps, getMoneyCheck, async ({ db, query: { from } }) => {
+    const found = await moneyCheck.moneyCheck(db, from ?? null);
+    return { ...found, kinds: found.kinds.map((k) => ({ ...k, by: [...k.by] })) };
+  });
+
   add(app, deps, getInvoice, async ({ db, params: { invoiceId } }) => {
     const invoice = await billing.getInvoice(db, invoiceId);
     if (!invoice) throw new AppError('NOT_FOUND');
     return view(invoice);
+  });
+
+  add(app, deps, downloadInvoice, async ({ db, lab, params: { invoiceId }, body: { use } }) => {
+    const link = await pdfLinkOf(db, storage, lab, 'patient', invoiceId, use);
+    // Whoever takes payments hands it to the patient (D-46). An Auditor or a Doctor who
+    // looks at it changes nothing.
+    if (link.state === 'ready' && lab.permissions.has('billing.payments.record')) {
+      await invoiceDocuments.markSent(db, invoiceId);
+    }
+    return link;
   });
 
   add(app, deps, searchInvoices, async ({ db, body, lab }) => {
@@ -118,6 +160,21 @@ export function registerBillingRoutes(
   add(app, deps, setDiscount, async ({ db, params: { invoiceId }, body, session }) => {
     done(await billing.setDiscount(db, invoiceId, body.discount));
     return body.discount && freshForWriteOff(db, invoiceId, session);
+  });
+
+  add(app, deps, changePayer, async ({ db, params: { invoiceId }, body: { payment, reason } }) => {
+    // Another lab's provider is as unknown as one that isn't there.
+    if (payment.mode === 'credit' && !(await providers.getProvider(db, payment.providerId))) {
+      if (!(await billing.getInvoice(db, invoiceId))) throw new AppError('NOT_FOUND');
+      refuse('provider_inactive');
+    }
+    return done(
+      await billing.changePayer(db, invoiceId, {
+        provider: payment.mode === 'cash' ? null : { ...payment, id: payment.providerId },
+        cashDueDays: CASH_DUE_DAYS,
+        reason,
+      }),
+    );
   });
 
   add(app, deps, recordPayment, async ({ db, params: { invoiceId }, body }) => {

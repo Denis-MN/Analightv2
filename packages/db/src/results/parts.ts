@@ -27,6 +27,15 @@ export interface BenchVisit {
   readonly requestedBy: string | null;
 }
 
+/** Who a row is about, and no more. */
+export interface Named {
+  readonly id: string;
+  readonly patientNumber: string;
+  readonly fullName: string;
+}
+export const NAMED = sql`jsonb_build_object(
+  'id', p.id, 'patientNumber', p.patient_number, 'fullName', p.full_name)`;
+
 export const VISIT = sql`v.id AS visit_id, v.visit_number, v.requested_by,
   to_char(v.opened_at AT TIME ZONE ${ZONE}, 'YYYY-MM-DD') AS opened_day,
   to_char(v.opened_at AT TIME ZONE ${ZONE}, 'HH24:MI') AS opened_time,
@@ -60,11 +69,14 @@ export const LIVE = sql`app.order_tests t JOIN app.orders o
 export const start = (day: SQL): SQL => sql`((${day})::timestamp AT TIME ZONE ${ZONE})`;
 export const TODAY = sql`(now() AT TIME ZONE ${ZONE})::date`;
 
+/** The stage and the step. A value, so no query here looks like transaction control. */
+export const RELEASE = 'release';
+
 /** A version went out: approved, or released without a separate approval. */
 export const wentOut = (version: SQL): SQL => sql`EXISTS (
   SELECT 1 FROM app.result_approvals gone
    WHERE gone.tenant_id = ${version}.tenant_id AND gone.result_version_id = ${version}.id
-     AND gone.step <> 'check')`;
+     AND gone.step IN ('approve', ${RELEASE}))`;
 
 /**
  * Joined to a test t: its result now, as r. In a released test that is the version that
@@ -79,6 +91,3 @@ export const NEWEST = sql`LATERAL (
 /** Work is under way on a test t that was released before: an amendment (REQ-LAB-10). */
 export const AMENDING = sql`(t.stage NOT IN ('pending', 'released')
   AND app.last_release(t.id) IS NOT NULL)`;
-
-/** The stage and the step. A value, so no query here looks like transaction control. */
-export const RELEASE = 'release';

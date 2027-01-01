@@ -1,9 +1,10 @@
 // W-20: the shell every settings page shares. Only pages that work are listed.
 // The rest arrive with Phase 1. REQ-SET-01, 02, 03, 04, 06, 08, REQ-ACC-22.
-import type { labContext } from '@labflow/contracts';
+import type { labContext, MoneyKind, Permission } from '@labflow/contracts';
 import { type AnswerOf } from '@labflow/contracts';
 import { Link } from '@tanstack/react-router';
 import { useTitle, useWide } from '../../shared/lib/hooks.js';
+import { ActivityLog } from './activity-log.js';
 import { ApprovalForm } from './approval-form.js';
 import { BrandingForm } from './branding-form.js';
 import {
@@ -35,7 +36,8 @@ const PAGES = [
   { to: '/l/$labSlug/settings/roles', label: 'Roles' },
   { to: '/l/$labSlug/settings/security', label: 'Security' },
   { to: '/l/$labSlug/settings/privacy', label: 'Privacy notice' },
-] as const;
+  { to: '/l/$labSlug/settings/activity', label: 'Activity log', needs: 'audit.read' },
+] as const satisfies readonly { to: string; label: string; needs?: Permission }[];
 
 export type SettingsPageName =
   | 'profile'
@@ -46,15 +48,19 @@ export type SettingsPageName =
   | 'payments'
   | 'roles'
   | 'security'
-  | 'privacy';
+  | 'privacy'
+  | 'activity';
 
 export function SettingsPage({
   active,
   page,
+  activity = {},
   onSaved,
 }: {
   readonly active: AnswerOf<typeof labContext>;
   readonly page: SettingsPageName;
+  /** What the activity log starts with. */
+  readonly activity?: { readonly day?: string; readonly kind?: MoneyKind };
   /** The lab's name may have changed, and other parts of the app show it. */
   readonly onSaved: () => Promise<void>;
 }) {
@@ -71,22 +77,31 @@ export function SettingsPage({
       <div className="flex gap-6 max-[899px]:flex-col">
         <nav aria-label="Lab settings" className="no-print w-[220px] shrink-0 max-[899px]:w-full">
           <ul className="flex flex-col gap-1 max-[899px]:flex-row max-[899px]:flex-wrap">
-            {PAGES.map(({ to, label }) => (
-              <li key={to}>
-                <Link
-                  to={to}
-                  params={{ labSlug: lab.slug }}
-                  className="flex h-[38px] items-center rounded-sm px-3 font-medium hover:bg-sunken aria-[current=page]:bg-accent-subtle aria-[current=page]:font-semibold aria-[current=page]:text-on-accent"
-                >
-                  {label}
-                </Link>
-              </li>
-            ))}
+            {PAGES.filter((p) => !('needs' in p) || permissions.includes(p.needs)).map(
+              ({ to, label }) => (
+                <li key={to}>
+                  <Link
+                    to={to}
+                    params={{ labSlug: lab.slug }}
+                    className="flex h-[38px] items-center rounded-sm px-3 font-medium hover:bg-sunken aria-[current=page]:bg-accent-subtle aria-[current=page]:font-semibold aria-[current=page]:text-on-accent"
+                  >
+                    {label}
+                  </Link>
+                </li>
+              ),
+            )}
           </ul>
         </nav>
         <div className="flex min-w-0 flex-1 flex-col gap-5">
           {/* Each form starts again from what was saved when its version changes. */}
-          {page === 'profile' || page === 'region' ? (
+          {page === 'activity' ? (
+            <ActivityLog
+              key={`${activity.day ?? ''} ${activity.kind ?? ''}`}
+              active={active}
+              day={activity.day}
+              kind={activity.kind}
+            />
+          ) : page === 'profile' || page === 'region' ? (
             <Loaded key="lab" query={settingsQuery(lab.id)}>
               {(now) => {
                 const Form = page === 'profile' ? ProfileForm : RegionForm;

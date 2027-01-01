@@ -1,9 +1,11 @@
 // The upkeep jobs (P0-10b, architecture/23 section 6). When each one is due is
 // decided in the database (jobs.upkeep), so several workers never run one twice.
+import type { EmailSealer } from '@labflow/db';
 import type { Upkeep, WorkerDatabase } from '@labflow/db/worker';
 import type { S3Options } from '@labflow/storage';
 import { runAnchor, type AnchorStore } from './anchor.js';
 import { runErase } from './erase.js';
+import { runMoney } from './money.js';
 import type { Logger } from './log.js';
 import { JobRefused } from './refused.js';
 import type { JobHandler } from './run-job.js';
@@ -17,6 +19,8 @@ export interface UpkeepDeps {
   readonly anchors: AnchorStore | null;
   readonly files: S3Options | null;
   readonly pictures: S3Options | null;
+  readonly sealer: EmailSealer;
+  readonly webUrl: string | null;
   readonly log: Logger;
   readonly now?: () => Date;
 }
@@ -67,6 +71,10 @@ export function upkeepHandler(deps: UpkeepDeps): JobHandler {
       deps.pictures
         ? runErase({ ...deps, pictures: deps.pictures }, id)
         : notSetUp(id, 'upkeep.erase'),
+    'upkeep.money': async (id) =>
+      deps.webUrl === null
+        ? notSetUp(id, 'upkeep.money')
+        : runMoney({ ...deps, webUrl: deps.webUrl }, id),
   };
   return {
     async run(job, jobId) {

@@ -49,6 +49,17 @@ describe('object storage', () => {
     expect(r.headers.get('content-disposition')).toBe('attachment; filename="report-pdf-1.pdf"');
   });
 
+  it('opens a PDF in the browser when signed for that, and a link to save can not become one', async () => {
+    const { url } = s3Storage(options).signedDownload({ ...file, filename: 'invoice-pdf-1.pdf', expiresInSeconds: 60, inline: true }); // prettier-ignore
+    const r = await fetch(url);
+    await r.body?.cancel();
+    expect(r.headers.get('content-disposition')).toBe('inline; filename="invoice-pdf-1.pdf"');
+    expect(r.headers.get('content-type')).toBe('application/pdf');
+    // Nobody can turn a link to save into one that opens.
+    const turned = signed().replace('attachment', 'inline');
+    expect((await fetch(turned)).status).toBe(403);
+  });
+
   it('gives the API the bytes back, and nothing for a missing file or another lab', async () => {
     const s = s3Storage(options);
     expect(await s.get(file)).toEqual(body);

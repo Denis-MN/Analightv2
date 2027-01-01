@@ -161,6 +161,25 @@ function words(email: Email): { subject: string; body: string[] } {
           "If it is wrong, correct it and talk to the person named above. If that person didn't make the change, they should set a new password at once.",
         ],
       };
+    case 'daily_money_check': {
+      const day = dayWords(email.day);
+      const sum = (name: string, { count, total }: { count: number; total: string }) =>
+        `* ${name}: ${count.toLocaleString('en-GB')}, KES ${Number(total).toLocaleString('en-GB', { minimumFractionDigits: 2 })}`;
+      return {
+        subject: `Your lab's voids, write offs and cancellations on ${day}`,
+        body: [
+          [
+            `On ${day} at ${quiet(email.labName)}:`,
+            sum('Voided payments', email.voided),
+            sum('Written off', email.writtenOff),
+            sum('Cancelled orders', email.cancelledOrders),
+          ].join('\n'),
+          `See who did them: ${email.link}`,
+          "You get this because you're a Lab Admin. It comes only after days with any.",
+          `${PRODUCT_NAME} never asks for a password or payment by email.`,
+        ],
+      };
+    }
     case 'patient_limit_reached': {
       const who = quiet(email.person);
       return {
@@ -178,9 +197,33 @@ function words(email: Email): { subject: string; body: string[] } {
         subject: "A provider's billing email was changed",
         body: [
           `${quiet(email.changedBy)} changed where ${quiet(email.labName)} sends invoices and statements for ${quiet(email.providerName)}.`,
+          `It was: ${email.from ?? 'no address'}\nIt is now: ${email.now ?? 'no address'}`,
           when(email.at),
+          'Links to invoices sent to the old address have stopped working.',
           'Every Lab Admin and Finance Officer gets this email. If you did not expect the change, open Providers and check the billing email now.',
           "If it is wrong, correct it and talk to the person named above. If that person didn't make the change, they should set a new password at once.",
+        ],
+      };
+    case 'provider_invoice_link': {
+      const [from, to] = email.period;
+      const days = from === to ? dayWords(from) : `${dayWords(from)} to ${dayWords(to)}`;
+      return {
+        subject: `Invoice ${email.invoiceNumber}`,
+        body: [
+          `${quiet(email.labName)} has sent you invoice ${email.invoiceNumber} for ${quiet(email.providerName)}, ${days}.`,
+          `Open it here:\n${email.link}`,
+          `The link works until ${clock.format(new Date(email.until))} (East Africa Time). You'll get a 6 digit code to this address to open it.`,
+          `${PRODUCT_NAME} never asks for a password or payment by email. If you weren't expecting this, ignore it.`,
+        ],
+      };
+    }
+    case 'provider_invoice_code':
+      return {
+        subject: `Your code for invoice ${email.invoiceNumber}`,
+        body: [
+          `Your code is ${email.code}`,
+          `Enter it on the page where you asked for it. It works for 10 minutes.`,
+          `${PRODUCT_NAME} never asks for a password or payment by email. If you didn't ask for a code, ignore this.`,
         ],
       };
     case 'prices_changed': {
@@ -427,6 +470,12 @@ function wayChanged({ what, before, now }: PaymentChange): string {
   const alike = was === is ? ' They look the same here, but the details are different.' : '';
   return `${what === 'mpesa' ? 'M-Pesa' : 'Bank'} before: ${was}. Now: ${is}.${alike}`;
 }
+
+/** "1 Jan 2027". A day has no time zone. */
+const dayWords = (day: string): string =>
+  new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeZone: 'UTC' }).format(
+    new Date(`${day}T00:00:00Z`),
+  );
 
 export function renderEmail(email: Email): Message {
   const { subject, body } = words(email);

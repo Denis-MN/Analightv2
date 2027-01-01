@@ -83,7 +83,7 @@ async function mailTo(
   request: APIRequestContext,
   address: string,
   words = /./,
-): Promise<{ readonly link: string }> {
+): Promise<{ readonly link: string; readonly text: string }> {
   let text = '';
   const look = async (): Promise<boolean> => {
     const found = await request.get(`${MAIL}/api/v1/search?query=${encodeURIComponent(`to:${address}`)}`); // prettier-ignore
@@ -99,7 +99,7 @@ async function mailTo(
     return false;
   };
   await expect.poll(look, { timeout: 20_000 }).toBe(true);
-  return { link: /http:\/\/localhost:8080\/\S+/.exec(text)?.[0] ?? '' };
+  return { link: /http:\/\/localhost:8080\/\S+/.exec(text)?.[0] ?? '', text };
 }
 
 /** When the admin's browser asked the API for something, in the last minute. */
@@ -160,7 +160,9 @@ test('an admin picks a lab and must turn on two-step sign in first', async () =>
   await adminPage.getByLabel("I've saved them somewhere safe").check();
   await adminPage.getByRole('button', { name: 'Done' }).click();
   await expect(adminPage).toHaveURL(new RegExp(`/l/${world.labA.slug}/dashboard$`));
-  await expect(adminPage.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+  await expect(
+    adminPage.getByRole('heading', { name: /^Good (morning|afternoon|evening), / }),
+  ).toBeVisible();
 });
 
 test('the session cookie is as designed (architecture/21 section 3)', async () => {
@@ -175,7 +177,9 @@ test('the session cookie is as designed (architecture/21 section 3)', async () =
 
 test('an invite is emailed by the worker, and its link opens', async ({ browser, request }) => {
   const invited = `invited-${world.run}@example.test`;
-  await adminPage.getByRole('link', { name: 'Staff' }).click();
+  // A new lab has the card as well as the menu.
+  await expect(adminPage.getByRole('heading', { name: 'Get started' })).toBeVisible();
+  await adminPage.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Staff' }).click(); // prettier-ignore
   await expect(adminPage.getByRole('heading', { name: 'Staff', level: 1 })).toBeVisible();
   await adminPage.getByRole('button', { name: /^Invite/ }).first().click(); // prettier-ignore
   const dialog = adminPage.getByRole('dialog');
@@ -209,6 +213,14 @@ test('the admin sets how patients pay and when screens lock', async ({ request }
   await adminPage.getByRole('button', { name: 'Save' }).click();
   await expect(adminPage.getByText(/^Last changed .* by Test Admin$/)).toBeVisible();
   await mailTo(request, world.admin.email, /Test Admin changed how patients pay Test Lab A/);
+  // The bell tells every Lab Admin too (REQ-CMP-12).
+  await adminPage.getByRole('button', { name: /^Notifications/ }).click();
+  const bell = adminPage.getByRole('dialog', { name: 'Notifications' });
+  await expect(bell.getByText('Payment details were changed by Test Admin')).toBeVisible();
+  await bell.getByRole('button', { name: 'Mark all as read' }).click();
+  await expect(bell.getByRole('button', { name: 'Unread (0)' })).toBeVisible();
+  await adminPage.keyboard.press('Escape');
+  await expect(adminPage.getByRole('button', { name: 'Notifications', exact: true })).toBeFocused();
 
   await adminPage.getByRole('link', { name: 'Security', exact: true }).click();
   await expect(adminPage.getByText(/^1 of 2 staff hasn't set up/)).toBeVisible();
@@ -755,8 +767,16 @@ test('a Doctor sends a result back, and approves it once it is entered again', a
   await expect(dialog).toHaveCount(0);
   await expect(visit.getByText('1 test not entered yet', { exact: true })).toBeVisible();
 
-  await adminPage.getByRole('link', { name: 'Workbench' }).click();
-  await adminPage.getByRole('button', { name: 'Returned · 1' }).click();
+  // Whoever entered it hears about it, on a phone as well.
+  await adminPage.setViewportSize({ width: 375, height: 760 });
+  await adminPage.getByRole('button', { name: /^Notifications/ }).click();
+  const bell = adminPage.getByRole('dialog', { name: 'Notifications' });
+  await expect(bell.getByText('1 result was sent back for correction')).toBeVisible();
+  await expect(bell).not.toContainText('Test Patient');
+  await bell.getByRole('link', { name: 'Open Returned' }).click();
+  await expect(bell).toHaveCount(0);
+  await adminPage.setViewportSize({ width: 1280, height: 720 });
+  await expect(adminPage.getByRole('button', { name: 'Returned · 1' })).toBeVisible();
   await expect(adminPage.getByText('“Synthetic comment”')).toBeVisible();
   await fitsPhones();
   await adminPage.getByRole('button', { name: /^Re-enter results/ }).click();
@@ -772,7 +792,7 @@ test('a Doctor sends a result back, and approves it once it is entered again', a
   await visit.getByRole('button', { name: /^Test Patient/ }).click();
   await approve.click();
   await expect(adminPage.getByText('Approved. Results released.')).toBeVisible();
-  await expect(adminPage.getByText('Nothing waiting. Well done.')).toBeVisible();
+  await expect(adminPage.getByText('Nothing waiting for approval.')).toBeVisible();
   await adminPage.getByRole('button', { name: 'Approved today · 1' }).click();
   await visit.getByRole('button', { name: /^Test Patient/ }).click();
   await expect(visit.getByText(/^Approved .* by Test Admin$/)).toBeVisible();
@@ -829,6 +849,22 @@ test('the visit has its report, and anyone can check it (REQ-REP-04, REQ-REP-06)
 }) => {
   await adminPage.getByRole('link', { name: 'Patients' }).click();
   await adminPage.getByRole('link', { name: 'Test Patient', exact: true }).first().click();
+  // The amended result is the one in the trend (REQ-LAB-13).
+  await expect(adminPage.getByRole('img', { name: /^Synthetic test, \d+ results?/ })).toContainText('14.5'); // prettier-ignore
+  await adminPage.getByRole('button', { name: 'Export' }).click();
+  const [picture] = await Promise.all([
+    adminPage.waitForEvent('download'),
+    adminPage.getByRole('menuitem', { name: /^PNG image/ }).click(),
+  ]);
+  // The patient ID, never the name (REQ-LAB-14).
+  expect(picture.suggestedFilename()).toMatch(/^[A-Z0-9-]+-trend\.png$/);
+  await adminPage.getByRole('button', { name: 'Export' }).click();
+  const [paper] = await Promise.all([
+    adminPage.waitForEvent('download'),
+    adminPage.getByRole('menuitem', { name: 'PDF, A4' }).click(),
+  ]);
+  expect(paper.suggestedFilename()).toMatch(/^[A-Z0-9-]+-trend\.pdf$/);
+  await fitsPhones();
   await adminPage.getByRole('link', { name: /^VIS-/ }).first().click();
   const report = adminPage.locator('section', {
     has: adminPage.getByRole('heading', { name: 'Report', exact: true }),
@@ -892,6 +928,26 @@ test('the invoice: a price, a discount, a part payment and a void (REQ-FIN-04 to
   expect(adminPage.url()).toMatch(/\/finance\/invoices\/[0-9a-f-]{36}$/);
   await fitsPhones();
 
+  // To a provider, and back to the patient (REQ-PRV-02).
+  const pays = adminPage.getByRole('dialog', { name: 'Change who pays' });
+  await adminPage.getByRole('button', { name: 'Change who pays' }).click();
+  await pays.getByRole('radio', { name: 'Credit' }).check();
+  await pays
+    .getByLabel('Bill to')
+    .selectOption({ label: 'Test Provider 1 · Insurance · pays in 30 days' });
+  await pays.getByLabel('Reason').fill('Synthetic cover');
+  await fitsPhones();
+  await pays.getByRole('button', { name: 'Save' }).click();
+  await expect(
+    adminPage.getByText('Changed from cash by Test Admin: Synthetic cover'),
+  ).toBeVisible();
+  await expect(adminPage.getByLabel('Amount (KES)')).toHaveCount(0);
+  await adminPage.getByRole('button', { name: 'Change who pays' }).click();
+  await pays.getByRole('radio', { name: 'Cash' }).check();
+  await pays.getByLabel('Reason').fill('Synthetic cover ended');
+  await pays.getByRole('button', { name: 'Save' }).click();
+  await expect(adminPage.getByText(/^Changed from Test Provider 1 by Test Admin/)).toBeVisible();
+
   for (const name of ['Synthetic test', 'Synthetic import']) {
     await adminPage.getByRole('button', { name: `Change price of ${name}` }).click();
     const price = adminPage.getByRole('dialog', { name: `Change price of ${name}` });
@@ -937,6 +993,34 @@ test('the invoice: a price, a discount, a part payment and a void (REQ-FIN-04 to
   await expect(adminPage.getByText('Paid in full')).toBeVisible();
   await expect(amount).toHaveCount(0);
   await fitsPhones();
+
+  // The worker makes the PDF. The test answers for storage, as for a report.
+  let link = '';
+  await adminPage.route(`${STORAGE}**`, async (route) => {
+    link = route.request().url();
+    await route.fulfill({
+      contentType: 'application/pdf',
+      headers: { 'content-disposition': 'attachment; filename="invoice.pdf"' },
+      body: '%PDF-synthetic',
+    });
+  });
+  const file = adminPage.waitForEvent('download', { timeout: 40_000 });
+  await adminPage.getByRole('button', { name: 'Download PDF' }).click();
+  expect((await file).suggestedFilename()).toBe('invoice.pdf');
+  expect(link).toMatch(/\/invoice_pdf\/.*X-Amz-Expires=60/);
+  expect(link).toContain('response-content-disposition=attachment');
+
+  // To print it opens in a tab of its own, which can't reach back to this page.
+  await adminPage.context().route(`${STORAGE}**`, (route) => route.fulfill({ contentType: 'text/html', body: '<p>Synthetic</p>' })); // prettier-ignore
+  const opened = adminPage.context().waitForEvent('page');
+  await adminPage.getByRole('button', { name: 'Print' }).click();
+  const tab = await opened;
+  await tab.waitForLoadState();
+  expect(tab.url()).toContain('response-content-disposition=inline');
+  expect(await tab.evaluate<boolean>('window.opener === null')).toBe(true);
+  await tab.close();
+  await adminPage.context().unroute(`${STORAGE}**`);
+  await adminPage.unroute(`${STORAGE}**`);
 });
 
 test('the invoice list adds up, and the words stay out of the address (REQ-FIN-01)', async () => {
@@ -959,6 +1043,200 @@ test('the invoice list adds up, and the words stay out of the address (REQ-FIN-0
   await adminPage.getByRole('button', { name: 'Clear filters' }).click();
   await adminPage.getByRole('link', { name: /^INV-/ }).first().click();
   await expect(adminPage.getByText('Paid in full')).toBeVisible();
+});
+
+test('a Lab Admin sees what took money off the books today (D-125)', async () => {
+  const main = adminPage.getByRole('navigation', { name: 'Main' });
+  await main.getByRole('link', { name: 'Dashboard' }).click();
+  // One patient, one test that is out, and nothing waits (REQ-DSH-01).
+  await expect(adminPage.getByText('Patients today').locator('..')).toContainText('1');
+  await expect(adminPage.getByRole('group', { name: /^Results released per day\. Highest: / })).toBeVisible(); // prettier-ignore
+  await expect(
+    adminPage.getByRole('heading', { name: "Today's voids, write offs and cancellations" }),
+  ).toBeVisible();
+  await expect(adminPage.getByRole('row', { name: /^Voided payments 1 KES 800 Test Admin View/ })).toBeVisible(); // prettier-ignore
+  await fitsPhones();
+  // The short lists, with names (security/68). All is paid, and the report is out.
+  const card = (title: string) =>
+    adminPage.locator('section', { has: adminPage.getByRole('heading', { name: title }) });
+  await expect(card('Recently released').getByRole('listitem')).toHaveCount(1);
+  await expect(card('Balances to collect')).toContainText('Nobody owes anything for today.');
+  await fitsPhones();
+  // The card links to the activity log (W-29, REQ-CMP-02).
+  await adminPage.getByRole('link', { name: 'View Voided payments' }).click();
+  const log = adminPage.getByRole('table', { name: 'Activity' });
+  await expect(log.getByRole('row')).toHaveCount(2);
+  await expect(log).toContainText('Test AdminVoided a payment');
+  await adminPage.getByRole('button', { name: 'Show everything' }).click();
+  await expect(log).toContainText('Issued a report');
+  await expect(log).not.toContainText('Test Patient');
+  await fitsPhones();
+  await main.getByRole('link', { name: 'Dashboard' }).click();
+  await adminPage.getByRole('link', { name: 'Register patient' }).click();
+  await expect(adminPage.getByRole('dialog', { name: 'Register patient' })).toBeVisible();
+  await adminPage.keyboard.press('Escape');
+  await expect(adminPage.getByRole('dialog')).toHaveCount(0);
+  expect(adminPage.url()).toMatch(/\/patients$/);
+});
+
+test('a visit on credit is billed to its provider, who pays in two parts (REQ-PRV-05, REQ-PRV-06)', async ({
+  browser,
+  request,
+}) => {
+  const main = adminPage.getByRole('navigation', { name: 'Main' });
+  await main.getByRole('link', { name: 'Invoices' }).click();
+  await adminPage.getByLabel('Status').selectOption('Paid');
+  await adminPage.getByRole('link', { name: /^INV-/ }).first().click();
+  await adminPage.getByRole('button', { name: 'Void payment of KES 1,800' }).click();
+  const voiding = adminPage.getByRole('dialog', { name: 'Void this payment?' });
+  await voiding.getByLabel('Reason').selectOption('Wrong invoice');
+  await voiding.getByRole('button', { name: 'Void payment' }).click();
+  await adminPage.getByRole('button', { name: 'Change who pays' }).click();
+  const pays = adminPage.getByRole('dialog', { name: 'Change who pays' });
+  await pays.getByRole('radio', { name: 'Credit' }).check();
+  await pays
+    .getByLabel('Bill to')
+    .selectOption({ label: 'Test Provider 1 · Insurance · pays in 30 days' });
+  await pays.getByLabel('Reason').fill('Synthetic cover');
+  await pays.getByRole('button', { name: 'Save' }).click();
+  await adminPage.getByRole('link', { name: 'Test Provider 1' }).click();
+
+  await expect(adminPage.getByText('1 visit ticked')).toBeVisible();
+  await fitsPhones();
+  await adminPage.getByRole('button', { name: /from ticked visits$/ }).click();
+  await expect(adminPage.getByText(/pays in 30 days$/)).toBeVisible();
+  await expect(adminPage.getByRole('checkbox', { name: /^Visit VIS-/ })).toBeChecked();
+  await adminPage.getByRole('button', { name: 'Create provider invoice' }).click();
+  await expect(adminPage.getByRole('heading', { level: 1, name: /^PRV-/ })).toBeVisible();
+  // Ids only in the address (SEC-B-06).
+  expect(adminPage.url()).toMatch(/\/providers\/[0-9a-f-]{36}\/invoices\/[0-9a-f-]{36}$/);
+  await fitsPhones();
+
+  const amount = adminPage.getByLabel('Amount (KES)');
+  const record = adminPage.getByRole('button', { name: 'Record payment' });
+  await amount.fill('1,000');
+  await expect(adminPage.getByText('Split: KES 1,000 of KES 1,000')).toBeVisible();
+  await adminPage.getByLabel('Cheque number').fill('TST-77');
+  await record.click();
+  await expect(adminPage.getByText('Balance due is KES 800.')).toBeVisible();
+  await expect(adminPage.getByText('Void its payments first to cancel it.')).toBeVisible();
+  await amount.fill('800');
+  await adminPage.getByRole('radio', { name: 'Bank transfer' }).check();
+  await adminPage.getByLabel('Bank reference').fill('TST-78');
+  await record.click();
+  await expect(adminPage.getByText('Paid in full')).toBeVisible();
+  await expect(amount).toHaveCount(0);
+  await fitsPhones();
+
+  // The worker makes the PDF. The test answers for storage, as for a patient's invoice.
+  let link = '';
+  await adminPage.route(`${STORAGE}**`, async (route) => {
+    link = route.request().url();
+    await route.fulfill({
+      contentType: 'application/pdf',
+      headers: { 'content-disposition': 'attachment; filename="invoice.pdf"' },
+      body: '%PDF-synthetic',
+    });
+  });
+  const file = adminPage.waitForEvent('download', { timeout: 40_000 });
+  await adminPage.getByRole('button', { name: 'Download PDF' }).click();
+  expect((await file).suggestedFilename()).toBe('invoice.pdf');
+  expect(link).toMatch(/\/invoice_pdf\/.*X-Amz-Expires=60/);
+  await adminPage.unroute(`${STORAGE}**`);
+
+  // The provider opens it from its email, with nobody signed in (P-12, D-120).
+  await adminPage.getByRole('button', { name: 'Email to provider' }).click();
+  await expect(adminPage.getByText(/^Sent .* to billing2@example\.test\. Not opened/)).toBeVisible({
+    timeout: 40_000,
+  });
+  const provider = await browser.newContext({ viewport: { width: 360, height: 740 } });
+  const page = watch(await provider.newPage());
+  const addresses: string[] = [];
+  page.on('request', (r) => addresses.push(r.url()));
+  const mail = await mailTo(request, 'billing2@example.test', /has sent you invoice PRV-/);
+  expect(mail.text).not.toMatch(/KES|1,800|Patient/);
+  await page.goto(mail.link);
+  await expect(page.getByRole('heading', { name: /^Invoice from / })).toBeVisible();
+  expect(new URL(page.url()).hash).toBe('');
+  await page.getByRole('button', { name: 'Send me a code' }).click();
+  const sent = await mailTo(request, 'billing2@example.test', /Your code is \d{6}/);
+  await expect(page.getByLabel('Code')).toBeFocused();
+  await page.getByLabel('Code').fill(/\d{6}/.exec(sent.text)?.[0] ?? '');
+  let given = '';
+  await page.route(`${STORAGE}**`, async (route) => {
+    given = route.request().url();
+    await route.fulfill({
+      contentType: 'application/pdf',
+      headers: { 'content-disposition': 'attachment; filename="invoice.pdf"' },
+      body: '%PDF-synthetic',
+    });
+  });
+  const theirs = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Open invoice' }).click();
+  await theirs;
+  expect(given).toMatch(/\/invoice_pdf\/.*X-Amz-Expires=60/);
+  await expect(page.getByText(/4 downloads left/)).toBeVisible();
+  // The token is in no address the browser asked for (SEC-B-06).
+  const token = new URL(mail.link).hash.slice(1);
+  expect(token).toHaveLength(43);
+  expect(addresses.filter((a) => a.includes(token) && !a.includes('#'))).toEqual([]);
+  // Used: the same link says so to whoever opens it next.
+  await page.goto('about:blank');
+  await page.goto(mail.link);
+  await expect(page.getByRole('heading', { name: 'This link has ended' })).toBeVisible();
+  await provider.close();
+
+  await adminPage.getByRole('link', { name: /^INV-/ }).click();
+  await expect(adminPage.getByText(/^From PRV-.*, cheque TST-77$/)).toBeVisible();
+  await adminPage.getByRole('link', { name: /^PRV-/ }).click();
+  await expect(adminPage.getByRole('heading', { level: 1, name: /^PRV-/ })).toBeVisible();
+  await expect(adminPage.getByText(/^Sent .* Opened /)).toBeVisible();
+  // What it did is on the provider's page, and what all owe on the list (REQ-PRV-07).
+  await adminPage.getByRole('link', { name: 'Test Provider 1' }).click();
+  await expect(adminPage.getByText('Amount collected').locator('..')).toContainText('KES 1,800');
+  await expect(adminPage.getByRole('img', { name: /^Collected per month: / })).toBeVisible();
+  await adminPage.getByRole('button', { name: 'Patients', exact: true }).click();
+  await expect(adminPage.getByRole('list', { name: 'Patients' })).toContainText('1 visit');
+  await fitsPhones();
+  await main.getByRole('link', { name: 'Providers' }).click();
+  await expect(adminPage.getByText('Collected this month').locator('..')).toContainText(
+    'KES 1,800',
+  );
+  await fitsPhones();
+  // And in the list of every provider's invoices (W-14).
+  await main.getByRole('link', { name: 'Invoices' }).click();
+  await expect(adminPage.getByText(/^On PRV-/).first()).toBeVisible();
+  await adminPage.getByRole('button', { name: 'Provider invoices' }).click();
+  await expect(adminPage.getByRole('table', { name: 'Provider invoices' })).toContainText(
+    'Test Provider 1',
+  );
+  await fitsPhones();
+});
+
+test('the finance overview has the money of today (REQ-DSH-02)', async () => {
+  const main = adminPage.getByRole('navigation', { name: 'Main' });
+  await main.getByRole('link', { name: 'Finance', exact: true }).click();
+  // What the provider paid. The patient's own payment was voided before that.
+  await expect(adminPage.getByText('Collected today').locator('..')).toContainText('KES 1,8002 payments'); // prettier-ignore
+  await expect(adminPage.getByRole('group', { name: /^Collected per day\. Highest: / })).toBeVisible(); // prettier-ignore
+  await expect(adminPage.getByText('Nothing is overdue.')).toBeVisible();
+  await adminPage.getByRole('button', { name: '90 days' }).click();
+  await fitsPhones();
+  // This month's invoices as a file: the patient ID and no name (security/70).
+  const saved = adminPage.waitForEvent('download');
+  await adminPage.getByRole('button', { name: 'Export CSV' }).click();
+  const file = await saved;
+  expect(file.suggestedFilename()).toBe('invoices.csv');
+  const csv = await readFile(await file.path(), 'utf8');
+  expect(csv).toMatch(/^\uFEFF"Invoice","Date","Due date","Patient ID",/);
+  expect(csv).not.toContain('Test Patient');
+  await expect(adminPage.getByText(/^Your file is ready\. \d+ rows?\.$/)).toBeVisible();
+  await adminPage.getByRole('link', { name: 'Open invoices' }).click();
+  await expect(adminPage.getByRole('button', { name: 'Export CSV' })).toBeVisible();
+  await fitsPhones();
+  // The longest menu, on a low screen: its last page is still in reach.
+  await main.getByRole('link', { name: 'Lab settings' }).click();
+  await expect(adminPage).toHaveURL(/\/settings\//);
 });
 
 test('a lab without a separate approval: the Doctor opts in, results are released, the Doctor withdraws', async () => {
@@ -1104,7 +1382,9 @@ test('one lab can never reach another', async ({ page }) => {
   await signIn(page, world.outsider);
   await expect(page).toHaveURL(new RegExp(`/l/${world.labB.slug}/dashboard$`));
   await page.goto(`/l/${world.labA.slug}/dashboard`);
-  await expect(page.getByRole('heading', { name: 'Dashboard' })).toHaveCount(0);
+  await expect(
+    page.getByRole('heading', { name: /^Good (morning|afternoon|evening), / }),
+  ).toHaveCount(0);
   await expect(page.getByText(world.labA.name)).toHaveCount(0);
   // Asked directly, the API doesn't even say the lab exists.
   for (const path of ASKED) {

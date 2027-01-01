@@ -3,11 +3,14 @@
 // D-36, SEC-C-51. Made-up people only (D-73).
 import {
   cancelInvoice,
+  changePayer,
+  downloadInvoice,
   getInvoice,
   HEADERS,
   labContext,
   listProviders,
   permissionsOf,
+  listAllProviderInvoices,
   searchInvoices,
   setDiscount,
   setLinePrice,
@@ -56,6 +59,10 @@ const invoice: Invoice = {
   visit: { id: id(801), visitNumber: 'VIS-2030-0001' },
   patient: { id: id(9), patientNumber: 'TST-0001', fullName: 'Test Patient 1' },
   billTo: null,
+  payerChanged: null,
+  providerInvoice: null,
+  providerPayments: [],
+  requester: null,
   issueDate: '2030-01-09',
   dueDate: '2030-01-16',
   lines: [line(1), line(2)],
@@ -148,6 +155,92 @@ afterEach(() => {
   });
   cleanup();
   vi.unstubAllGlobals();
+});
+
+describe('the PDF (W-16, D-02, D-46)', () => {
+  const went = vi.fn();
+  const PDF = 'https://files.example.test/invoice.pdf';
+  const ready = { state: 'ready' as const, url: PDF, expiresAt: '2030-01-10T08:01:00.000Z' };
+  beforeEach(() => {
+    went.mockClear();
+    vi.stubGlobal('location', { assign: went });
+  });
+
+  it('downloads once it is made, and the invoice may be Sent then', async () => {
+    inLabAs('receptionist');
+    shows(invoice);
+    api.answer(downloadInvoice, { state: 'preparing' }, `${URL}/pdf`);
+    await openIt();
+    await user.click(await button('Download PDF'));
+    expect(await button('Preparing PDF')).toBeTruthy();
+    expect(went).not.toHaveBeenCalled();
+    api.answer(downloadInvoice, ready, `${URL}/pdf`);
+    shows({ ...invoice, status: 'sent' });
+    await waitFor(() => { expect(went).toHaveBeenCalledWith(PDF); }, { timeout: 4000 }); // prettier-ignore
+    expect(await screen.findByText('Sent')).toBeTruthy();
+    expect(await button('Download PDF')).toBeTruthy();
+  });
+
+  it('opens in a new tab to print, which knows nothing of this page', async () => {
+    inLabAs('receptionist');
+    shows(invoice);
+    const tab = vi.fn();
+    vi.stubGlobal('open', tab);
+    api.answer(downloadInvoice, ready, `${URL}/pdf`);
+    await openIt();
+    await user.click(await button('Print'));
+    await waitFor(() => {
+      expect(tab).toHaveBeenCalledWith(PDF, '_blank', 'noopener,noreferrer');
+    });
+    expect(went).not.toHaveBeenCalled();
+    expect(api.calls(`POST ${URL}/pdf`)[0]?.body).toEqual({ use: 'print' });
+  });
+
+  it('asks for one more press when the PDF came too late to open by itself', async () => {
+    inLabAs('receptionist');
+    shows(invoice);
+    const tab = vi.fn();
+    vi.stubGlobal('open', tab);
+    const active = { isActive: false };
+    Object.defineProperty(navigator, 'userActivation', { value: active, configurable: true });
+    api.answer(downloadInvoice, ready, `${URL}/pdf`);
+    await openIt();
+    await user.click(await button('Print'));
+    const again = await button('Open to print');
+    expect(tab).not.toHaveBeenCalled();
+    active.isActive = true;
+    await user.click(again);
+    await waitFor(() => {
+      expect(tab).toHaveBeenCalledOnce();
+    });
+    expect(await button('Print')).toBeTruthy();
+    Reflect.deleteProperty(navigator, 'userActivation');
+  });
+
+  it('downloads nothing once a shared computer is locked (SEC-C-51)', async () => {
+    inLabAs('receptionist');
+    api.on('GET /me', { body: meAs('active', true) });
+    shows(invoice);
+    api.answer(downloadInvoice, { state: 'preparing' }, `${URL}/pdf`);
+    await openIt();
+    await user.click(await button('Download PDF'));
+    await button('Preparing PDF');
+    act(() => {
+      locked.set(true);
+    });
+    api.answer(downloadInvoice, ready, `${URL}/pdf`);
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    expect(went).not.toHaveBeenCalled();
+  });
+
+  it('is not for a lab that is still being verified', async () => {
+    inLabAs('receptionist', 'pending_review');
+    shows(invoice);
+    await openIt();
+    expect(screen.getByText("Invoice PDFs can't be made until your lab is verified.")).toBeTruthy();
+    none('Download PDF');
+    none('Print');
+  });
 });
 
 describe('what an invoice shows (W-15)', () => {
@@ -275,6 +368,56 @@ describe('changing it', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('moves the visit to a provider and back, with a reason (REQ-PRV-02, D-87)', async () => {
+    inLabAs('finance_officer');
+    api.answer(listProviders, { data: [
+      { id: id(41), name: 'Test Provider 1', kind: 'clinic', termsDays: 30, active: true },
+      { id: id(42), name: 'Test Provider 2', kind: 'clinic', termsDays: 30, active: false },
+    ] }, `${LAB}/providers`); // prettier-ignore
+    shows({ ...invoice, requester: { name: 'Test Provider 1', keptFrom: false } });
+    api.on(`PUT ${URL}/payer`, { status: 204 });
+    expect(changePayer.path).toContain('/payer');
+    await openIt();
+    await user.click(await button('Change who pays'));
+    const dialog = within(screen.getByRole('dialog'));
+    const save = () => user.click(dialog.getByRole('button', { name: 'Save' }));
+    await save();
+    expect(dialog.getByText('They already pay for this visit.')).toBeTruthy();
+    await user.click(dialog.getByRole('radio', { name: 'Credit' }));
+    await save();
+    expect(dialog.getByText('Pick a provider.')).toBeTruthy();
+    expect(dialog.queryByRole('option', { name: /Test Provider 2/ })).toBeNull();
+    await user.selectOptions(dialog.getByLabelText('Bill to'), id(41));
+    await user.type(dialog.getByLabelText('Member number'), 'TST-0042');
+    await user.click(dialog.getByLabelText("Don't share results with Test Provider 1"));
+    await user.type(dialog.getByLabelText('Reason'), 'Synthetic mistake');
+    shows({
+      ...invoice,
+      dueDate: null,
+      billTo: { providerId: id(41), name: 'Test Provider 1', kind: 'clinic', memberNumber: null },
+      payerChanged: { at: '2030-01-10T08:00:00.000Z', by: 'Test User 1', reason: 'Synthetic mistake', from: null }, // prettier-ignore
+      requester: { name: 'Test Provider 1', keptFrom: true },
+    });
+    await save();
+    expect(await screen.findByText('Saved who pays')).toBeTruthy();
+    expect(screen.getByText('Changed from cash by Test User 1: Synthetic mistake')).toBeTruthy();
+    expect(api.calls(`PUT ${URL}/payer`)[0]?.body).toEqual({
+      payment: { mode: 'credit', providerId: id(41), memberNumber: 'TST-0042', keepFromRequester: true }, // prettier-ignore
+      reason: 'Synthetic mistake',
+    });
+
+    await user.click(await button('Change who pays'));
+    const again = within(screen.getByRole('dialog'));
+    expect(again.getByText(/^Results are not shared with Test Provider 1/)).toBeTruthy();
+    await user.click(again.getByRole('radio', { name: 'Cash' }));
+    expect(again.getByText('The patient pays at the lab, within 7 days from today.')).toBeTruthy();
+    await user.type(again.getByLabelText('Reason'), 'Synthetic');
+    await user.click(again.getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(api.calls(`PUT ${URL}/payer`)[1]?.body).toEqual({ payment: { mode: 'cash' }, reason: 'Synthetic' }); // prettier-ignore
+    });
+  });
+
   it('adds a discount, and takes it off', async () => {
     inLabAs('finance_officer');
     shows(invoice);
@@ -318,6 +461,39 @@ describe('changing it', () => {
     for (const name of [/^Change/, /^Add/, 'Cancel invoice']) none(name);
     expect(screen.getByText(/^Prices are locked because a payment is recorded/)).toBeTruthy();
     expect(await button('Void payment of KES 500')).toBeTruthy();
+  });
+
+  it('is not offered while the visit is on a provider invoice (W-15, REQ-PRV-04)', async () => {
+    inLabAs('finance_officer');
+    shows({ ...invoice, providerInvoice: { id: id(51), invoiceNumber: 'PRV-2030-0001' } });
+    await openIt();
+    expect(screen.getByText('PRV-2030-0001')).toBeTruthy();
+    for (const name of [/^Change/, /^Add/, 'Cancel invoice']) none(name);
+    expect(screen.getByText(/^Prices are locked because this visit is on a provider/)).toBeTruthy();
+  });
+
+  it('shows what the provider paid for the visit, to look at only (W-15, REQ-PRV-06)', async () => {
+    inLabAs('finance_officer');
+    shows({
+      ...invoice,
+      status: 'partially_paid',
+      billTo: { providerId: id(41), name: 'Test Provider 1', kind: 'clinic', memberNumber: null },
+      dueDate: null,
+      paid: '500.00',
+      balance: '1500.00',
+      providerInvoice: { id: id(51), invoiceNumber: 'PRV-2030-0001' },
+      providerPayments: [
+        { id: id(61), invoiceNumber: 'PRV-2030-0001', amount: '500.00', method: 'bank', reference: 'TST-77', paidOn: '2030-01-10', by: 'Test User 1', splitChangedBy: null }, // prettier-ignore
+        { id: id(62), invoiceNumber: 'PRV-2030-0001', amount: '100.00', method: 'cheque', reference: 'TST-78', paidOn: '2030-01-10', by: 'Test User 1', splitChangedBy: 'Test User 2' }, // prettier-ignore
+      ],
+    });
+    await openIt();
+    const items = within(screen.getByRole('list', { name: 'Payments' })).getAllByRole('listitem');
+    expect(items.map((i) => i.textContent)).toEqual([
+      'From PRV-2030-0001, bank transfer TST-77Paid 10 Jan 2030. Recorded by Test User 1KES 500',
+      'From PRV-2030-0001, cheque TST-78Paid 10 Jan 2030. Recorded by Test User 1. Split changed by Test User 2KES 100',
+    ]);
+    none(/^Void/);
   });
 
   it('cancels it with a reason from the list or in their own words', async () => {
@@ -477,6 +653,7 @@ describe('the invoice list (W-14, REQ-FIN-01)', () => {
     status: 'pending',
     patient: { id: id(10 + n), patientNumber: `TST-000${String(n)}`, fullName: `Test Patient ${String(n)}` }, // prettier-ignore
     billTo: null,
+    providerInvoice: null,
     issueDate: '2030-01-09',
     total: '1000.00',
     balance: '1000.00',
@@ -509,6 +686,10 @@ describe('the invoice list (W-14, REQ-FIN-01)', () => {
       row(2, { status: 'cancelled', balance: '0.00' }),
       row(3, { status: 'cancelled', total: '0.00', balance: '0.00' }),
       row(4, { billTo: { providerId: id(41), name: 'Test Provider 1' } }),
+      row(5, {
+        billTo: { providerId: id(41), name: 'Test Provider 1' },
+        providerInvoice: { id: id(51), invoiceNumber: 'PRV-2030-0001' },
+      }),
     ]);
     openList();
     const table = within(await screen.findByRole('table'));
@@ -516,13 +697,54 @@ describe('the invoice list (W-14, REQ-FIN-01)', () => {
     expect(screen.getByText('KES 1,234,567.50')).toBeTruthy();
     expect(screen.getByText('3 overdue')).toBeTruthy();
     expect(screen.getByText('1 visit')).toBeTruthy();
-    expect(screen.getByText('Showing 1 to 4 of 4 invoices.')).toBeTruthy();
+    expect(screen.getByText('Showing 1 to 5 of 5 invoices.')).toBeTruthy();
     const link = table.getByRole('link', { name: 'INV-2030-0001' });
     expect(link.getAttribute('href')).toBe(`/l/test-lab-a/finance/invoices/${id(921)}`);
     expect(table.getByText('Not on a provider invoice yet')).toBeTruthy();
+    expect(table.getByText('On PRV-2030-0001')).toBeTruthy();
     // Struck through once cancelled, but not when nothing was left on it (D-114).
     const totals = table.getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell')[4]?.firstElementChild?.className); // prettier-ignore
-    expect(totals.map((c) => c?.includes('line-through') ?? false)).toEqual([false, true, false, false]); // prettier-ignore
+    expect(totals.map((c) => c?.includes('line-through') ?? false)).toEqual([false, true, false, false, false]); // prettier-ignore
+  });
+
+  it('shows the invoices of every provider to those who see providers (REQ-PRV-05)', async () => {
+    inLabAs('auditor');
+    providers();
+    finds([row(1)]);
+    const invoice = {
+      id: id(51),
+      invoiceNumber: 'PRV-2030-0001',
+      status: 'issued' as const,
+      periodFrom: '2030-01-01',
+      periodTo: '2030-01-03',
+      issueDate: '2030-01-10',
+      dueDate: '2030-02-09',
+      visits: 3,
+      total: '2800.00',
+      paid: '0.00',
+      balance: '2800.00',
+      provider: { id: id(41), name: 'Test Provider 1' },
+    };
+    api.answer(
+      listAllProviderInvoices,
+      { data: [invoice], more: true },
+      `${LAB}/provider-invoices`,
+    );
+    openList();
+    await screen.findByText('INV-2030-0001');
+    await user.click(await button('Provider invoices'));
+    const table = within(await screen.findByRole('table', { name: 'Provider invoices' }));
+    expect(table.getByText('Test Provider 1')).toBeTruthy();
+    expect(table.getByRole('link').getAttribute('href')).toBe(
+      `/l/test-lab-a/finance/providers/${id(41)}/invoices/${id(51)}`,
+    );
+    expect(screen.getByText(/^Only the last 1 are here/)).toBeTruthy();
+    expect(screen.queryByText('INV-2030-0001')).toBeNull();
+    cleanup();
+    inLabAs('pathologist');
+    openList();
+    await screen.findByText('INV-2030-0001');
+    expect(screen.queryByRole('button', { name: 'Provider invoices' })).toBeNull();
   });
 
   it('asks again for each filter, from the first page, with the words out of the address', async () => {

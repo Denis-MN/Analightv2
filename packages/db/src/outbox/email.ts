@@ -17,6 +17,12 @@ export interface WayToPay {
   readonly account: 'invoice_number' | 'patient_id' | { readonly ends: string } | null;
 }
 
+interface MoneySum {
+  readonly count: number;
+  /** "1500.00" */
+  readonly total: string;
+}
+
 export type IdentityEmail =
   | { kind: 'verify_email'; to: string; link: string }
   | { kind: 'account_exists'; to: string; signInLink: string; resetLink: string }
@@ -85,7 +91,27 @@ export type IdentityEmail =
       labName: string;
       providerName: string;
       changedBy: string;
+      /** Provider addresses, before and after. null: none (security/50). */
+      from: string | null;
+      now: string | null;
     }
+  /**
+   * To a provider's billing address: an invoice is ready (P1-13e, D-120). Never a patient,
+   * a test, a total or how many visits.
+   */
+  | {
+      kind: 'provider_invoice_link';
+      to: string;
+      labName: string;
+      providerName: string;
+      invoiceNumber: string;
+      /** The first and the last visit, YYYY-MM-DD. */
+      period: readonly [string, string];
+      link: string;
+      until: string;
+    }
+  /** To the same address: the code that opens it. */
+  | { kind: 'provider_invoice_code'; to: string; invoiceNumber: string; code: string }
   /** To every Lab Admin: prices changed by an import, or by someone else (SEC-C-75). */
   | {
       kind: 'prices_changed';
@@ -139,6 +165,21 @@ export type IdentityEmail =
       mode?: readonly [ApprovalMode, ApprovalMode];
       twoPeople?: readonly [boolean, boolean];
       amendmentDays?: readonly [number, number];
+    }
+  /**
+   * To every active Lab Admin, after a day with any (D-125). Counts and sums only:
+   * never a patient, a test, an invoice or who did it.
+   */
+  | {
+      kind: 'daily_money_check';
+      to: string;
+      labName: string;
+      /** YYYY-MM-DD, in the lab. */
+      day: string;
+      link: string;
+      voided: MoneySum;
+      writtenOff: MoneySum;
+      cancelledOrders: MoneySum;
     }
   /** To each of the first two platform owners (P1-01d). */
   | { kind: 'platform_owner_added'; to: string; resetLink: string }

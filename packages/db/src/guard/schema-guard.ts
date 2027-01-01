@@ -85,6 +85,8 @@ export const IDENTITY_FUNCTIONS: ReadonlySet<string> = new Set([
   'identity.mfa_move_get(uuid)',
   'identity.mfa_turn_off(uuid)',
   'identity.profile_update(uuid,text,boolean,text,uuid,inet,text)',
+  // P1-13e: from a token to its lab, while the link can still be used (security/50).
+  'identity.provider_invoice_link(text)',
   'identity.record_event(uuid,text,uuid,inet,text)',
   'identity.recovery_code_use(uuid,text)',
   'identity.recovery_codes_replace(uuid,text[])',

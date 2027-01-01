@@ -4,6 +4,8 @@
 // Everyone with billing.read sees these answers. They hold test names and prices, and
 // never a result (REQ-ACC-23). The server works out every sum.
 import { z } from 'zod';
+import { pdfLink, pdfUse } from './pdf-link.js';
+import { PROVIDER_PAYMENT_METHODS } from './provider-billing.js';
 import { PROVIDER_KINDS } from './providers.js';
 import { defineRoute } from './routes.js';
 import { line } from './text.js';
@@ -37,6 +39,12 @@ const invoice = z.strictObject({
       memberNumber: z.string().nullable(),
     })
     .nullable(),
+  /** The last time who pays was changed. from: the provider before, or null for cash. */
+  payerChanged: z.strictObject({ ...stamp, from: z.string().nullable() }).nullable(),
+  /** The provider invoice it is on. From then on prices, tests and who pays stand (REQ-PRV-04). */
+  providerInvoice: z.strictObject({ id: z.uuid(), invoiceNumber: z.string() }).nullable(),
+  /** The provider who asked for the tests. keptFrom: the patient asked not to share (D-87). */
+  requester: z.strictObject({ name: z.string(), keptFrom: z.boolean() }).nullable(),
   issueDate: z.iso.date(),
   /** null: on credit. */
   dueDate: z.iso.date().nullable(),
@@ -85,6 +93,21 @@ const invoice = z.strictObject({
       voided: z.strictObject(stamp).nullable(),
     }),
   ),
+  /** What the provider paid for this visit, through its own invoice. Oldest first. */
+  providerPayments: z.array(
+    z.strictObject({
+      id: z.uuid(),
+      invoiceNumber: z.string(),
+      amount: money,
+      method: z.enum(PROVIDER_PAYMENT_METHODS),
+      reference: z.string(),
+      paidOn: z.iso.date(),
+      /** Who recorded it. */
+      by: z.string().nullable(),
+      /** Who shared it out again later. null: nobody did. */
+      splitChangedBy: z.string().nullable(),
+    }),
+  ),
   cancelled: z.strictObject(stamp).nullable(),
   /** The day it is in the lab now. The last day a payment can be dated. */
   today: z.iso.date(),
@@ -104,9 +127,35 @@ export const getInvoice = defineRoute({
   response: invoice,
 });
 
+export const downloadInvoice = defineRoute({
+  id: 'downloadInvoice',
+  method: 'POST',
+  path: `${INVOICE}/pdf`,
+  summary:
+    'A private link to the PDF of the invoice as it is now, valid for 60 seconds (REQ-FIN-08). The same file while nothing on it changed. preparing: it is being made, so ask again in a few seconds. For someone who may record payments this hands it to the patient, so a pending invoice becomes sent (D-46). Only a verified lab gives out invoices (D-02). Every download is recorded. print: the link opens in the browser instead of saving the file.',
+  access: { kind: 'lab', permission: 'billing.read' },
+  body: pdfUse,
+  response: pdfLink,
+});
+
 export const INVOICES_PER_PAGE = 25;
 /** Sums of many invoices. */
 const sum = z.string().regex(/^\d{1,16}\.\d{2}$/);
+
+export const invoiceFilters = {
+  term: z.string().trim().max(100).default(''),
+  status: z.enum(INVOICE_STATUSES).nullable().default(null),
+  payment: z.enum(['cash', 'credit']).nullable().default(null),
+  providerId: z.uuid().nullable().default(null),
+  /** The day it was issued, in the lab's own days. A week starts on Monday. */
+  issued: z
+    .discriminatedUnion('kind', [
+      z.strictObject({ kind: z.literal('this'), period: z.enum(['day', 'week', 'month']) }),
+      z.strictObject({ kind: z.literal('between'), from: z.iso.date(), to: z.iso.date() }),
+    ])
+    .nullable()
+    .default(null),
+};
 
 export const searchInvoices = defineRoute({
   id: 'searchInvoices',
@@ -118,18 +167,7 @@ export const searchInvoices = defineRoute({
   reads: true,
   recordsItself: true,
   body: z.strictObject({
-    term: z.string().trim().max(100).default(''),
-    status: z.enum(INVOICE_STATUSES).nullable().default(null),
-    payment: z.enum(['cash', 'credit']).nullable().default(null),
-    providerId: z.uuid().nullable().default(null),
-    /** The day it was issued, in the lab's own days. A week starts on Monday. */
-    issued: z
-      .discriminatedUnion('kind', [
-        z.strictObject({ kind: z.literal('this'), period: z.enum(['day', 'week', 'month']) }),
-        z.strictObject({ kind: z.literal('between'), from: z.iso.date(), to: z.iso.date() }),
-      ])
-      .nullable()
-      .default(null),
+    ...invoiceFilters,
     page: z.number().int().min(1).max(10_000).default(1),
   }),
   response: z.strictObject({
@@ -145,6 +183,8 @@ export const searchInvoices = defineRoute({
         }),
         /** null: the patient pays. */
         billTo: z.strictObject({ providerId: z.uuid(), name: z.string() }).nullable(),
+        /** The one it is on now. */
+        providerInvoice: z.strictObject({ id: z.uuid(), invoiceNumber: z.string() }).nullable(),
         issueDate: z.iso.date(),
         total: money,
         /** Nothing is owed on a cancelled one. */
@@ -160,6 +200,7 @@ export const searchInvoices = defineRoute({
       owedByPatients: sum,
       /** How many of those are past their due date. */
       overdue: z.number().int(),
+      /** Credit visits on no provider invoice yet. */
       onCredit: sum,
       creditVisits: z.number().int(),
     }),
@@ -196,6 +237,30 @@ export const setDiscount = defineRoute({
         z.strictObject({ kind: z.literal('amount'), value: moreThanZero, label: why }),
       ])
       .nullable(),
+  }),
+  status: 204,
+  response: z.null(),
+});
+
+export const changePayer = defineRoute({
+  id: 'changePayer',
+  method: 'PUT',
+  path: `${INVOICE}/payer`,
+  summary:
+    'Who pays for this visit: the patient, or a provider for all of it (REQ-PRV-02). With a reason, and only while nothing is paid. Moved to cash, it is due in 7 days. INVOICE_PAID once anything is paid, INVOICE_STATE_CONFLICT when the invoice is cancelled. A wish not to share with the provider who asked stays, whoever pays (D-87).',
+  access: adjusts,
+  body: z.strictObject({
+    payment: z.discriminatedUnion('mode', [
+      z.strictObject({ mode: z.literal('cash') }),
+      z.strictObject({
+        mode: z.literal('credit'),
+        providerId: z.uuid(),
+        memberNumber: line(40).nullable(),
+        /** true: the patient asked for it now. false leaves it as it is. */
+        keepFromRequester: z.boolean(),
+      }),
+    ]),
+    reason: why,
   }),
   status: 204,
   response: z.null(),
@@ -252,11 +317,48 @@ export const cancelInvoice = defineRoute({
   response: z.null(),
 });
 
+const MONEY_KINDS = [
+  'voided_payment',
+  'written_off',
+  'cancelled_order',
+  'moved_to_credit',
+  'large_discount',
+  'changed_split',
+] as const;
+export type MoneyKind = (typeof MONEY_KINDS)[number];
+
+export const getMoneyCheck = defineRoute({
+  id: 'getMoneyCheck',
+  method: 'GET',
+  path: '/labs/:labId/money-check',
+  summary:
+    'What took money off the books on a day: voided payments, write offs, cancelled orders, and cash visits moved to credit (D-125, SEC-C-82, D-128). How many, how much and who, by kind. Never a patient, a test or a reason. from is the one day it is about. Without it, today in the lab. written_off is a cancelled invoice, or a price or discount that leaves nothing to pay.',
+  access: { kind: 'lab', permission: 'audit.read' },
+  query: z.strictObject({ from: z.iso.date().optional() }),
+  response: z.strictObject({
+    day: z.iso.date(),
+    today: z.iso.date(),
+    count: z.int().min(0),
+    total: money,
+    kinds: z.array(
+      z.strictObject({
+        kind: z.enum(MONEY_KINDS),
+        count: z.int().min(0),
+        total: money,
+        by: z.array(z.string()),
+      }),
+    ),
+  }),
+});
+
 export const BILLING_ROUTES = [
+  getMoneyCheck,
   getInvoice,
+  downloadInvoice,
   searchInvoices,
   setLinePrice,
   setDiscount,
+  changePayer,
   recordPayment,
   voidPayment,
   cancelInvoice,

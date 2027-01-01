@@ -9,9 +9,11 @@ export type LinkPage =
   | '/verify-email'
   | '/invite'
   | '/confirm-email-change'
-  | '/cancel-email-change';
+  | '/cancel-email-change'
+  | '/invoice';
 
-const TOKEN = /^t=([A-Za-z0-9_-]{43})$/;
+/** A provider's link has the token alone (P-12). */
+const TOKEN = /^(?:t=)?([A-Za-z0-9_-]{43})$/;
 
 export const emailLink = createStore<{ readonly page: LinkPage; readonly token: string } | null>(
   null,

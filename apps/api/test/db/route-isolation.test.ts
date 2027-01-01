@@ -39,8 +39,14 @@ function testUrl(key: 'DATABASE_TEST_OWNER_URL' | 'DATABASE_TEST_URL'): string {
   return value;
 }
 
-async function asOwner(lab: string, query: SQL): Promise<Record<string, unknown>[]> {
-  const ctx = { tenantId: lab, userId: randomUUID(), requestId: 'test-setup' };
+const asOwner = (lab: string, query: SQL) => asMember(lab, randomUUID(), query);
+/** The steps of a result are for members with the role (SEC-C-79). */
+async function asMember(
+  lab: string,
+  userId: string,
+  query: SQL,
+): Promise<Record<string, unknown>[]> {
+  const ctx = { tenantId: lab, userId, requestId: 'test-setup' };
   const result = (await ownerDb.withTenant(ctx, (tx) => tx.execute(query))) as {
     rows: Record<string, unknown>[];
   };
@@ -200,6 +206,8 @@ const PAID = {
   paidOn: new Date(Date.now() - 86_400_000).toISOString().slice(0, 10),
 };
 
+/** The test that the patient of getTrend has a result for. */
+let released = '';
 /** Makes a real record of the lab for each kind of id a path can hold. */
 const RECORDS: Readonly<Record<string, (lab: string, route: string) => Promise<string>>> = {
   membershipId: async (lab, route) => {
@@ -219,6 +227,18 @@ const RECORDS: Readonly<Record<string, (lab: string, route: string) => Promise<s
     return r.json<{ data: { id: string }[] }>().data[0]?.id ?? '';
   },
   patientId: async (lab, route) => {
+    if (route === 'getTrend' || route === 'exportTrend') {
+      // A test with a released result, and whose it is.
+      const test = await RECORDS['orderTestId']?.(lab, 'amendResult');
+      const [found] = await asOwner(
+        lab,
+        sql`SELECT v.patient_id, t.catalog_item_id FROM app.order_tests t
+              JOIN app.orders o ON o.id = t.order_id JOIN app.visits v ON v.id = o.visit_id
+             WHERE t.id = ${test}`,
+      );
+      released = String(found?.['catalog_item_id']);
+      return String(found?.['patient_id']);
+    }
     const patient = await addPatient(lab);
     if (route === 'reactivatePatient') {
       const r = await ask('POST', `/labs/${lab}/patients/${patient}/deactivate`, {
@@ -228,6 +248,8 @@ const RECORDS: Readonly<Record<string, (lab: string, route: string) => Promise<s
     }
     return patient;
   },
+  /** Of the patient above. */
+  testId: () => Promise.resolve(released),
   providerId: async (lab) => {
     const body = { ...PROVIDER, name: `Test Provider ${randomUUID()}` };
     const r = await ask('POST', `/labs/${lab}/providers`, body);
@@ -257,13 +279,38 @@ const RECORDS: Readonly<Record<string, (lab: string, route: string) => Promise<s
     const [order] = await asOwner(lab, sql`SELECT id FROM app.orders WHERE visit_id = ${visit}`);
     return String(order?.['id']);
   },
-  invoiceId: async (lab) => {
+  invoiceId: async (lab, route) => {
     const visit = await addVisit(lab);
+    if (route === 'changePayer') {
+      // A provider of the other lab, so the 404 is about the invoice. Its own lab can use it.
+      const providerId = await RECORDS['providerId']?.(lab, route);
+      BODIES[route] = {
+        payment: { mode: 'credit', providerId, memberNumber: null, keepFromRequester: false },
+        reason: 'Synthetic',
+      };
+    }
     const [invoice] = await asOwner(
       lab,
       sql`SELECT id FROM app.invoices WHERE visit_id = ${visit}`,
     );
     return String(invoice?.['id']);
+  },
+  providerInvoiceId: async (lab, route) => {
+    const invoiceId = await RECORDS['invoiceId']?.(lab, route);
+    const providerId = await RECORDS['providerId']?.(lab, route);
+    const moved = await ask('PUT', `/labs/${lab}/invoices/${String(invoiceId)}/payer`, {
+      payment: { mode: 'credit', providerId, memberNumber: null, keepFromRequester: false },
+      reason: 'Synthetic',
+    });
+    expect(moved.statusCode, moved.body).toBe(204);
+    const [invoice] = await asOwner(
+      lab,
+      sql`SELECT total::text FROM app.invoices WHERE id = ${invoiceId}`,
+    );
+    const body = { providerId, invoiceIds: [invoiceId], expectedTotal: invoice?.['total'] };
+    const r = await ask('POST', `/labs/${lab}/provider-invoices`, body, true);
+    expect(r.statusCode, r.body).toBe(201);
+    return r.json<{ id: string }>().id;
   },
   // Of the invoice made just before it, which is the lab's newest.
   lineId: async (lab) => {
@@ -273,7 +320,22 @@ const RECORDS: Readonly<Record<string, (lab: string, route: string) => Promise<s
     );
     return String(newest?.['id']);
   },
-  paymentId: async (lab) => {
+  paymentId: async (lab, route) => {
+    if (route === 'changePaymentSplit') {
+      const on = (await RECORDS['providerInvoiceId']?.(lab, route)) ?? '';
+      const r = await ask('POST', `/labs/${lab}/provider-invoices/${on}/payments`, { ...PAID, method: 'cheque', reference: 'TST-1', split: null }, true); // prettier-ignore
+      expect(r.statusCode, r.body).toBe(201);
+      const { id } = r.json<{ id: string }>();
+      const [part] = await asOwner(
+        lab,
+        sql`SELECT invoice_id AS id FROM app.payment_splits WHERE payment_id = ${id}`,
+      );
+      BODIES[route] = {
+        split: [{ invoiceId: part?.['id'], amount: PAID.amount }],
+        reason: 'Synthetic reason',
+      };
+      return id;
+    }
     const invoice = (await RECORDS['invoiceId']?.(lab, 'voidPayment')) ?? '';
     const paid = await ask('POST', `/labs/${lab}/invoices/${invoice}/payments`, PAID, true);
     expect(paid.statusCode, paid.body).toBe(201);
@@ -291,8 +353,9 @@ const RECORDS: Readonly<Record<string, (lab: string, route: string) => Promise<s
       // Released by the lab's own Doctor, and for the second one amended since.
       const doctor = await optInDoctor(lab);
       const enter = (version: number, reason: string | null) =>
-        asOwner(
+        asMember(
           lab,
+          doctor,
           sql`INSERT INTO app.result_versions
                 (tenant_id, order_test_id, version_no, kind, result_value, numeric_value,
                  amendment_reason)
@@ -354,8 +417,11 @@ const RECORDS: Readonly<Record<string, (lab: string, route: string) => Promise<s
             VALUES (${lab}, ${mode}, ${caller})
             ON CONFLICT (tenant_id) DO UPDATE SET approval_mode = excluded.approval_mode`,
       );
-      const [test] = await asOwner(
+      const technician = await newPerson();
+      await addMember(lab, technician, ['lab_technician']);
+      const [test] = await asMember(
         lab,
+        technician,
         sql`INSERT INTO app.result_versions
               (tenant_id, order_test_id, version_no, kind, result_value, numeric_value)
             SELECT ${lab}, t.id, 1, 'number', '5', 5
@@ -395,8 +461,14 @@ const RECORDS: Readonly<Record<string, (lab: string, route: string) => Promise<s
   },
 };
 
+/** The query of a route that can't do without one. */
+const QUERIES: Readonly<Record<string, string>> = {
+  getProviderActivity: '?from=2030-01-01&to=2030-01-31',
+  listProviderPatients: '?from=2030-01-01&to=2030-01-31',
+};
 /** A body the route accepts, so a 404 is about the record and nothing else. */
 const BODIES: Record<string, object> = {
+  exportTrend: { format: 'png', from: null },
   updateMember: { version: 1, title: 'Synthetic title' },
   setMemberRoles: { roles: ['lab_technician'] },
   suspendMember: {},
@@ -410,10 +482,15 @@ const BODIES: Record<string, object> = {
   cancelBooking: { reason: 'Synthetic reason' },
   cancelOrder: { reason: 'Synthetic reason' },
   setLinePrice: { price: '50', reason: 'Synthetic reason' },
+  downloadInvoice: { use: 'print' },
+  downloadProviderInvoice: { use: 'print' },
   setDiscount: { discount: { kind: 'percent', value: '5', label: 'Synthetic' } },
   recordPayment: PAID,
   voidPayment: { reason: 'Synthetic reason' },
   cancelInvoice: { reason: 'Synthetic reason' },
+  recordProviderPayment: { amount: '1', method: 'cheque', reference: 'TST-1', paidOn: PAID.paidOn, split: null }, // prettier-ignore
+  changePaymentSplit: {},
+  cancelProviderInvoice: { reason: 'Synthetic reason' },
   eraseRequestForm: { reason: 'Synthetic reason' },
   setResult: { version: 0, value: '5', note: null, confirmed: false },
   amendResult: { version: 1, value: '6', note: null, reason: 'Synthetic', confirmed: false },
@@ -476,6 +553,14 @@ async function everythingIn(lab: string): Promise<unknown> {
     'app.invoice_lines',
     'app.invoice_adjustments',
     'app.payments',
+    'app.invoice_documents',
+    'app.visit_payer_changes',
+    'app.daily_money_emails',
+    'app.notification_reads',
+    'app.provider_invoices',
+    'app.provider_invoice_items',
+    'app.payment_splits',
+    'app.provider_invoice_links',
     'app.visit_request_forms',
     'app.result_versions',
     'app.result_approvals',
@@ -542,7 +627,7 @@ describe("another lab's record under your own lab", () => {
           route.method,
           route.path.replace(/:([A-Za-z]+)/g, (_, p: string) =>
             p === 'labId' ? lab : (ids.get(p) ?? ''),
-          ),
+          ) + (QUERIES[id] ?? ''),
           body,
           route.idempotent === true,
         );

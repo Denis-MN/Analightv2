@@ -1,5 +1,6 @@
 // W-15: one patient invoice. REQ-FIN-02, REQ-FIN-04 to 07, REQ-PRV-02, REQ-PRV-04.
-// The PDF, printing and emailing come with the invoice PDF, a later part of P1-12.
+// Emailing an invoice to a patient is not in Phase 1 (security/57).
+import { downloadInvoice, type ProviderPaymentMethod } from '@labflow/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Pencil } from 'lucide-react';
@@ -13,13 +14,15 @@ import {
 } from '../../shared/data/billing.js';
 import { priceLabel, type ActiveLab } from '../../shared/data/catalogue.js';
 import { INVOICE_STATUS } from '../../shared/data/visits.js';
-import { isApiError } from '../../shared/lib/api.js';
+import { call, isApiError } from '../../shared/lib/api.js';
 import { useCleared, useTitle, useWide } from '../../shared/lib/hooks.js';
 import { dayOf } from '../../shared/lib/labels.js';
 import { actionError } from '../../shared/lib/step-up.js';
 import { Button, LinkButton } from '../../shared/ui/button.js';
-import { Badge, Card, ErrorNote, textLink } from '../../shared/ui/surface.js';
+import { Badge, Card, ErrorNote, QuietNote, textLink } from '../../shared/ui/surface.js';
+import { DownloadInvoice } from './download.js';
 import { CancelInvoiceDialog, DiscountDialog, PriceDialog, VoidDialog } from './dialogs.js';
+import { PayerDialog } from './payer-dialog.js';
 import { PaymentPanel } from './payment-panel.js';
 
 type Line = Invoice['lines'][number];
@@ -50,6 +53,9 @@ export function InvoicePage({
         labId={lab.id}
         labSlug={lab.slug}
         invoice={invoice}
+        verified={lab.status !== 'pending_review'}
+        gives={lab.status === 'active'}
+        prints={wide}
         seesProvider={permissions.includes('providers.read')}
         may={{
           adjust: works && permissions.includes('billing.adjust'),
@@ -83,18 +89,25 @@ export function InvoicePage({
 type Open =
   | { readonly kind: 'price'; readonly line: Line }
   | { readonly kind: 'void'; readonly payment: Payment }
-  | { readonly kind: 'discount' | 'cancel' };
+  | { readonly kind: 'discount' | 'cancel' | 'payer' };
 
 function Loaded({
   labId,
   labSlug,
   invoice: n,
+  verified,
+  gives,
+  prints,
   seesProvider,
   may,
 }: {
   readonly labId: string;
   readonly labSlug: string;
   readonly invoice: Invoice;
+  /** Only a verified lab gives out invoices (D-02), and only while it is active (D-15). */
+  readonly verified: boolean;
+  readonly gives: boolean;
+  readonly prints: boolean;
   readonly seesProvider: boolean;
   readonly may: Readonly<Record<'adjust' | 'record' | 'void' | 'cancel', boolean>>;
 }) {
@@ -106,7 +119,8 @@ function Loaded({
   const nothingPaid = Number(n.paid) === 0;
   const owes = Number(n.balance) > 0;
   // Only the server knows for sure. This hides what it would refuse.
-  const adjusts = may.adjust && nothingPaid && n.cancelled === null;
+  const changeable = nothingPaid && n.cancelled === null && n.providerInvoice === null;
+  const adjusts = may.adjust && changeable;
   const pays = may.record && n.billTo === null && n.cancelled === null && owes;
   const dialog = { labId, invoiceId: n.id, onClose: close };
   return (
@@ -117,6 +131,7 @@ function Loaded({
         </Link>{' '}
         / <span className="font-mono">{n.invoiceNumber}</span>
       </nav>
+      {!verified && <QuietNote>Invoice PDFs can't be made until your lab is verified.</QuietNote>}
       {n.cancelled && (
         <p role="status" className="rounded-md bg-sunken px-4 py-3 break-words">
           Cancelled on {when(n.cancelled.at)}
@@ -164,8 +179,47 @@ function Loaded({
                   </>
                 )}
               </>
+            )}{' '}
+            {adjusts && (
+              <>
+                <span aria-hidden>· </span>
+                <LinkButton
+                  aria-label="Change who pays"
+                  onClick={() => {
+                    setOpen({ kind: 'payer' });
+                  }}
+                >
+                  Change
+                </LinkButton>
+              </>
             )}
           </p>
+          {n.providerInvoice && (
+            <p className="text-muted">
+              On provider invoice{' '}
+              {n.billTo ? (
+                <Link
+                  to="/l/$labSlug/finance/providers/$providerId/invoices/$prvId"
+                  params={{
+                    labSlug,
+                    providerId: n.billTo.providerId,
+                    prvId: n.providerInvoice.id,
+                  }}
+                  className={`font-mono ${textLink}`}
+                >
+                  {n.providerInvoice.invoiceNumber}
+                </Link>
+              ) : (
+                <span className="font-mono">{n.providerInvoice.invoiceNumber}</span>
+              )}
+            </p>
+          )}
+          {n.payerChanged && (
+            <p className="break-words text-muted">
+              Changed from {n.payerChanged.from ?? 'cash'}
+              {by(n.payerChanged.by)}: {n.payerChanged.reason}
+            </p>
+          )}
           <p className="flex flex-wrap gap-x-5 gap-y-1 text-muted">
             <span>Issued {dayOf(n.issueDate)}</span>
             {n.dueDate !== null && <span>Due {dayOf(n.dueDate)}</span>}
@@ -184,23 +238,34 @@ function Loaded({
             </span>
           </p>
         </div>
-        {may.cancel && nothingPaid && n.cancelled === null && (
-          <Button
-            variant="dangerOutline"
-            onClick={() => {
-              setOpen({ kind: 'cancel' });
-            }}
-          >
-            Cancel invoice
-          </Button>
-        )}
+        <div className="flex flex-wrap gap-2">
+          {gives && (
+            <DownloadInvoice
+              labId={labId}
+              prints={prints}
+              link={(use) =>
+                call(downloadInvoice, { params: { labId, invoiceId: n.id }, body: { use } })
+              }
+            />
+          )}
+          {may.cancel && changeable && (
+            <Button
+              variant="dangerOutline"
+              onClick={() => {
+                setOpen({ kind: 'cancel' });
+              }}
+            >
+              Cancel invoice
+            </Button>
+          )}
+        </div>
       </section>
       <div className={pays ? 'grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_360px]' : ''}>
         <div className="flex min-w-0 flex-col gap-5">
           <Tests
             invoice={n}
             adjusts={adjusts}
-            locked={may.adjust && !nothingPaid}
+            locked={may.adjust && (!nothingPaid || n.providerInvoice !== null)}
             onPrice={(line) => {
               setOpen({ kind: 'price', line });
             }}
@@ -221,7 +286,12 @@ function Loaded({
       </div>
       {open?.kind === 'price' && <PriceDialog {...dialog} line={open.line} />}
       {open?.kind === 'discount' && <DiscountDialog {...dialog} discount={n.discount} />}
-      {open?.kind === 'void' && <VoidDialog {...dialog} payment={open.payment} />}
+      {open?.kind === 'payer' && (
+        <PayerDialog labId={labId} invoice={n} seesProviders={seesProvider} onClose={close} />
+      )}
+      {open?.kind === 'void' && (
+        <VoidDialog {...dialog} payment={open.payment} method={METHOD[open.payment.method].label} />
+      )}
       {open?.kind === 'cancel' && <CancelInvoiceDialog {...dialog} number={n.invoiceNumber} />}
     </>
   );
@@ -324,7 +394,9 @@ function Tests({
       ))}
       {locked && (
         <p className="text-muted">
-          Prices are locked because a payment is recorded. Void the payment first to change them.
+          {n.providerInvoice === null
+            ? 'Prices are locked because a payment is recorded. Void the payment first to change them.'
+            : 'Prices are locked because this visit is on a provider invoice. Cancel that one first to change them.'}
         </p>
       )}
       <dl className="flex flex-col">
@@ -359,6 +431,12 @@ function Tests({
   );
 }
 
+const PROVIDER_METHOD: Readonly<Record<ProviderPaymentMethod, string>> = {
+  cheque: 'cheque',
+  bank: 'bank transfer',
+  mpesa: 'M-Pesa',
+};
+
 function Payments({
   invoice: n,
   mayVoid,
@@ -370,7 +448,29 @@ function Payments({
 }) {
   return (
     <Card title="Payments">
-      {n.payments.length === 0 ? (
+      {n.providerPayments.length > 0 ? (
+        <ul aria-label="Payments" className="flex flex-col">
+          {n.providerPayments.map((p) => (
+            <li
+              key={p.id}
+              className="flex items-start justify-between gap-4 border-b border-line px-4 py-3 last:border-0"
+            >
+              <div className="min-w-0 break-words">
+                <p className="font-medium">
+                  From <span className="font-mono">{p.invoiceNumber}</span>,{' '}
+                  {PROVIDER_METHOD[p.method]} <span className="font-mono">{p.reference}</span>
+                </p>
+                <p className="text-muted">
+                  Paid {dayOf(p.paidOn)}
+                  {p.by !== null && `. Recorded by ${p.by}`}
+                  {p.splitChangedBy !== null && `. Split changed by ${p.splitChangedBy}`}
+                </p>
+              </div>
+              <span className="shrink-0 font-mono">{priceLabel(p.amount)}</span>
+            </li>
+          ))}
+        </ul>
+      ) : n.payments.length === 0 ? (
         <p className="text-muted">
           {n.billTo === null ? 'No payments yet.' : `${n.billTo.name} pays for this visit.`}
         </p>

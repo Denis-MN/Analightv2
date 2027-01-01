@@ -43,6 +43,11 @@ export const EMAIL_TTL_SECONDS: Readonly<Record<Email['kind'], number>> = {
   designated_doctor_in_use: DAY,
   designated_doctor_changed: DAY,
   approval_settings_changed: DAY,
+  daily_money_check: DAY,
+  // The code for as long as it works. The link works for two days, but the outbox keeps an
+  // email for one at most (0007).
+  provider_invoice_link: DAY,
+  provider_invoice_code: 10 * 60,
   platform_owner_added: DAY,
   failed_sign_ins: DAY,
   session_reuse: DAY,

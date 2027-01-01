@@ -81,6 +81,15 @@ export const IP_REPORT_CHECK: ThrottlePolicy = {
   notifyAt: 0,
 };
 
+/** The page of a provider's invoice, every press of it (architecture/25, limits). */
+export const IP_INVOICE_LINK: ThrottlePolicy = {
+  windowSeconds: MINUTE,
+  free: 10,
+  baseDelaySeconds: MINUTE,
+  maxDelaySeconds: MINUTE,
+  notifyAt: 0,
+};
+
 export interface ThrottleKeys {
   accountLogin(email: string): string;
   ipLogin(ip: string): string;
@@ -89,6 +98,7 @@ export interface ThrottleKeys {
   accountEmailChange(userId: string): string;
   ipSignup(ip: string): string;
   ipReportCheck(ip: string): string;
+  ipInvoiceLink(ip: string): string;
 }
 
 export function throttleKeys(keys: IdentityKeys): ThrottleKeys {
@@ -101,6 +111,7 @@ export function throttleKeys(keys: IdentityKeys): ThrottleKeys {
     accountEmailChange: (userId) => k('email-change-account', userId),
     ipSignup: (ip) => k('signup-ip', ip),
     ipReportCheck: (ip) => k('report-check-ip', ip),
+    ipInvoiceLink: (ip) => k('invoice-link-ip', ip),
   };
 }
 

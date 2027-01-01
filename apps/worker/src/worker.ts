@@ -1,16 +1,19 @@
 // Starts the relay and the queue workers (P0-10a, ADR-012, architecture/23).
 import { PgBoss } from 'pg-boss';
-import { createCheckCodes } from '@labflow/db';
+import { createCheckCodes, createEmailSealer } from '@labflow/db';
 import {
   createEmailOpener,
   createQueueConnection,
   createUpkeep,
   createWorkerDatabase,
+  INVOICE_TOPIC,
 } from '@labflow/db/worker';
 import { s3AnchorStore } from './anchor.js';
 import type { WorkerConfig } from './config.js';
 import { giveUpEmail, sendEmail, type EmailSender } from './email.js';
-import { giveUpReport, renderReport } from './report.js';
+import { renderInvoice } from './invoice.js';
+import { giveUpPdf } from './pdf.js';
+import { renderReport } from './report.js';
 import type { Logger } from './log.js';
 import { relayOnce, startRelay } from './relay.js';
 import { runJob, type JobHandler } from './run-job.js';
@@ -95,16 +98,18 @@ export async function startWorker(options: WorkerOptions): Promise<RunningWorker
   const { reports } = options;
   const report: JobHandler | null = reports && {
     run: (job, jobId) =>
-      renderReport(
-        {
-          labs,
-          storage: reports.storage,
-          codes: createCheckCodes(reports.checkKey, reports.webUrl),
-        },
-        job,
-        jobId,
-      ),
-    giveUp: (job, jobId) => giveUpReport({ labs }, job, jobId),
+      job.topic === INVOICE_TOPIC
+        ? renderInvoice({ labs, storage: reports.storage }, job, jobId)
+        : renderReport(
+            {
+              labs,
+              storage: reports.storage,
+              codes: createCheckCodes(reports.checkKey, reports.webUrl),
+            },
+            job,
+            jobId,
+          ),
+    giveUp: (job, jobId) => giveUpPdf(labs, job, jobId),
   };
 
   const upkeep = createUpkeep(queue);
@@ -114,12 +119,15 @@ export async function startWorker(options: WorkerOptions): Promise<RunningWorker
     anchors: options.anchorStorage && s3AnchorStore(options.anchorStorage),
     files: options.sweepStorage,
     pictures: options.eraseStorage,
+    sealer: createEmailSealer(options.outboxSecret),
+    webUrl: reports?.webUrl ?? null,
     log,
   });
   const notSetUp: UpkeepTopic[] = [
     ...(options.anchorStorage ? [] : (['upkeep.anchor'] as const)),
     ...(options.sweepStorage ? [] : (['upkeep.sweep'] as const)),
     ...(options.eraseStorage ? [] : (['upkeep.erase'] as const)),
+    ...(reports ? [] : (['upkeep.money'] as const)),
   ];
 
   try {

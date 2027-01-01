@@ -6,12 +6,14 @@ import { sql, type SQL } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import {
   PATIENTS_SHOWN_PER_HOUR,
+  type downloadInvoice,
+  type getMoneyCheck,
   type getInvoice,
   type getVisit,
   type ResponseOf,
   type searchInvoices,
 } from '@labflow/contracts';
-import { patients } from '@labflow/db';
+import { moneyCheck, patients } from '@labflow/db';
 import {
   asOwner,
   call,
@@ -30,6 +32,21 @@ useBench();
 type Invoice = ResponseOf<typeof getInvoice>;
 const reason = 'Synthetic reason';
 const key = (): string => `test-key-${randomUUID()}`;
+
+/** As if the invoice was made that many days ago. Only a move may set a due date (0039). */
+async function backdate(lab: string, id: string, days: number): Promise<void> {
+  const rule = (on: SQL) => asOwner(lab, sql`ALTER TABLE app.invoices ${on} TRIGGER invoice_payer`);
+  await rule(sql`DISABLE`);
+  try {
+    await asOwner(
+      lab,
+      sql`UPDATE app.invoices SET issue_date = issue_date - ${days}::int,
+                 due_date = due_date - ${days}::int WHERE id = ${id}`,
+    );
+  } finally {
+    await rule(sql`ENABLE`);
+  }
+}
 
 /** A visit of two tests for 100.00 each, and Finance. */
 async function billed(mode: 'cash' | 'credit' = 'cash') {
@@ -95,14 +112,13 @@ async function billed(mode: 'cash' | 'credit' = 'cash') {
       tx.execute(query),
     );
   /** Moves the invoice back, as if it was made that many days ago. */
-  const age = (days: number) =>
-    asOwner(
-      lab.lab,
-      sql`UPDATE app.invoices SET issue_date = issue_date - ${days}::int,
-                 due_date = due_date - ${days}::int WHERE id = ${invoice.id}`,
-    );
+  const age = (days: number) => backdate(lab.lab, invoice.id, days);
+  const move = (payment: object, as = finance, why = reason) =>
+    call(as, 'PUT', `${url}/payer`, { payment, reason: why });
+  const toCredit = (more: object = {}) =>
+    ({ mode: 'credit', providerId, memberNumber: null, keepFromRequester: false, ...more }); // prettier-ignore
   // prettier-ignore
-  return { ...lab, finance, providerId, visitId, visit, invoice, url, get, price, discount, pay, paid, voids, cancel, cancelOrder, as, age, creditVisit, invoiceOf };
+  return { ...lab, finance, providerId, visitId, visit, invoice, url, get, move, toCredit, price, discount, pay, paid, voids, cancel, cancelOrder, as, age, creditVisit, invoiceOf };
 }
 const answer = (r: LightMyRequestResponse) => [r.statusCode, code(r)];
 
@@ -446,6 +462,164 @@ describe('cancelling an invoice (REQ-FIN-07)', () => {
   });
 });
 
+describe('who pays for the visit (REQ-PRV-02)', () => {
+  it('moves from cash to a provider and back, and says who did it and why', async () => {
+    const t = await billed();
+    await t.age(3);
+    expect((await t.move(t.toCredit({ memberNumber: 'TST-9' }))).statusCode).toBe(204);
+    expect(await t.get()).toMatchObject({
+      status: 'pending',
+      billTo: { providerId: t.providerId, name: 'Test Provider 1', memberNumber: 'TST-9' },
+      dueDate: null,
+      total: '200.00',
+      payerChanged: { by: 'Test User 1', reason, from: null },
+    });
+    expect((await t.visit()).billTo).toMatchObject({ providerId: t.providerId });
+    expect(answer(await t.pay('10'))).toEqual([409, 'INVOICE_ON_CREDIT']);
+
+    expect((await t.move({ mode: 'cash' })).statusCode).toBe(204);
+    // Due 7 days from now, not from the day it was made.
+    expect(await t.get()).toMatchObject({
+      billTo: null,
+      issueDate: daysAgo(3),
+      dueDate: daysAgo(-7),
+      payerChanged: { from: 'Test Provider 1' },
+    });
+    await t.paid('200');
+    expect((await t.get()).status).toBe('paid');
+  });
+
+  it('moves to another provider, or corrects the member number', async () => {
+    const t = await billed('credit');
+    const [other] = await asOwner(
+      t.lab,
+      sql`INSERT INTO app.providers (tenant_id, name, kind, terms_days, created_by)
+          VALUES (${t.lab}, 'Test Provider 2', 'insurance', 30, ${t.finance}) RETURNING id`,
+    );
+    const second = t.toCredit({ providerId: String(other?.['id']) });
+    expect((await t.move(second)).statusCode).toBe(204);
+    expect((await t.move({ ...second, memberNumber: 'TST-2' })).statusCode).toBe(204);
+    expect((await t.get()).billTo).toMatchObject({
+      name: 'Test Provider 2',
+      memberNumber: 'TST-2',
+    });
+    const moves = await asOwner(
+      t.lab,
+      sql`SELECT number, from_member_number AS was FROM app.visit_payer_changes ORDER BY number`,
+    );
+    expect(moves).toEqual([
+      { number: 1, was: 'TST-0001' },
+      { number: 2, was: null },
+    ]);
+  });
+
+  it('stands once anything is paid, and once the invoice is cancelled', async () => {
+    const t = await billed();
+    const payment = await t.paid('10');
+    expect(answer(await t.move(t.toCredit()))).toEqual([409, 'INVOICE_PAID']);
+    await t.voids(payment);
+    expect((await t.cancel()).statusCode).toBe(204);
+    expect(answer(await t.move(t.toCredit()))).toEqual([409, 'INVOICE_STATE_CONFLICT']);
+    expect((await t.visit()).billTo).toBeNull();
+  });
+
+  it("refuses no change, an inactive provider and another lab's", async () => {
+    const t = await billed();
+    const same = await t.move({ mode: 'cash' });
+    expect([same.statusCode, pointers(same)]).toEqual([400, [['/body/payment', 'same']]]);
+    const elsewhere = await billed();
+    const theirs = await t.move(t.toCredit({ providerId: elsewhere.providerId }));
+    expect([theirs.statusCode, pointers(theirs)]).toEqual([
+      400,
+      [['/body/payment/providerId', 'not_active']],
+    ]);
+    await asOwner(
+      t.lab,
+      sql`UPDATE app.providers SET deactivated_at = now(), deactivated_by = ${t.finance},
+                 deactivation_reason = 'Synthetic' WHERE id = ${t.providerId}`,
+    );
+    const gone = await t.move(t.toCredit());
+    expect([gone.statusCode, pointers(gone)]).toEqual([
+      400,
+      [['/body/payment/providerId', 'not_active']],
+    ]);
+    expect((await t.move(t.toCredit(), t.finance, 'no')).statusCode).toBe(400);
+  });
+
+  it('is for people who may adjust an invoice, not for the front desk', async () => {
+    const t = await billed();
+    for (const who of [t.desk, t.technician, await join(t.lab, 'auditor')]) {
+      expect((await t.move(t.toCredit(), who)).statusCode).toBe(403);
+    }
+    const admin = await join(t.lab, 'lab_admin');
+    expect((await t.move(t.toCredit(), admin)).statusCode).toBe(204);
+  });
+
+  it('keeps a wish not to share with the provider who asked, whoever pays (D-87)', async () => {
+    const t = await billed();
+    const none = await t.move(t.toCredit({ keepFromRequester: true }));
+    expect([none.statusCode, pointers(none)]).toEqual([
+      400,
+      [['/body/payment/keepFromRequester', 'no_provider']],
+    ]);
+    // The test lab orders for the patient's own account, so the requester is put in by hand.
+    await asOwner(
+      t.lab,
+      sql`UPDATE app.visits SET requested_by = 'Test Provider 1',
+                 requested_by_provider_id = ${t.providerId} WHERE id = ${t.visitId}`,
+    );
+    expect((await t.get()).requester).toEqual({ name: 'Test Provider 1', keptFrom: false });
+    expect((await t.move(t.toCredit({ keepFromRequester: true }))).statusCode).toBe(204);
+    expect((await t.move({ mode: 'cash' })).statusCode).toBe(204);
+    expect((await t.get()).requester?.keptFrom).toBe(true);
+    expect((await t.move(t.toCredit())).statusCode).toBe(204);
+    expect((await t.visit()).billTo?.keepFromRequester).toBe(true);
+  });
+
+  it('and a payment at the same moment never both happen', async () => {
+    for (let i = 0; i < 4; i++) {
+      const t = await billed();
+      const [moved, paid] = await Promise.all([t.move(t.toCredit()), t.pay('10')]);
+      expect([moved.statusCode === 204, paid.statusCode === 201].filter(Boolean)).toHaveLength(1);
+      const n = await t.get();
+      expect(n.billTo === null).toBe(paid.statusCode === 201);
+      expect(n.paid).toBe(paid.statusCode === 201 ? '10.00' : '0.00');
+    }
+  });
+
+  it('only changes through a move that is written down', async () => {
+    const t = await billed('credit');
+    const before = [await t.get(), await t.visit()];
+    await t.as(sql`UPDATE app.invoices SET payment_mode = 'cash', bill_to_provider_id = NULL,
+                          due_date = '2030-01-01'`);
+    await t.as(sql`UPDATE app.visits SET payment_mode = 'cash', bill_to_provider_id = NULL,
+                          provider_member_number = NULL`);
+    expect([await t.get(), await t.visit()]).toEqual(before);
+    // What it was before is the database's to say.
+    await expect(
+      t.as(sql`INSERT INTO app.visit_payer_changes (tenant_id, visit_id, number, payment_mode,
+                 due_date, from_member_number, reason, made_by)
+               VALUES (app.current_tenant_id(), ${t.visitId}, 7, 'cash', current_date + 7, 'TST-9',
+                 'Synthetic', app.current_user_id())`),
+    ).rejects.toMatchObject({ cause: { constraint: 'visit_payer_changes_from' } });
+    await t.as(sql`INSERT INTO app.visit_payer_changes (tenant_id, visit_id, number, payment_mode,
+                     due_date, from_provider_id, reason, made_by)
+                   VALUES (app.current_tenant_id(), ${t.visitId}, 7, 'cash', current_date + 7, NULL,
+                     'Synthetic', ${randomUUID()})`);
+    const [row] = await asOwner(
+      t.lab,
+      sql`SELECT number, from_provider_id, made_by FROM app.visit_payer_changes`,
+    );
+    expect(row).toEqual({ number: 1, from_provider_id: t.providerId, made_by: t.finance });
+    for (const change of [
+      sql`UPDATE app.visit_payer_changes SET reason = 'Another'`,
+      sql`DELETE FROM app.visit_payer_changes`,
+    ]) {
+      await expect(t.as(change)).rejects.toMatchObject({ cause: { code: '42501' } });
+    }
+  });
+});
+
 describe('the database, whatever the API does', () => {
   it('works every sum out itself', async () => {
     const { get, as, paid, invoice, order } = await billed();
@@ -460,11 +634,12 @@ describe('the database, whatever the API does', () => {
     await refuses(sql`INSERT INTO app.invoice_adjustments (tenant_id, invoice_id, invoice_line_id, number, kind, value, reason, made_by)
       SELECT tenant_id, ${invoice.id}, id, 9, 'price', 1, 'Synthetic', app.current_user_id()
         FROM app.invoice_lines WHERE invoice_id <> ${invoice.id}`, 'invoice_adjustments_own_line'); // prettier-ignore
+    // Sent only once there is a PDF to hand out (D-46).
+    await refuses(sql`UPDATE app.invoices SET sent_at = now()`, 'invoices_sent_document');
     await paid('50');
     for (const change of [
       sql`UPDATE app.invoices SET amount_paid = 200`,
       sql`UPDATE app.invoices SET discount = 200`,
-      sql`UPDATE app.invoices SET sent_at = now()`,
       sql`UPDATE app.invoice_lines SET list_price = 1`,
       sql`UPDATE app.payments SET amount = 200`,
       sql`UPDATE app.invoice_adjustments SET value = 1`,
@@ -509,11 +684,7 @@ describe('the invoice list (REQ-FIN-01, REQ-FIN-03, security/54)', () => {
     await t.paid('50');
     const another = async () => t.invoiceOf(await t.order());
     const overdue = await another();
-    await asOwner(
-      t.lab,
-      sql`UPDATE app.invoices SET issue_date = issue_date - 40, due_date = due_date - 40
-           WHERE id = ${overdue}`,
-    );
+    await backdate(t.lab, overdue, 40);
     const cancelled = await another();
     const gone = await call(t.finance, 'POST', `/labs/${t.lab}/invoices/${cancelled}/cancel`, { reason }); // prettier-ignore
     expect(gone.statusCode, gone.body).toBe(204);
@@ -619,5 +790,330 @@ describe('the invoice list (REQ-FIN-01, REQ-FIN-03, security/54)', () => {
     const admin = await join(t.lab, 'lab_admin');
     await asOwner(t.lab, sql`UPDATE app.tenants SET status = 'suspended'`);
     expect((await search(t, {}, admin)).total).toBe(1);
+  });
+});
+
+describe('the invoice PDF (REQ-FIN-08, D-02, D-46)', () => {
+  type Pdf = ResponseOf<typeof downloadInvoice>;
+  async function printed(mode: 'cash' | 'credit' = 'cash') {
+    const t = await billed(mode);
+    const ask = async (as = t.desk): Promise<Pdf> => {
+      const r = await call(as, 'POST', `${t.url}/pdf`, { use: 'save' });
+      expect(r.statusCode, r.body).toBe(200);
+      return r.json<Pdf>();
+    };
+    const documents = () =>
+      asOwner(t.lab, sql`SELECT id, number, snapshot, made_by, file_id FROM app.invoice_documents ORDER BY number`); // prettier-ignore
+    const says = async () => (await documents()).at(-1)?.['snapshot'] as Record<string, unknown>;
+    /** What the worker does, as nobody. */
+    const made = async (): Promise<string> => {
+      const id = String((await documents()).at(-1)?.['id']);
+      const file = randomUUID();
+      await asOwner(
+        t.lab,
+        sql`INSERT INTO app.files (id, tenant_id, kind, storage_key, mime_type, size_bytes, sha256)
+            VALUES (${file}, ${t.lab}, 'invoice_pdf',
+                    ${`tenants/${t.lab}/invoice_pdf/2030/01/${file}.pdf`}, 'application/pdf', 1,
+                    ${'0'.repeat(64)})`,
+      );
+      const rules = (on: SQL) =>
+        asOwner(t.lab, sql`ALTER TABLE app.invoice_documents ${on} TRIGGER invoice_document_rules`);
+      await rules(sql`DISABLE`);
+      try {
+        await asOwner(
+          t.lab,
+          sql`UPDATE app.invoice_documents SET file_id = ${file} WHERE id = ${id}`,
+        );
+      } finally {
+        await rules(sql`ENABLE`);
+      }
+      return file;
+    };
+    return { ...t, ask, documents, says, made };
+  }
+
+  it('is made once for what the invoice says, and again when that changes', async () => {
+    const t = await printed();
+    expect(await t.ask()).toEqual({ state: 'preparing' });
+    expect(await t.ask()).toEqual({ state: 'preparing' });
+    expect(await t.documents()).toMatchObject([{ number: 1, made_by: t.desk, file_id: null }]);
+    const jobs = await asOwner(t.lab, sql`SELECT ref_id, sealed FROM app.outbox WHERE topic = 'invoice.render'`); // prettier-ignore
+    expect(jobs).toEqual([{ ref_id: (await t.documents())[0]?.['id'], sealed: null }]);
+    const first = await t.made();
+    const ready = await t.ask();
+    expect(ready).toMatchObject({ state: 'ready', url: expect.stringContaining(first) as string });
+    expect(await t.ask()).toMatchObject({ url: expect.stringContaining(first) as string });
+    expect(await t.documents()).toHaveLength(1);
+
+    await t.paid('50.00');
+    expect(await t.ask()).toEqual({ state: 'preparing' });
+    const second = await t.made();
+    expect(await t.ask()).toMatchObject({ url: expect.stringContaining(second) as string });
+    expect((await t.documents()).map((d) => d['number'])).toEqual([1, 2]);
+    const reads = await asOwner(t.lab, sql`SELECT entity_id FROM audit.audit_events WHERE action = 'read.file_link' ORDER BY id`); // prettier-ignore
+    expect(reads.map((r) => r['entity_id'])).toEqual([first, first, second]);
+  });
+
+  it('says what the invoice says, with no result and no staff name (REQ-ACC-23)', async () => {
+    const t = await printed();
+    await asOwner(
+      t.lab,
+      sql`INSERT INTO app.lab_payment_settings (tenant_id, mpesa_kind, mpesa_number, mpesa_reference, updated_by)
+          VALUES (${t.lab}, 'paybill', '00000', 'patient_id', ${t.finance})`,
+    );
+    expect((await t.price(0, '80.00')).statusCode).toBe(204);
+    expect((await t.discount({ kind: 'percent', value: '10', label: 'Synthetic' })).statusCode).toBe(204); // prettier-ignore
+    const wrong = await t.paid('20.00');
+    await t.paid('30.00', { method: 'mpesa', reference: 'TEST000001' });
+    expect((await t.voids(wrong)).statusCode).toBe(204);
+    await t.ask();
+    const says = await t.says();
+    const n = await t.get();
+    expect(says).toMatchObject({
+      number: n.invoiceNumber,
+      status: 'partially_paid',
+      patient: { number: 'TST-0001' },
+      billedTo: null,
+      lines: [
+        { code: 'TST-1', listPrice: '100.00', price: '80.00' },
+        { code: 'TST-2', listPrice: '100.00', price: '100.00' },
+      ],
+      subtotal: n.subtotal,
+      discount: { kind: 'percent', value: '10.00', label: 'Synthetic', amount: '18.00' },
+      total: '162.00',
+      paid: '30.00',
+      balance: '132.00',
+      howToPay: { mpesa: { kind: 'paybill', number: '00000', account: 'TST-0001' }, bank: null },
+      cancelled: null,
+    });
+    // The history on paper is the recorded one, exactly.
+    expect(says['payments']).toMatchObject(
+      n.payments.map((p) => ({ method: p.method, reference: p.reference, amount: p.amount, voided: p.voided?.reason ?? null })), // prettier-ignore
+    );
+    const text = JSON.stringify(says);
+    expect(text).not.toMatch(/result|abnormal|interpretation|reference_?range|critical/i);
+    expect(text).not.toContain('Test User');
+  });
+
+  it('makes a pending invoice sent when the desk hands it out, once', async () => {
+    const t = await printed();
+    await t.ask();
+    await t.made();
+    // Being made is not handed out yet. Nor is a look by someone who takes no payments.
+    await t.ask(t.technician);
+    expect((await t.get()).status).toBe('pending');
+    await t.ask();
+    expect((await t.get()).status).toBe('sent');
+    const at = async () => (await asOwner(t.lab, sql`SELECT sent_at FROM app.invoices`))[0];
+    const first = await at();
+    await t.ask();
+    expect(await at()).toEqual(first);
+    // Already in someone's hands, so the paper says the same.
+    expect(await t.documents()).toHaveLength(1);
+    // Never taken back, whoever asks.
+    await t.as(sql`UPDATE app.invoices SET sent_at = NULL`);
+    expect(await at()).toEqual(first);
+  });
+
+  it('of a cancelled invoice can still be had, and says so', async () => {
+    const t = await printed();
+    expect((await t.cancel()).statusCode).toBe(204);
+    await t.ask();
+    await t.made();
+    expect((await t.ask()).state).toBe('ready');
+    expect(await t.says()).toMatchObject({ status: 'cancelled', cancelled: { reason } });
+    expect((await t.get()).status).toBe('cancelled');
+  });
+
+  it('tells a credit patient who pays', async () => {
+    const t = await printed('credit');
+    await t.ask();
+    expect(await t.says()).toMatchObject({ billedTo: { name: 'Test Provider 1', memberNumber: 'TST-0001' } }); // prettier-ignore
+  });
+
+  it('is only for a verified lab, its billing roles and its own invoices', async () => {
+    const t = await printed();
+    const other = await printed();
+    const admin = await join(t.lab, 'lab_admin');
+    expect((await call(t.desk, 'POST', `/labs/${t.lab}/invoices/${other.invoice.id}/pdf`, { use: 'save' })).statusCode).toBe(404); // prettier-ignore
+    expect((await call(other.desk, 'POST', `${t.url}/pdf`, { use: 'save' })).statusCode).toBe(404);
+    await asOwner(t.lab, sql`UPDATE app.tenants SET status = 'pending_review' WHERE id = ${t.lab}`);
+    expect(answer(await call(t.desk, 'POST', `${t.url}/pdf`, { use: 'save' }))).toEqual([
+      403,
+      'LAB_NOT_VERIFIED',
+    ]);
+    await asOwner(t.lab, sql`UPDATE app.tenants SET status = 'suspended' WHERE id = ${t.lab}`);
+    expect(answer(await call(admin, 'POST', `${t.url}/pdf`, { use: 'save' }))).toEqual([
+      403,
+      'LAB_READ_ONLY',
+    ]);
+    expect(await t.documents()).toEqual([]);
+  });
+
+  it('is written by the database and never changes', async () => {
+    const t = await printed();
+    await t.as(
+      sql`INSERT INTO app.invoice_documents (tenant_id, invoice_id, number, snapshot, made_by)
+          VALUES (${t.lab}, ${t.invoice.id}, 9, '{"total": "1.00"}', ${t.desk})`,
+    );
+    expect(await t.documents()).toMatchObject([{ number: 1, made_by: t.finance, snapshot: { total: '200.00' } }]); // prettier-ignore
+    const file = await t.made();
+    await expect(t.as(sql`UPDATE app.invoice_documents SET snapshot = '{}'`)).rejects.toThrow();
+    await expect(t.as(sql`DELETE FROM app.invoice_documents`)).rejects.toThrow();
+    // Nor does a person swap the file.
+    await expect(t.as(sql`UPDATE app.invoice_documents SET file_id = ${file}`)).rejects.toMatchObject({ cause: { constraint: 'invoice_documents_fixed' } }); // prettier-ignore
+  });
+});
+
+describe('the daily money check (D-125, SEC-C-82, D-128)', () => {
+  type Check = ResponseOf<typeof getMoneyCheck>;
+  async function checked(mode: 'cash' | 'credit' = 'cash') {
+    const t = await billed(mode);
+    const admin = await join(t.lab, 'lab_admin');
+    const ask = (as = admin, query = '') => call(as, 'GET', `/labs/${t.lab}/money-check${query}`);
+    const check = async (query = ''): Promise<Check> => {
+      const r = await ask(admin, query);
+      expect(r.statusCode, r.body).toBe(200);
+      return r.json<Check>();
+    };
+    /** kind, count and total of what there is. */
+    const sums = async () =>
+      (await check()).kinds.filter((k) => k.count > 0).map((k) => [k.kind, k.count, k.total]);
+    return { ...t, admin, ask, check, sums };
+  }
+
+  it('is all zeros on a quiet day', async () => {
+    const t = await checked();
+    await t.paid('50');
+    const none = { count: 0, total: '0.00', by: [] };
+    expect(await t.check()).toEqual({
+      day: daysAgo(0),
+      today: daysAgo(0),
+      count: 0,
+      total: '0.00',
+      kinds: [
+        'voided_payment',
+        'written_off',
+        'cancelled_order',
+        'moved_to_credit',
+        'large_discount',
+        'changed_split',
+      ].map((kind) => ({ kind, ...none })),
+    });
+  });
+
+  it('adds up each kind, and says who, never which patient, test or why', async () => {
+    const t = await checked();
+    for (const amount of ['50', '30.50']) {
+      expect((await t.voids(await t.paid(amount))).statusCode).toBe(204);
+    }
+    expect((await t.cancelOrder(0)).statusCode).toBe(204);
+    expect((await t.move(t.toCredit())).statusCode).toBe(204);
+    const r = await t.ask();
+    const found = r.json<Check>();
+    expect(found).toMatchObject({ count: 4, total: '280.50' });
+    expect(found.kinds.map((k) => [k.kind, k.count, k.total, k.by.length])).toEqual([
+      ['voided_payment', 2, '80.50', 1],
+      ['written_off', 0, '0.00', 0],
+      ['cancelled_order', 1, '100.00', 1],
+      ['moved_to_credit', 1, '100.00', 1],
+      ['large_discount', 0, '0.00', 0],
+      ['changed_split', 0, '0.00', 0],
+    ]);
+    expect(r.body).not.toMatch(/Test Patient|TST-|INV-|Synthetic/);
+  });
+
+  it('counts a cancelled invoice as written off, and its orders later add nothing', async () => {
+    const t = await checked();
+    expect((await t.cancel()).statusCode).toBe(204);
+    expect(await t.sums()).toEqual([['written_off', 1, '200.00']]);
+    expect((await t.cancelOrder(0)).statusCode).toBe(204);
+    expect(await t.sums()).toEqual([
+      ['written_off', 1, '200.00'],
+      ['cancelled_order', 1, '0.00'],
+    ]);
+  });
+
+  it('counts the last order as cancelled, not as a write off too', async () => {
+    const t = await checked();
+    await t.cancelOrder(0);
+    await t.cancelOrder(1);
+    expect((await t.get()).cancelled).not.toBeNull();
+    expect(await t.sums()).toEqual([['cancelled_order', 2, '200.00']]);
+  });
+
+  it('counts a discount that leaves nothing to pay, once, with what it was worth', async () => {
+    const t = await checked();
+    await t.discount({ kind: 'percent', value: '50', label: 'Synthetic' });
+    await t.discount({ kind: 'percent', value: '100', label: 'Synthetic' });
+    expect(await t.sums()).toEqual([['written_off', 1, '200.00']]);
+    // Cancelled after that, it is still worth what it was.
+    await t.cancel();
+    expect(await t.sums()).toEqual([['written_off', 1, '200.00']]);
+  });
+
+  it('counts half or more off an invoice as a large discount, by discount or by price', async () => {
+    const t = await checked();
+    await t.discount({ kind: 'percent', value: '49.99', label: 'Synthetic' });
+    expect(await t.sums()).toEqual([]);
+    await t.discount({ kind: 'percent', value: '50', label: 'Synthetic' });
+    expect(await t.sums()).toEqual([['large_discount', 1, '100.00']]);
+    await t.discount(null);
+    await t.price(0, '1');
+    expect(await t.sums()).toEqual([]);
+    await t.price(1, '50');
+    expect(await t.sums()).toEqual([['large_discount', 1, '149.00']]);
+  });
+
+  it('a large discount alone is no reason for the email. A write off is', async () => {
+    const t = await checked();
+    const days = async (value: string) => {
+      await t.discount({ kind: 'percent', value, label: 'Synthetic' });
+      await asOwner(
+        t.lab,
+        sql`UPDATE app.invoice_adjustments SET made_at = now() - interval '1 day'`,
+      );
+      const me = { tenantId: t.lab, userId: t.finance, requestId: 'test-app' };
+      return db.withTenant(me, (tx) => moneyCheck.moneyDaysToTell(tx));
+    };
+    expect(await days('90')).toEqual([]);
+    expect(await days('100')).toEqual([daysAgo(1)]);
+  });
+
+  it('leaves out a move to cash, and from one provider to another', async () => {
+    const t = await checked('credit');
+    expect((await t.move({ mode: 'cash' })).statusCode).toBe(204);
+    expect(await t.sums()).toEqual([]);
+  });
+
+  it('is for one day, this lab and its Lab Admins only', async () => {
+    const t = await checked();
+    await t.cancel();
+    expect((await t.check(`?from=${daysAgo(1)}`)).count).toBe(0);
+    expect((await t.check(`?from=${daysAgo(0)}`)).count).toBe(1);
+    expect((await t.ask(t.admin, '?from=nothing')).statusCode).toBe(400);
+    for (const as of [t.desk, t.finance, t.technician]) {
+      expect((await t.ask(as)).statusCode).toBe(403);
+    }
+    const other = await checked();
+    expect((await other.check()).count).toBe(0);
+    expect((await t.ask(other.admin)).statusCode).toBe(404);
+  });
+
+  it('never marks a day as told before it is over, nor twice, nor changes the mark', async () => {
+    const t = await checked();
+    const tell = (day: string) =>
+      t.as(sql`INSERT INTO app.daily_money_emails (tenant_id, day) VALUES (${t.lab}, ${day})`);
+    await expect(tell(daysAgo(0))).rejects.toMatchObject({
+      cause: { constraint: 'daily_money_emails_over' },
+    });
+    await tell(daysAgo(1));
+    await expect(tell(daysAgo(1))).rejects.toThrow();
+    for (const query of [
+      sql`UPDATE app.daily_money_emails SET day = day - 1`,
+      sql`DELETE FROM app.daily_money_emails`,
+    ]) {
+      await expect(t.as(query)).rejects.toThrow();
+    }
   });
 });

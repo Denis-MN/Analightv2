@@ -182,7 +182,7 @@ describe('the approvals page (W-09)', () => {
     const dialog = await screen.findByRole('dialog', { name: "Confirm it's you" });
     await user.type(within(dialog).getByLabelText('Code'), '123456');
     await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
-    expect(await screen.findByText('Nothing waiting. Well done.')).toBeTruthy();
+    expect(await screen.findByText('Nothing waiting for approval.')).toBeTruthy();
     expect(await screen.findByText('Approved. Results released.')).toBeTruthy();
     const body = sent(APPROVE).at(-1) as { step: string; tests: { id: string; version: number }[] };
     expect(body.step).toBe('approve');
@@ -227,7 +227,7 @@ describe('the approvals page (W-09)', () => {
       return problem('RESULT_STEP_CONFLICT');
     });
     await click('Approve visit (2 results)');
-    await screen.findByText('Nothing waiting. Well done.');
+    await screen.findByText('Nothing waiting for approval.');
     expect(screen.getByRole('alert').textContent).toMatch(/^Someone else already dealt with/);
   });
 

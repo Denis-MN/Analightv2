@@ -26,6 +26,9 @@ export interface Invoice {
     readonly kind: string;
     readonly memberNumber: string | null;
   } | null;
+  readonly payerChanged: (Stamp & { readonly from: string | null }) | null;
+  readonly providerInvoice: { readonly id: string; readonly invoiceNumber: string } | null;
+  readonly requester: { readonly name: string; readonly keptFrom: boolean } | null;
   readonly issueDate: string;
   readonly dueDate: string | null;
   readonly lines: readonly {
@@ -61,6 +64,16 @@ export interface Invoice {
     readonly recordedBy: string | null;
     readonly voided: Stamp | null;
   }[];
+  readonly providerPayments: readonly {
+    readonly id: string;
+    readonly invoiceNumber: string;
+    readonly amount: string;
+    readonly method: string;
+    readonly reference: string;
+    readonly paidOn: string;
+    readonly by: string | null;
+    readonly splitChangedBy: string | null;
+  }[];
   readonly cancelled: Stamp | null;
   readonly today: string;
 }
@@ -76,6 +89,29 @@ export async function getInvoice(tx: TenantDb, id: string): Promise<Invoice | nu
                    'fullName', p.full_name),
                  'billTo', CASE WHEN b.id IS NOT NULL THEN jsonb_build_object('providerId', b.id,
                    'name', b.name, 'kind', b.kind, 'memberNumber', v.provider_member_number) END,
+                 'payerChanged', m.moved,
+                 'providerInvoice', (
+                   SELECT jsonb_build_object('id', o.id, 'invoiceNumber', o.invoice_number)
+                     FROM app.provider_invoice_items i
+                     JOIN app.provider_invoices o ON o.tenant_id = i.tenant_id
+                      AND o.id = i.provider_invoice_id
+                    WHERE i.tenant_id = n.tenant_id AND i.invoice_id = n.id AND i.live),
+                 'providerPayments', (
+                   SELECT coalesce(jsonb_agg(jsonb_build_object('id', s.id,
+                            'invoiceNumber', o.invoice_number, 'amount', s.amount::text,
+                            'method', y.method, 'reference', y.reference, 'paidOn', y.paid_on,
+                            'by', (SELECT full_name FROM people WHERE user_id = y.recorded_by),
+                            'splitChangedBy', CASE WHEN s.round > 1 THEN (
+                              SELECT full_name FROM people WHERE user_id = s.made_by) END)
+                            ORDER BY y.recorded_at, s.id), '[]'::jsonb)
+                     FROM app.payment_splits s
+                     JOIN app.payments y ON y.tenant_id = s.tenant_id AND y.id = s.payment_id
+                     JOIN app.provider_invoices o ON o.tenant_id = y.tenant_id
+                      AND o.id = y.provider_invoice_id
+                    WHERE s.tenant_id = n.tenant_id AND s.invoice_id = n.id AND s.live),
+                 'requester', CASE WHEN v.requested_by_provider_id IS NOT NULL THEN
+                   jsonb_build_object('name', v.requested_by,
+                     'keptFrom', v.withhold_from_provider) END,
                  'issueDate', n.issue_date, 'dueDate', n.due_date,
                  'today', app.lab_today(n.tenant_id),
                  'subtotal', (n.total + n.discount)::text, 'total', n.total::text,
@@ -97,6 +133,13 @@ export async function getInvoice(tx: TenantDb, id: string): Promise<Invoice | nu
               FROM app.invoice_adjustments a
              WHERE a.tenant_id = n.tenant_id AND a.invoice_id = n.id AND a.invoice_line_id IS NULL
              ORDER BY a.number DESC LIMIT 1) d ON true
+          LEFT JOIN LATERAL (
+            SELECT jsonb_build_object('at', c.made_at, 'reason', c.reason, 'from', f.name,
+                     'by', (SELECT full_name FROM people WHERE user_id = c.made_by)) AS moved
+              FROM app.visit_payer_changes c
+              LEFT JOIN app.providers f ON f.tenant_id = c.tenant_id AND f.id = c.from_provider_id
+             WHERE c.tenant_id = v.tenant_id AND c.visit_id = v.id
+             ORDER BY c.number DESC LIMIT 1) m ON true
           CROSS JOIN LATERAL (
             SELECT jsonb_agg(jsonb_build_object('id', l.id, 'category', c.name, 'code', l.code,
                      'name', l.description, 'isPackage', o.is_package,
@@ -150,9 +193,23 @@ export interface InvoiceRow {
     readonly fullName: string;
   };
   readonly billTo: { readonly providerId: string; readonly name: string } | null;
+  readonly providerInvoice: { readonly id: string; readonly invoiceNumber: string } | null;
   readonly issueDate: string;
   readonly total: string;
   readonly balance: string;
+}
+/** A row of the file. No name of a patient. */
+export interface InvoiceExportRow {
+  readonly number: string;
+  readonly issued: string;
+  readonly due: string | null;
+  readonly patientNumber: string;
+  /** null: the patient. */
+  readonly provider: string | null;
+  readonly total: string;
+  readonly paid: string;
+  readonly balance: string;
+  readonly status: string;
 }
 export interface InvoiceSums {
   readonly invoiced: string;
@@ -164,15 +221,10 @@ export interface InvoiceSums {
 }
 
 /** Every value is bound. The words are only letters here, never a pattern (security/54). */
-export async function searchInvoices(
-  tx: TenantDb,
-  search: InvoiceSearch,
-  perPage: number,
-): Promise<{
-  readonly found: readonly InvoiceRow[];
-  readonly total: number;
-  readonly sums: InvoiceSums;
-}> {
+function matching(search: Omit<InvoiceSearch, 'page'>): {
+  readonly matches: SQL;
+  readonly only: SQL;
+} {
   const words = search.term.split(/\s+/).filter(Boolean);
   const { issued } = search;
   const where = [sql`true`];
@@ -196,20 +248,36 @@ export async function searchInvoices(
   }
   // OFFSET 0: the day is worked out once, not for every invoice. Five times faster (REQ-NFR-01).
   const matches = sql`
-    SELECT n.id, n.invoice_number, n.issue_date, n.created_at, n.total, n.amount_paid,
-           n.payment_mode, n.bill_to_provider_id, p.id AS patient_id, p.patient_number, p.full_name,
+    SELECT n.id, n.invoice_number, n.issue_date, n.due_date, n.created_at, n.total, n.amount_paid,
+           n.payment_mode, n.bill_to_provider_id, i.id IS NOT NULL AS billed,
+           i.provider_invoice_id, p.id AS patient_id, p.patient_number, p.full_name,
            app.invoice_status(n, t.today) AS status,
            CASE WHEN n.cancelled_at IS NULL THEN n.total - n.amount_paid ELSE 0 END AS balance
       FROM (SELECT app.lab_today(app.current_tenant_id()) AS today OFFSET 0) t
      CROSS JOIN app.invoices n
       JOIN app.visits v ON v.tenant_id = n.tenant_id AND v.id = n.visit_id
       JOIN app.patients p ON p.tenant_id = v.tenant_id AND p.id = v.patient_id
+      LEFT JOIN app.provider_invoice_items i ON i.tenant_id = n.tenant_id
+       AND i.invoice_id = n.id AND i.live
      WHERE ${sql.join(where, sql` AND `)}`;
   const only = search.status === null ? sql`true` : sql`f.status = ${search.status}`;
+  return { matches, only };
+}
+
+export async function searchInvoices(
+  tx: TenantDb,
+  search: InvoiceSearch,
+  perPage: number,
+): Promise<{
+  readonly found: readonly InvoiceRow[];
+  readonly total: number;
+  readonly sums: InvoiceSums;
+}> {
+  const { matches, only } = matching(search);
   const money = (of: SQL, when: SQL) =>
     sql`(coalesce(sum(${of}) FILTER (WHERE ${when}), 0)::numeric(18, 2))::text`;
   const cash = sql`f.payment_mode = 'cash'`;
-  const credit = sql`f.payment_mode = 'credit'`;
+  const credit = sql`f.payment_mode = 'credit' AND NOT f.billed`;
   const { rows: summed } = await tx.execute<{ total: number; sums: InvoiceSums }>(
     sql`SELECT count(*)::int AS total, jsonb_build_object(
                  'invoiced', ${money(sql`f.total`, sql`f.status <> 'cancelled'`)},
@@ -227,10 +295,13 @@ export async function searchInvoices(
                    'patientNumber', f.patient_number, 'fullName', f.full_name),
                  'billTo', CASE WHEN b.id IS NOT NULL THEN
                    jsonb_build_object('providerId', b.id, 'name', b.name) END,
+                 'providerInvoice', CASE WHEN o.id IS NOT NULL THEN
+                   jsonb_build_object('id', o.id, 'invoiceNumber', o.invoice_number) END,
                  'issueDate', f.issue_date, 'total', f.total::text,
                  'balance', f.balance::numeric(14, 2)::text) AS invoice
           FROM (${matches}) f
           LEFT JOIN app.providers b ON b.id = f.bill_to_provider_id
+          LEFT JOIN app.provider_invoices o ON o.id = f.provider_invoice_id
          WHERE ${only}
          ORDER BY f.issue_date DESC, f.created_at DESC, f.id
          LIMIT ${perPage} OFFSET ${(search.page - 1) * perPage}`,
@@ -240,25 +311,57 @@ export async function searchInvoices(
   return { found: found.map((r) => r.invoice), ...all };
 }
 
+/** As the list, for a file. One more than `most` rows when there are more. */
+export async function exportInvoices(
+  tx: TenantDb,
+  search: Omit<InvoiceSearch, 'page'>,
+  most: number,
+): Promise<readonly InvoiceExportRow[]> {
+  const { matches, only } = matching(search);
+  const { rows } = await tx.execute<{ line: InvoiceExportRow }>(
+    sql`SELECT jsonb_build_object(
+                 'number', f.invoice_number, 'issued', f.issue_date, 'due', f.due_date,
+                 'patientNumber', f.patient_number, 'provider', b.name,
+                 'total', f.total::text, 'paid', f.amount_paid::text,
+                 'balance', f.balance::numeric(14, 2)::text, 'status', f.status) AS line
+          FROM (${matches}) f
+          LEFT JOIN app.providers b ON b.id = f.bill_to_provider_id
+         WHERE ${only}
+         ORDER BY f.issue_date DESC, f.created_at DESC, f.id
+         LIMIT ${most + 1}`,
+  );
+  return rows.map((r) => r.line);
+}
+
 /** Why nothing was written. After any of them the transaction can't go on. */
 export type BillingRefusal =
   | 'missing'
   | 'cancelled'
   | 'paid'
+  | 'billed'
   | 'on_credit'
   | 'over_balance'
   | 'paid_on'
   | 'code_used'
-  | 'voided';
+  | 'voided'
+  | 'same_payer'
+  | 'provider_inactive'
+  | 'no_requester';
 const REFUSALS: Readonly<Record<string, BillingRefusal>> = {
   invoices_step: 'cancelled',
   invoice_adjustments_line_live: 'cancelled',
+  invoices_billed: 'billed',
   invoices_paid_total: 'paid',
   invoices_cancelled_unpaid: 'paid',
   invoices_paid_within_total: 'over_balance',
   payments_cash_visit: 'on_credit',
   payments_paid_on: 'paid_on',
   payments_mpesa_once: 'code_used',
+  visit_payer_changes_invoice_live: 'cancelled',
+  visit_payer_changes_unpaid: 'paid',
+  visit_payer_changes_changes: 'same_payer',
+  visit_payer_changes_provider_active: 'provider_inactive',
+  visits_withhold: 'no_requester',
 };
 /** Rows written, or why the database refused. Its rules decide, also between two people at once. */
 async function writes(work: () => Promise<{ rows: unknown[] }>): Promise<BillingRefusal | null> {
@@ -323,6 +426,35 @@ export async function setDiscount(
   );
 }
 
+/** Cash to credit, back, or to another provider. Until anything is paid (REQ-PRV-02, W-15). */
+export const changePayer = (
+  tx: TenantDb,
+  invoiceId: string,
+  to: {
+    readonly provider: {
+      readonly id: string;
+      readonly memberNumber: string | null;
+      readonly keepFromRequester: boolean;
+    } | null;
+    readonly cashDueDays: number;
+    readonly reason: string;
+  },
+): Promise<BillingRefusal | null> =>
+  writes(() =>
+    tx.execute(
+      sql`INSERT INTO app.visit_payer_changes (tenant_id, visit_id, number, payment_mode,
+            bill_to_provider_id, provider_member_number, due_date, withhold_from_provider, reason,
+            made_by)
+          SELECT n.tenant_id, n.visit_id, 0, ${to.provider ? 'credit' : 'cash'},
+                 ${to.provider?.id ?? null}::uuid, ${to.provider?.memberNumber ?? null},
+                 CASE WHEN ${to.provider === null} THEN
+                   app.lab_today(n.tenant_id) + ${to.cashDueDays}::int END,
+                 ${to.provider?.keepFromRequester ?? false}, ${to.reason}, app.current_user_id()
+            FROM app.invoices n WHERE n.id = ${invoiceId}
+          RETURNING id`,
+    ),
+  );
+
 /** Nothing left to charge: what was done to it is a write off (REQ-ACC-16). */
 export async function chargesNothing(tx: TenantDb, id: string): Promise<boolean> {
   const { rows } = await tx.execute<{ free: boolean }>(
@@ -334,9 +466,11 @@ export async function chargesNothing(tx: TenantDb, id: string): Promise<boolean>
 /** The invoice an M-Pesa code already paid. The unique index still decides between two at once. */
 export async function codeUsedOn(tx: TenantDb, reference: string): Promise<string | null> {
   const { rows } = await tx.execute<{ number: string }>(
-    sql`SELECT n.invoice_number AS number
+    sql`SELECT coalesce(n.invoice_number, o.invoice_number) AS number
           FROM app.payments y
-          JOIN app.invoices n ON n.tenant_id = y.tenant_id AND n.id = y.invoice_id
+          LEFT JOIN app.invoices n ON n.tenant_id = y.tenant_id AND n.id = y.invoice_id
+          LEFT JOIN app.provider_invoices o ON o.tenant_id = y.tenant_id
+           AND o.id = y.provider_invoice_id
          WHERE y.method = 'mpesa' AND y.reference = ${reference} AND y.voided_at IS NULL`,
   );
   return rows[0]?.number ?? null;

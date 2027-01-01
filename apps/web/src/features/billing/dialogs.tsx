@@ -1,7 +1,13 @@
 // The small forms on an invoice (W-15). REQ-FIN-04, REQ-FIN-06, REQ-FIN-07, REQ-PRV-04.
-import { cancelInvoice, setDiscount, setLinePrice, voidPayment } from '@labflow/contracts';
+import {
+  cancelInvoice,
+  cancelProviderInvoice,
+  setDiscount,
+  setLinePrice,
+  voidPayment,
+} from '@labflow/contracts';
 import { useState } from 'react';
-import { amountOf, METHOD, plainAmount, type Invoice } from '../../shared/data/billing.js';
+import { amountOf, plainAmount, type Invoice } from '../../shared/data/billing.js';
 import { priceLabel } from '../../shared/data/catalogue.js';
 import { call } from '../../shared/lib/api.js';
 import { dayOf } from '../../shared/lib/labels.js';
@@ -249,8 +255,13 @@ const WHY = 'Tell us why. This is kept with the invoice.';
 export function VoidDialog({
   labId,
   payment,
+  method,
   onClose,
-}: Omit<Props, 'invoiceId'> & { readonly payment: Invoice['payments'][number] }) {
+}: Omit<Props, 'invoiceId'> & {
+  readonly payment: Pick<Invoice['payments'][number], 'id' | 'amount' | 'paidOn'>;
+  /** As people say it. */
+  readonly method: string;
+}) {
   const { busy, problem, run } = useChange(labId);
   const why = useReason(WHY);
   const submit = async (): Promise<void> => {
@@ -271,7 +282,7 @@ export function VoidDialog({
   return (
     <FormDialog
       title="Void this payment?"
-      description={`${priceLabel(payment.amount)}, ${METHOD[payment.method].label}, paid ${dayOf(payment.paidOn)}. It stays in the history as voided, and the amount is owed again.`}
+      description={`${priceLabel(payment.amount)}, ${method}, paid ${dayOf(payment.paidOn)}. It stays in the history as voided, and the amount is owed again.`}
       place="small"
       dirty={why.dirty}
       busy={busy}
@@ -335,6 +346,54 @@ export function CancelInvoiceDialog({
       <QuietNote>
         Paid and partly paid invoices can't be cancelled. Void the payments first.
       </QuietNote>
+    </FormDialog>
+  );
+}
+
+export function CancelProviderInvoiceDialog({
+  labId,
+  providerInvoiceId,
+  number,
+  visits,
+  onClose,
+}: Omit<Props, 'invoiceId'> & {
+  readonly providerInvoiceId: string;
+  readonly number: string;
+  readonly visits: number;
+}) {
+  const { busy, problem, run } = useChange(labId);
+  const why = useReason(WHY);
+  const submit = async (): Promise<void> => {
+    const reason = why.take();
+    if (reason === null) return;
+    const saved = await run(
+      () =>
+        withFreshCode('Cancelling an invoice needs a fresh code from your authenticator app.', () =>
+          call(cancelProviderInvoice, { params: { labId, providerInvoiceId }, body: { reason } }),
+        ),
+      `${number} cancelled. Its visits can be billed again.`,
+      () => {
+        why.setError(CHECK);
+      },
+    );
+    if (saved) onClose();
+  };
+  return (
+    <FormDialog
+      title={`Cancel ${number}?`}
+      description={`${visits === 1 ? 'Its visit goes' : `Its ${String(visits)} visits go`} back to not billed, so you can fix ${visits === 1 ? 'it' : 'them'} and bill ${visits === 1 ? 'it' : 'them'} again. The invoice number stays in the records as cancelled.`}
+      place="small"
+      dirty={why.dirty}
+      busy={busy}
+      problem={problem}
+      submitLabel="Cancel invoice"
+      danger
+      closeLabel="Keep it"
+      errors={{ reason: why.error }}
+      onSubmit={() => void submit()}
+      onClose={onClose}
+    >
+      {why.fields(['Wrong visits', 'Wrong prices', 'Wrong provider'])}
     </FormDialog>
   );
 }

@@ -2,6 +2,9 @@
 // their task lands. The API refuses to start with a route that is not listed.
 import { z } from 'zod';
 import { AUTH_ROUTES } from './auth.js';
+import { searchActivity } from './activity.js';
+import { exportActivity, exportInvoices } from './exports.js';
+import { getNotifications, readNotifications } from './notifications.js';
 import { BILLING_ROUTES } from './billing.js';
 import { BOOKING_ROUTES } from './bookings.js';
 import { CATALOG_IMPORT_ROUTES } from './catalog-import.js';
@@ -9,10 +12,19 @@ import { CATALOG_ROUTES } from './catalog.js';
 import { FILE_ROUTES } from './files.js';
 import { LAB_SETTINGS_ROUTES } from './lab-settings.js';
 import { PATIENT_ROUTES } from './patients.js';
+import {
+  getBenchOverview,
+  getDashboard,
+  getDashboardLists,
+  getWaitingApprovals,
+} from './dashboard.js';
+import { getFinanceOverview } from './finance.js';
+import { PROVIDER_BILLING_ROUTES } from './provider-billing.js';
 import { PROVIDER_ROUTES } from './providers.js';
 import { APPROVAL_ROUTES } from './approvals.js';
 import { REPORT_ROUTES } from './reports.js';
 import { RESULT_ROUTES } from './results.js';
+import { TREND_ROUTES } from './trends.js';
 import { TENANCY_ROUTES } from './tenancy.js';
 import { VISIT_ROUTES } from './visits.js';
 import { defineRoute, type RouteContract } from './routes.js';
@@ -60,7 +72,19 @@ export const API_ROUTES: readonly RouteContract[] = [
   ...BOOKING_ROUTES,
   ...VISIT_ROUTES,
   ...BILLING_ROUTES,
+  ...PROVIDER_BILLING_ROUTES,
+  getFinanceOverview,
+  getDashboard,
+  getDashboardLists,
+  getBenchOverview,
+  getWaitingApprovals,
+  searchActivity,
+  getNotifications,
+  readNotifications,
+  exportInvoices,
+  exportActivity,
   ...RESULT_ROUTES,
+  ...TREND_ROUTES,
   ...APPROVAL_ROUTES,
   ...REPORT_ROUTES,
   ...FILE_ROUTES,

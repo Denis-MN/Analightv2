@@ -1,24 +1,28 @@
-// W-14: every patient invoice. REQ-FIN-01, REQ-FIN-02, REQ-FIN-03, SEC-B-06, SEC-C-51.
-// Provider invoices, and which one a credit visit is on, come with P1-13.
-import { INVOICE_STATUSES, INVOICES_PER_PAGE } from '@labflow/contracts';
+// W-14: every patient invoice, and every provider invoice. REQ-FIN-01, REQ-FIN-02, REQ-FIN-03, SEC-B-06, SEC-C-51.
+import { exportInvoices, INVOICE_STATUSES, INVOICES_PER_PAGE } from '@labflow/contracts';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import {
   invoiceSearchQuery,
   type InvoiceSearch,
   type InvoicesFound,
 } from '../../shared/data/billing.js';
 import { priceLabel, type ActiveLab } from '../../shared/data/catalogue.js';
+import { allProviderInvoicesQuery } from '../../shared/data/provider-billing.js';
 import { providersQuery } from '../../shared/data/providers.js';
 import { INVOICE_STATUS } from '../../shared/data/visits.js';
+import { call } from '../../shared/lib/api.js';
 import { FIRST_DAY, isDay } from '../../shared/lib/days.js';
 import { useCleared, useSettled, useTitle, useWide } from '../../shared/lib/hooks.js';
 import { dayOf } from '../../shared/lib/labels.js';
 import { actionError } from '../../shared/lib/step-up.js';
 import { Button, buttonClass } from '../../shared/ui/button.js';
 import { Field, SelectField } from '../../shared/ui/field.js';
-import { Badge, ErrorNote, textLink } from '../../shared/ui/surface.js';
+import { ExportButton } from '../../shared/ui/export-button.js';
+import { Tile } from '../../shared/ui/tile.js';
+import { Badge, ErrorNote, textLink, WarnNote } from '../../shared/ui/surface.js';
+import { ProviderInvoiceList } from './provider-invoice-list.js';
 
 type Row = InvoicesFound['data'][number];
 
@@ -32,18 +36,114 @@ const WHEN = [
 ];
 const NONE = { typed: '', status: '', payment: '', provider: '', when: '', from: '', to: '' };
 
-export function InvoicesPage({ active }: { readonly active: ActiveLab }) {
+const KINDS = [
+  { key: 'patient', label: 'Patient invoices' },
+  { key: 'provider', label: 'Provider invoices' },
+] as const;
+
+export function InvoicesPage({
+  active,
+  status,
+}: {
+  readonly active: ActiveLab;
+  /** What the list starts with, from a link. */
+  readonly status?: 'overdue' | undefined;
+}) {
   useTitle('Invoices');
+  const [kind, setKind] = useState<(typeof KINDS)[number]['key']>('patient');
+  return (
+    <>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-h1">Invoices</h1>
+          <p className="text-muted">
+            {kind === 'patient'
+              ? 'Every patient invoice. Invoices are made when tests are ordered.'
+              : 'Every invoice to a provider, newest first.'}
+          </p>
+        </div>
+        {active.permissions.includes('providers.read') && (
+          <div role="group" aria-label="Show" className="flex flex-wrap gap-2">
+            {KINDS.map((k) => (
+              <button
+                key={k.key}
+                type="button"
+                aria-pressed={kind === k.key}
+                onClick={() => {
+                  setKind(k.key);
+                }}
+                className="rounded-full border border-line-strong bg-surface px-3 py-1.5 font-medium hover:bg-sunken aria-pressed:border-primary aria-pressed:bg-primary-subtle aria-pressed:text-primary-strong"
+              >
+                {k.label}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      {kind === 'patient' ? (
+        <PatientInvoices active={active} status={status ?? ''} />
+      ) : (
+        <ToProviders active={active} />
+      )}
+    </>
+  );
+}
+
+function ToProviders({ active: { lab } }: { readonly active: ActiveLab }) {
+  const { data, error, refetch } = useQuery(allProviderInvoicesQuery(lab.id));
+  if (error) {
+    return (
+      <>
+        <ErrorNote>{actionError(error)}</ErrorNote>
+        <Button className="self-start" onClick={() => void refetch()}>
+          Try again
+        </Button>
+      </>
+    );
+  }
+  return (
+    <section
+      aria-label="Provider invoices"
+      className="flex flex-col gap-4 rounded-lg border border-line bg-surface p-6 shadow-sm"
+    >
+      {data === undefined ? (
+        <p role="status" className="text-muted">
+          Loading invoices…
+        </p>
+      ) : data.data.length === 0 ? (
+        <p role="status">No provider invoices yet. Make one on the page of a provider.</p>
+      ) : (
+        <>
+          {data.more && (
+            <WarnNote>
+              Only the last {data.data.length} are here. Older ones are on the page of each
+              provider.
+            </WarnNote>
+          )}
+          <ProviderInvoiceList labSlug={lab.slug} rows={data.data} />
+        </>
+      )}
+    </section>
+  );
+}
+
+function PatientInvoices({
+  active,
+  status: first,
+}: {
+  readonly active: ActiveLab;
+  readonly status: string;
+}) {
   const { lab, permissions } = active;
   const cleared = useCleared();
-  const [form, setForm] = useState(NONE);
+  const [form, setForm] = useState({ ...NONE, status: first });
   const [page, setPage] = useState(1);
   const term = useSettled(form.typed.trim());
   const seesProviders = permissions.includes('providers.read');
   const providers = useQuery({ ...providersQuery(lab.id), enabled: seesProviders }).data ?? [];
   const { status, payment, provider, when, from, to } = form;
   const between = when === 'pick' && isDay(from) && isDay(to) && from <= to;
-  const search: InvoiceSearch = {
+  const filters = {
     // Cleared at once, typed after a pause.
     term: form.typed === '' ? '' : term,
     status: INVOICE_STATUSES.find((s) => s === status) ?? null,
@@ -54,8 +154,8 @@ export function InvoicesPage({ active }: { readonly active: ActiveLab }) {
       : when === 'day' || when === 'week' || when === 'month'
         ? { kind: 'this', period: when }
         : null,
-    page,
-  };
+  } satisfies InvoiceSearch;
+  const search: InvoiceSearch = { ...filters, page };
   /** A new question starts at the first page. */
   const ask = (field: keyof typeof NONE) => (e: { target: { value: string } }) => {
     setForm({ ...form, [field]: e.target.value });
@@ -68,12 +168,6 @@ export function InvoicesPage({ active }: { readonly active: ActiveLab }) {
   const filtered = Object.values(form).some((v) => v !== '');
   return (
     <>
-      <div>
-        <h1 className="text-h1">Invoices</h1>
-        <p className="text-muted">
-          Every patient invoice. Invoices are made when tests are ordered.
-        </p>
-      </div>
       <section
         aria-label="Find invoices"
         className="flex flex-wrap items-end gap-5 rounded-lg border border-line bg-surface p-6 shadow-sm"
@@ -136,6 +230,13 @@ export function InvoicesPage({ active }: { readonly active: ActiveLab }) {
           <Button variant="secondary" onClick={clear}>
             Clear filters
           </Button>
+        )}
+        {permissions.includes('analytics.financial') && (
+          <ExportButton
+            name="invoices"
+            disabled={lab.status === 'suspended'}
+            ask={() => call(exportInvoices, { params: { labId: lab.id }, body: filters })}
+          />
         )}
       </section>
       {!cleared &&
@@ -217,12 +318,12 @@ function Results({
         aria-busy={isPlaceholderData}
         className="grid grid-cols-2 gap-4 aria-busy:opacity-70 xl:grid-cols-4"
       >
-        <Tile title="Invoiced" money={sums.invoiced} />
-        <Tile title="Collected" money={sums.collected} />
-        <Tile title="Owed by patients" money={sums.owedByPatients}>
+        <Tile title="Invoiced" value={priceLabel(sums.invoiced)} />
+        <Tile title="Collected" value={priceLabel(sums.collected)} />
+        <Tile title="Owed by patients" value={priceLabel(sums.owedByPatients)}>
           {sums.overdue > 0 && <Badge tone="red">{`${String(sums.overdue)} overdue`}</Badge>}
         </Tile>
-        <Tile title="Credit not billed yet" money={sums.onCredit}>
+        <Tile title="Credit not billed yet" value={priceLabel(sums.onCredit)}>
           {sums.creditVisits > 0 && (
             <Badge tone="neutral">
               {`${String(sums.creditVisits)} ${sums.creditVisits === 1 ? 'visit' : 'visits'}`}
@@ -267,26 +368,6 @@ function Results({
         </div>
       </section>
     </>
-  );
-}
-
-function Tile({
-  title,
-  money,
-  children,
-}: {
-  readonly title: string;
-  readonly money: string;
-  readonly children?: ReactNode;
-}) {
-  return (
-    <div className="flex min-w-0 flex-col gap-1 rounded-lg border border-line bg-surface px-4 py-4 shadow-sm md:px-5">
-      <dt className="text-muted">{title}</dt>
-      <dd className="flex flex-wrap items-center gap-2">
-        <span className="text-h2 break-all">{priceLabel(money)}</span>
-        {children}
-      </dd>
-    </div>
   );
 }
 
@@ -367,7 +448,11 @@ function InvoiceTable({ rows, labSlug }: ListProps) {
                       <strong>Credit</strong> · {n.billTo.name}
                     </span>
                     {n.status !== 'cancelled' && (
-                      <span className="text-small text-muted">Not on a provider invoice yet</span>
+                      <span className="text-small text-muted">
+                        {n.providerInvoice === null
+                          ? 'Not on a provider invoice yet'
+                          : `On ${n.providerInvoice.invoiceNumber}`}
+                      </span>
                     )}
                   </>
                 )}

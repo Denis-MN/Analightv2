@@ -14,8 +14,9 @@ export type Mark =
       readonly color: string;
       readonly pieces: readonly Piece[];
       readonly spacing?: number;
-      /** Degrees, around the start of the text. */
+      /** Degrees, around the start of the text or the point given. */
       readonly turn?: number;
+      readonly around?: readonly [x: number, y: number];
       readonly opacity?: number;
     }
   | {
@@ -29,6 +30,9 @@ export type Mark =
       readonly thick?: number;
       /** Round corners, at the top, the bottom or both. */
       readonly round?: readonly [top: number, bottom: number];
+      readonly turn?: number;
+      readonly around?: readonly [x: number, y: number];
+      readonly opacity?: number;
     }
   | {
       readonly kind: 'picture';
@@ -37,6 +41,17 @@ export type Mark =
       readonly y: number;
       readonly w: number;
       readonly h: number;
+    }
+  | {
+      /** A line through points, "M0 0L10 10". */
+      readonly kind: 'line';
+      readonly d: string;
+      readonly x: number;
+      readonly y: number;
+      readonly scale: number;
+      readonly color: string;
+      readonly thick: number;
+      readonly dash?: number;
     }
   | {
       readonly kind: 'shape';
@@ -124,10 +139,13 @@ export async function drawPdf(pages: readonly Page[], options: PdfOptions): Prom
     doc.scale(PT);
     for (const mark of page.marks) {
       doc.save();
+      if (mark.kind === 'text' || mark.kind === 'box') {
+        const [x, y] = mark.around ?? [mark.x, mark.y];
+        if (mark.turn !== undefined) doc.rotate(mark.turn, { origin: [x, y] });
+        if (mark.opacity !== undefined) doc.opacity(mark.opacity);
+      }
       switch (mark.kind) {
         case 'text': {
-          if (mark.turn !== undefined) doc.rotate(mark.turn, { origin: [mark.x, mark.y] });
-          if (mark.opacity !== undefined) doc.fillOpacity(mark.opacity);
           doc.fillColor(mark.color).fontSize(mark.size);
           let x = mark.x;
           for (const piece of mark.pieces) {
@@ -160,6 +178,12 @@ export async function drawPdf(pages: readonly Page[], options: PdfOptions): Prom
           doc.image(picture as never, mark.x, mark.y, { width: mark.w, height: mark.h });
           break;
         }
+        case 'line':
+          doc.translate(mark.x, mark.y).scale(mark.scale);
+          doc.path(mark.d).lineWidth(mark.thick / mark.scale);
+          if (mark.dash !== undefined) doc.dash(mark.dash, { space: mark.dash });
+          doc.stroke(mark.color);
+          break;
         case 'shape':
           doc.translate(mark.x, mark.y).scale(mark.scale);
           doc.path(mark.d).fill(mark.fill);

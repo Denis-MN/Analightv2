@@ -111,6 +111,16 @@ export const ERRORS = {
     title: 'Conflict',
     detail: 'Your lab already uses this name. Choose a different one.',
   },
+  EXPORT_TOO_LARGE: {
+    status: 422,
+    title: 'Too many rows',
+    detail: 'Too many rows. Choose fewer days.',
+  },
+  EXPORT_LIMIT: {
+    status: 429,
+    title: 'Too many requests',
+    detail: "You've exported 10 files this hour. Try again later.",
+  },
   CATALOG_IMPORT_CHANGED: {
     status: 409,
     title: 'Conflict',
@@ -224,6 +234,23 @@ export const ERRORS = {
     title: 'Conflict',
     detail:
       "Something is already paid on this invoice, so it can't change. Void the payment first.",
+  },
+  INVOICE_BILLED: {
+    status: 409,
+    title: 'Conflict',
+    detail:
+      "This visit is on a provider invoice, so it can't change. Cancel the provider invoice first.",
+  },
+  PROVIDER_NO_ADDRESS: {
+    status: 409,
+    title: 'Conflict',
+    detail:
+      'This provider has no billing email, or is switched off. Add the email on the provider first.',
+  },
+  BILLABLE_CHANGED: {
+    status: 409,
+    title: 'Conflict',
+    detail: 'One of these visits was billed or changed since you opened the list. Check it again.',
   },
   INVOICE_STATE_CONFLICT: {
     status: 409,

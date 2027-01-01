@@ -4,6 +4,7 @@
 import type { labContext, AnswerOf, Permission } from '@labflow/contracts';
 import {
   CalendarDays,
+  ChartColumn,
   ClipboardCheck,
   ContactRound,
   FileText,
@@ -27,6 +28,8 @@ export interface NavItem {
   readonly permission: Permission;
   /** Turned on in the PR that ships the feature. */
   readonly shipped: boolean;
+  /** Other pages are under its address, and have their own item. */
+  readonly exact?: boolean;
 }
 
 export const NAV_ITEMS: readonly NavItem[] = [
@@ -77,6 +80,15 @@ export const NAV_ITEMS: readonly NavItem[] = [
     icon: FileText,
     permission: 'reports.read',
     shipped: true,
+  },
+  {
+    key: 'finance',
+    label: 'Finance',
+    group: 'Finance',
+    icon: ChartColumn,
+    permission: 'analytics.financial',
+    shipped: true,
+    exact: true,
   },
   {
     key: 'invoices',
@@ -131,8 +143,16 @@ export function visibleItems(
   return items.filter((item) => item.shipped && permissions.includes(item.permission));
 }
 
+type Active = Pick<AnswerOf<typeof labContext>, 'permissions' | 'approvalsOff' | 'roles'>;
+
+/** Finance has its overview in place of the dashboard (W-01). Only where to land, never access. */
+export const landsOnFinance = ({ permissions, roles }: Omit<Active, 'approvalsOff'>): boolean =>
+  permissions.includes('analytics.financial') && roles.every((r) => r === 'finance_officer');
+
 /** A lab without a separate approval has no queue to open (W-09, REQ-LAB-09). */
-export const itemsOf = (
-  active: Pick<AnswerOf<typeof labContext>, 'permissions' | 'approvalsOff'>,
-): NavItem[] =>
-  visibleItems(active.permissions).filter((i) => i.key !== 'approvals' || !active.approvalsOff);
+export const itemsOf = (active: Active): NavItem[] =>
+  visibleItems(active.permissions).filter(
+    (i) =>
+      (i.key !== 'approvals' || !active.approvalsOff) &&
+      (i.key !== 'dashboard' || !landsOnFinance(active)),
+  );

@@ -71,12 +71,34 @@ export * as designatedDoctor from './settings/doctor.js';
 export type { DesignatedDoctor } from './settings/doctor.js';
 export { nextNumber, type NumberKind } from './settings/numbers.js';
 export type { PageState, PaymentValues, SecurityValues } from './settings/store.js';
-export { recordRead, type ReadEvent } from './audit/store.js';
+export {
+  QUIET_TABLES,
+  recordActivitySearch,
+  searchActivity,
+  TOLD_TABLES,
+} from './audit/activity.js';
+export { exportWait, recordExport, recordRead, type ReadEvent } from './audit/store.js';
 export * as bookings from './bookings/store.js';
 export * as billing from './billing/store.js';
+export { financeOverview } from './billing/finance.js';
+export * as providerActivity from './billing/provider-activity.js';
+export * as providerLinks from './billing/provider-links.js';
+export * as providerInvoices from './billing/provider-invoices.js';
+export * as moneyCheck from './billing/money-check.js';
+export * as invoiceDocuments from './billing/documents.js';
 export * as visits from './visits/store.js';
 export * as results from './results/store.js';
+export * as trends from './results/trends.js';
+export * as notifications from './notifications/store.js';
 export * as approvals from './results/approvals.js';
+export {
+  benchOverview,
+  expectedToday,
+  frontDesk,
+  owedToday,
+  recentReports,
+  type Part as DashboardPart,
+} from './results/dashboard.js';
 export * as catalog from './catalog/store.js';
 export * as patients from './patients/store.js';
 export * as providers from './providers/store.js';

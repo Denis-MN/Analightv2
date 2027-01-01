@@ -267,7 +267,9 @@ describe('accept invite', () => {
     await user.type(screen.getByLabelText('Password'), PASSWORD);
     await user.click(screen.getByRole('button', { name: 'Sign in' }));
     await user.click(await screen.findByRole('button', { name: 'Accept and join Test Lab A' }));
-    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeTruthy();
+    expect(
+      await screen.findByRole('heading', { name: /^Good (morning|afternoon|evening), / }),
+    ).toBeTruthy();
     expect(screen.getByText("You've joined Test Lab A")).toBeTruthy();
     expect(api.calls('POST /invitations/accept')[0]?.body).toEqual({ token: TOKEN });
     expect(emailLink.get()).toBeNull();
@@ -366,7 +368,7 @@ describe('locking (security/22)', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     withLabs(api, labA).on('GET /me', { body: meAs('active', shared) });
     const router = open('/l/test-lab-a/dashboard');
-    await screen.findByRole('heading', { name: 'Dashboard' });
+    await screen.findByRole('heading', { name: /^Good (morning|afternoon|evening), / });
     return router.options.context.client;
   };
   const lock = () => {
@@ -426,7 +428,9 @@ describe('locking (security/22)', () => {
       api.on('POST /auth/unlock', { status: 204 });
       fireEvent.change(screen.getByLabelText('Password'), { target: { value: PASSWORD } });
       fireEvent.click(screen.getByRole('button', { name: /^Continue/ }));
-      expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeTruthy();
+      expect(
+        await screen.findByRole('heading', { name: /^Good (morning|afternoon|evening), / }),
+      ).toBeTruthy();
       await waitFor(() => {
         expect(client.getQueryData(['lab', labA.id, 'context'])).toBeDefined();
       });
