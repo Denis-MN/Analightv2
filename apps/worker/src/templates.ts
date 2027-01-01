@@ -9,6 +9,9 @@
 import { PATIENTS_SHOWN_PER_HOUR, PRODUCT_NAME, ROLE_LABELS } from '@labflow/contracts';
 import type { Email } from '@labflow/db/worker';
 
+type PaymentChange = Extract<Email, { kind: 'payment_details_changed' }>['changes'][number];
+type WayToPay = NonNullable<PaymentChange['now']>;
+
 export interface Message {
   readonly subject: string;
   readonly text: string;
@@ -142,8 +145,9 @@ function words(email: Email): { subject: string; body: string[] } {
         subject: "Your lab's payment details were changed",
         body: [
           `${quiet(email.changedBy)} changed how patients pay ${quiet(email.labName)}. New invoices show the new details.`,
+          ...email.changes.map(wayChanged),
           when(email.at),
-          'Every Lab Admin gets this email. If you did not expect the change, open Lab settings, then Payments, and check the numbers now.',
+          'Every Lab Admin gets this email. If you did not expect the change, open Lab settings, then Payments, and check the full numbers now.',
           "If they are wrong, correct them and talk to the person named above. If that person didn't make the change, they should set a new password at once.",
         ],
       };
@@ -399,6 +403,29 @@ function words(email: Email): { subject: string; body: string[] } {
         ],
       };
   }
+}
+
+const ending = (ends: string): string =>
+  ends === '' ? '(a short number)' : `ending ${quiet(ends)}`;
+const WAY = { paybill: 'Paybill', till: 'Till', bank: 'account' };
+function wayText(way: WayToPay | null): string {
+  if (way === null) return 'none';
+  const { account } = way;
+  const typed =
+    account === null
+      ? ''
+      : account === 'invoice_number'
+        ? ', account: the invoice number'
+        : account === 'patient_id'
+          ? ', account: the patient ID'
+          : `, account ${ending(account.ends)}`;
+  return `${WAY[way.kind]} ${ending(way.ends)}${typed}`;
+}
+/** Two numbers can end the same, so then it says that they still differ (SEC-C-83). */
+function wayChanged({ what, before, now }: PaymentChange): string {
+  const [was, is] = [wayText(before), wayText(now)];
+  const alike = was === is ? ' They look the same here, but the details are different.' : '';
+  return `${what === 'mpesa' ? 'M-Pesa' : 'Bank'} before: ${was}. Now: ${is}.${alike}`;
 }
 
 export function renderEmail(email: Email): Message {

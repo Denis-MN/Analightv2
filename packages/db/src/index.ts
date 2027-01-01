@@ -91,5 +91,6 @@ export {
   type Email,
   type EmailSealer,
   type IdentityEmail,
+  type WayToPay,
   type InvitationEmail,
 } from './outbox/email.js';
