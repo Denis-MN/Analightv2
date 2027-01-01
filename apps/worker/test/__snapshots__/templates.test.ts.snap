@@ -96,6 +96,27 @@ This is an automatic email. Nobody reads replies to it.
 "
 `;
 
+exports[`renderEmail() > daily_money_check 1`] = `
+"Subject: Your lab's voids, write offs and cancellations on 1 Jan 2027
+
+Hello,
+
+On 1 Jan 2027 at Test Lab A:
+* Voided payments: 2, KES 1,234,567.50
+* Written off: 0, KES 0.00
+* Cancelled orders: 1, KES 100.00
+
+See who did them: https://app.example.test/l/test-lab-a/dashboard?day=2027-01-01
+
+You get this because you're a Lab Admin. It comes only after days with any.
+
+Laki Health never asks for a password or payment by email.
+
+Laki Health, built by Analight
+This is an automatic email. Nobody reads replies to it.
+"
+`;
+
 exports[`renderEmail() > designated_doctor_asked 1`] = `
 "Subject: A lab asks you to be its designated Doctor
 

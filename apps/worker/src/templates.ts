@@ -157,6 +157,25 @@ function words(email: Email): { subject: string; body: string[] } {
           "If it is wrong, correct it and talk to the person named above. If that person didn't make the change, they should set a new password at once.",
         ],
       };
+    case 'daily_money_check': {
+      const day = dayWords(email.day);
+      const sum = (name: string, { count, total }: { count: number; total: string }) =>
+        `* ${name}: ${count.toLocaleString('en-GB')}, KES ${Number(total).toLocaleString('en-GB', { minimumFractionDigits: 2 })}`;
+      return {
+        subject: `Your lab's voids, write offs and cancellations on ${day}`,
+        body: [
+          [
+            `On ${day} at ${quiet(email.labName)}:`,
+            sum('Voided payments', email.voided),
+            sum('Written off', email.writtenOff),
+            sum('Cancelled orders', email.cancelledOrders),
+          ].join('\n'),
+          `See who did them: ${email.link}`,
+          "You get this because you're a Lab Admin. It comes only after days with any.",
+          `${PRODUCT_NAME} never asks for a password or payment by email.`,
+        ],
+      };
+    }
     case 'patient_limit_reached': {
       const who = quiet(email.person);
       return {
@@ -400,6 +419,12 @@ function words(email: Email): { subject: string; body: string[] } {
       };
   }
 }
+
+/** "1 Jan 2027". A day has no time zone. */
+const dayWords = (day: string): string =>
+  new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeZone: 'UTC' }).format(
+    new Date(`${day}T00:00:00Z`),
+  );
 
 export function renderEmail(email: Email): Message {
   const { subject, body } = words(email);

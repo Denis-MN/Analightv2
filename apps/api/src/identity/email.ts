@@ -43,6 +43,7 @@ export const EMAIL_TTL_SECONDS: Readonly<Record<Email['kind'], number>> = {
   designated_doctor_in_use: DAY,
   designated_doctor_changed: DAY,
   approval_settings_changed: DAY,
+  daily_money_check: DAY,
   platform_owner_added: DAY,
   failed_sign_ins: DAY,
   session_reuse: DAY,

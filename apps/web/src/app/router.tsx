@@ -23,6 +23,7 @@ import { AccountSessions } from '../features/account/sessions-page.js';
 import { AccountSignatures } from '../features/account/signatures-page.js';
 import { LabPickerPage } from '../features/lab-select/lab-picker-page.js';
 import { DashboardPage } from '../features/dashboard/dashboard-page.js';
+import { MoneyCheckCard } from '../features/dashboard/money-check.js';
 import { ForgotPasswordPage } from '../features/auth/forgot-password-page.js';
 import { InvitePage } from '../features/auth/invite-page.js';
 import { MfaSetupPage } from '../features/auth/mfa-setup-page.js';
@@ -34,6 +35,7 @@ import type { SettingsPageName } from '../features/settings/settings-page.js';
 import type { Filters } from '../features/worklist/workbench-page.js';
 import { APPROVAL_LISTS } from '../features/approvals/lists.js';
 import { ApprovalsOff } from '../features/approvals/approvals-off.js';
+import { isDay } from '../shared/lib/days.js';
 import type { QueueList } from '../shared/data/results.js';
 import { labContextQuery, LabProvider, useCan, useLab } from '../features/workspace/lab.js';
 import { Shell } from '../features/workspace/shell.js';
@@ -389,8 +391,27 @@ const labHomeRoute = createRoute({
 const dashboardRoute = createRoute({
   getParentRoute: () => labRoute,
   path: '/dashboard',
+  // From the email after a day with voids, write offs or cancellations (D-125).
+  validateSearch: (search): { day?: string } => {
+    const day = search['day'];
+    return typeof day === 'string' && /^\d{4}-\d\d-\d\d$/.test(day) && isDay(day) ? { day } : {};
+  },
   component: function Dashboard() {
-    return <DashboardPage labName={useLab().lab.name} />;
+    const { lab } = useLab();
+    return (
+      <DashboardPage
+        labName={lab.name}
+        moneyCheck={
+          useCan()('audit.read') ? (
+            <MoneyCheckCard
+              labId={lab.id}
+              labSlug={lab.slug}
+              day={dashboardRoute.useSearch().day}
+            />
+          ) : null
+        }
+      />
+    );
   },
 });
 

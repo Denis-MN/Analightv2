@@ -294,7 +294,40 @@ export const cancelInvoice = defineRoute({
   response: z.null(),
 });
 
+const MONEY_KINDS = [
+  'voided_payment',
+  'written_off',
+  'cancelled_order',
+  'moved_to_credit',
+] as const;
+export type MoneyKind = (typeof MONEY_KINDS)[number];
+
+export const getMoneyCheck = defineRoute({
+  id: 'getMoneyCheck',
+  method: 'GET',
+  path: '/labs/:labId/money-check',
+  summary:
+    'What took money off the books on a day: voided payments, write offs, cancelled orders, and cash visits moved to credit (D-125, SEC-C-82, D-128). How many, how much and who, by kind. Never a patient, a test or a reason. from is the one day it is about. Without it, today in the lab. written_off is a cancelled invoice, or a price or discount that leaves nothing to pay.',
+  access: { kind: 'lab', permission: 'audit.read' },
+  query: z.strictObject({ from: z.iso.date().optional() }),
+  response: z.strictObject({
+    day: z.iso.date(),
+    today: z.iso.date(),
+    count: z.int().min(0),
+    total: money,
+    kinds: z.array(
+      z.strictObject({
+        kind: z.enum(MONEY_KINDS),
+        count: z.int().min(0),
+        total: money,
+        by: z.array(z.string()),
+      }),
+    ),
+  }),
+});
+
 export const BILLING_ROUTES = [
+  getMoneyCheck,
   getInvoice,
   downloadInvoice,
   searchInvoices,
