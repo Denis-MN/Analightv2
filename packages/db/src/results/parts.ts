@@ -27,6 +27,15 @@ export interface BenchVisit {
   readonly requestedBy: string | null;
 }
 
+/** Who a row is about, and no more. */
+export interface Named {
+  readonly id: string;
+  readonly patientNumber: string;
+  readonly fullName: string;
+}
+export const NAMED = sql`jsonb_build_object(
+  'id', p.id, 'patientNumber', p.patient_number, 'fullName', p.full_name)`;
+
 export const VISIT = sql`v.id AS visit_id, v.visit_number, v.requested_by,
   to_char(v.opened_at AT TIME ZONE ${ZONE}, 'YYYY-MM-DD') AS opened_day,
   to_char(v.opened_at AT TIME ZONE ${ZONE}, 'HH24:MI') AS opened_time,

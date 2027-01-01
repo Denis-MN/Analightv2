@@ -8,6 +8,7 @@ import type { TenantDb } from '../tenant/with-tenant.js';
 import {
   AMENDING,
   LIVE,
+  NAMED,
   NEWEST,
   RELEASE,
   rows,
@@ -17,6 +18,7 @@ import {
   VISIT,
   visitOf,
   type BenchVisit,
+  type Named,
 } from './parts.js';
 
 export type Step = 'check' | 'approve';
@@ -69,6 +71,14 @@ const listed = (list: QueueList, may: May): SQL =>
              WHERE a.step = 'approve' AND a.approved_at >= ${start(TODAY)})`
     : sql`${LIVE} JOIN ${NEWEST} r ON true WHERE t.stage = ${list} AND ${allowed(may)}`;
 
+/** When the last thing happened to a result r that is listed. */
+const SINCE = sql`coalesce(
+  (SELECT b.returned_at FROM app.result_returns b
+    WHERE b.tenant_id = r.tenant_id AND b.result_version_id = r.id),
+  (SELECT max(a.approved_at) FROM app.result_approvals a
+    WHERE a.tenant_id = r.tenant_id AND a.result_version_id = r.id),
+  r.entered_at)`;
+
 /** One more than `most` visits when there are more. */
 export async function queue(tx: TenantDb, list: QueueList, may: May, most: number): Promise<Queue> {
   const count = (l: QueueList) =>
@@ -102,12 +112,7 @@ export async function queue(tx: TenantDb, list: QueueList, may: May, most: numbe
                                o.sort_order AS order_sort, t.sort_order AS test_sort,
                                ${step ? NEEDS_OTHER : sql`false`} AS needs_other,
                                r.amendment_reason IS NOT NULL AS amends,
-                               coalesce(
-                                 (SELECT b.returned_at FROM app.result_returns b
-                                   WHERE b.tenant_id = r.tenant_id AND b.result_version_id = r.id),
-                                 (SELECT max(a.approved_at) FROM app.result_approvals a
-                                   WHERE a.tenant_id = r.tenant_id AND a.result_version_id = r.id),
-                                 r.entered_at) AS at
+                               ${SINCE} AS at
                           FROM ${listed(list, may)}) x
                  GROUP BY x.visit_id) q
           JOIN app.visits v ON v.id = q.visit_id
@@ -144,6 +149,42 @@ export async function waitingFor(
   return visits === 0 && r?.['mode'] === 'none'
     ? null
     : { visits, abnormal: r?.['abnormal'] as number };
+}
+
+export interface LongestWaiting {
+  readonly visitId: string;
+  readonly patient: Named;
+  readonly tests: readonly string[];
+  readonly abnormal: boolean;
+  readonly since: Date;
+}
+/** The first visits of the queue for an approval, in its order. */
+export async function longestWaiting(
+  tx: TenantDb,
+  may: May,
+  most: number,
+): Promise<readonly LongestWaiting[]> {
+  const found = await rows(
+    tx,
+    sql`SELECT q.*, ${NAMED} AS patient
+          FROM (SELECT x.visit_id, min(x.at) AS since, bool_or(x.flagged) AS abnormal,
+                       jsonb_agg(x.name ORDER BY x.order_sort, x.test_sort) AS tests
+                  FROM (SELECT o.visit_id, t.snapshot->>'name' AS name, o.sort_order AS order_sort,
+                               t.sort_order AS test_sort,
+                               coalesce(r.flag <> 'normal', false) AS flagged, ${SINCE} AS at
+                          FROM ${listed('approve', may)}) x
+                 GROUP BY x.visit_id) q
+          JOIN app.visits v ON v.id = q.visit_id
+          JOIN app.patients p ON p.tenant_id = v.tenant_id AND p.id = v.patient_id
+         ORDER BY q.since, v.id LIMIT ${most}`,
+  );
+  return found.map((r) => ({
+    visitId: r['visit_id'] as string,
+    patient: r['patient'] as Named,
+    tests: r['tests'] as string[],
+    abnormal: r['abnormal'] === true,
+    since: time(r['since']),
+  }));
 }
 
 /** That the queue was opened, and how many visits it showed. */

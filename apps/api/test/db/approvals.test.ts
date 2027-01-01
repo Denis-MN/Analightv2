@@ -9,10 +9,14 @@ import type {
   getApprovalPolicy,
   getBenchOverview,
   getDashboard,
+  getDashboardLists,
+  getWaitingApprovals,
   listApprovals,
   ResponseOf,
   RoleKey,
 } from '@labflow/contracts';
+import { PATIENTS_SHOWN_PER_HOUR } from '@labflow/contracts';
+import { patients } from '@labflow/db';
 import { asOwner, call, code, daysAgo, db, join, setUp, sign, useBench } from './bench.js';
 
 useBench();
@@ -724,5 +728,99 @@ describe('the dashboard (P1-15b, REQ-DSH-01, REQ-DSH-03)', () => {
     expect((await t.work(t.doctor)).approval).toEqual({ visits: 1, abnormal: 0 });
     await t.decide(t.doctor, 'approve', visit, [test]);
     expect((await t.work(t.doctor)).days[89]?.released).toBe(1);
+  });
+
+  const shown = (bench: { lab: string }, who: string) =>
+    asOwner(
+      bench.lab,
+      sql`SELECT changes FROM audit.audit_events
+           WHERE action = 'read.dashboard' AND entity_id = ${bench.lab} AND actor_user_id = ${who}
+           ORDER BY id`,
+    ).then((found) => found.map((e) => e['changes']));
+
+  it('lists the three that wait longest, in the order of the queue', async () => {
+    const t = await opened();
+    const visits: string[] = [];
+    for (const value of ['5', '12', '5', '5']) visits.push((await t.one(value)).visit);
+    const list = await answerOf<ResponseOf<typeof getWaitingApprovals>>(t.doctor, t.at('bench/approvals')); // prettier-ignore
+    const queue = (await t.queue(t.doctor, 'approve')).data.slice(0, 3);
+    expect(list.data.map((v) => [v.visitId, v.since, v.patient.id, v.tests])).toEqual(
+      queue.map((v) => [v.visitId, v.since, v.patient.id, v.tests.map((x) => x.name)]),
+    );
+    expect(list.data.map((v) => v.visitId)).toEqual(visits.slice(0, 3));
+    expect(list.data.map((v) => v.abnormal)).toEqual([false, true, false]);
+    expect(await shown(t, t.doctor)).toEqual([{ approvals: 3, shown: 3 }]);
+    for (const person of [t.technician, t.admin, t.desk]) {
+      expect(answer(await call(person, 'GET', t.at('bench/approvals')))).toEqual([403, 'FORBIDDEN']); // prettier-ignore
+    }
+  });
+
+  it('lists who owes, who is expected and what went out, each by its own permission', async () => {
+    const t = await opened();
+    const lists = (as: string) =>
+      answerOf<ResponseOf<typeof getDashboardLists>>(as, t.at('dashboard/lists'));
+    const nobody = { total: 0, data: [] };
+    expect(await lists(t.desk)).toEqual({ reports: null, balances: nobody, bookings: nobody });
+
+    await asOwner(t.lab, sql`UPDATE app.tenants SET status = 'active' WHERE id = ${t.lab}`);
+    const first = await t.one('12');
+    await t.decide(t.doctor, 'approve', first.visit, [first.test]);
+    const old = await t.order();
+    await asOwner(t.lab, sql`UPDATE app.visits SET opened_at = opened_at - interval '1 day' WHERE id = ${old}`); // prettier-ignore
+    for (let n = 0; n < 5; n += 1) await t.order();
+    const [patient] = await asOwner(t.lab, sql`SELECT id FROM app.patients LIMIT 1`);
+    for (const when of ['0 days', '1 day']) {
+      await asOwner(
+        t.lab,
+        sql`INSERT INTO app.bookings (tenant_id, patient_id, scheduled_at, notes, booked_by)
+            VALUES (${t.lab}, ${String(patient?.['id'])}, now() + ${when}::interval, 'Synthetic note', ${t.desk})`,
+      );
+    }
+
+    const desk = await lists(t.desk);
+    expect(desk.reports).toBeNull();
+    // Five of the six visits of today. Yesterday's is not one of them.
+    expect([desk.balances?.total, desk.balances?.data.length]).toEqual([6, 5]);
+    expect(desk.balances?.data[0]).toMatchObject({ patient: { id: patient?.['id'] }, balance: '100.00' }); // prettier-ignore
+    expect(desk.bookings).toMatchObject({ total: 1, data: [{ tests: [] }] });
+    // Who paid leaves the list.
+    const [owes] = desk.balances?.data ?? [];
+    const paid = await call(t.desk, 'POST', `/labs/${t.lab}/invoices/${String(owes?.invoiceId)}/payments`, { amount: '100', method: 'cash', reference: null, paidOn: daysAgo(0) }, `test-key-${randomUUID()}`); // prettier-ignore
+    expect(paid.statusCode, paid.body).toBe(201);
+    const then = (await lists(t.desk)).balances;
+    expect(then?.total).toBe(5);
+    expect(then?.data.map((r) => r.invoiceId)).not.toContain(owes?.invoiceId);
+
+    const doctor = await lists(t.doctor);
+    expect(doctor.balances).toBeNull();
+    expect(doctor.reports).toHaveLength(1);
+    expect(doctor.reports?.[0]).toMatchObject({ visitId: first.visit, patient: { id: patient?.['id'] } }); // prettier-ignore
+    expect(doctor.reports?.[0]?.tests).toHaveLength(1);
+
+    // How many, and no name or value in the record.
+    expect(await shown(t, t.desk)).toEqual([
+      { balances: 0, bookings: 0, shown: 0 },
+      { balances: 5, bookings: 1, shown: 6 },
+      { balances: 5, bookings: 1, shown: 6 },
+    ]);
+    expect(await shown(t, t.doctor)).toEqual([{ bookings: 1, reports: 1, shown: 2 }]);
+    const other = await start();
+    for (const path of ['dashboard/lists', 'bench/approvals']) {
+      expect((await call(other.doctor, 'GET', t.at(path))).statusCode).toBe(404);
+    }
+  });
+
+  it('counts the rows toward the hourly limit (SEC-C-71)', async () => {
+    const t = await opened();
+    await t.one();
+    await db.withTenant({ tenantId: t.lab, userId: t.doctor, requestId: 'test' }, (tx) =>
+      patients.recordReportSearch(tx, t.lab, PATIENTS_SHOWN_PER_HOUR - 1, 5000),
+    );
+    expect((await call(t.doctor, 'GET', t.at('bench/approvals'))).statusCode).toBe(200);
+    for (const path of ['dashboard/lists', 'bench/approvals']) {
+      expect(answer(await call(t.doctor, 'GET', t.at(path)))).toEqual([429, 'PATIENT_SEARCH_LIMIT']); // prettier-ignore
+    }
+    // The counts name nobody, so they stay.
+    expect((await call(t.doctor, 'GET', t.at('bench'))).statusCode).toBe(200);
   });
 });

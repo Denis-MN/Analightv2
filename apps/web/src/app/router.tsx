@@ -556,11 +556,21 @@ const Later = ({ children }: { readonly children: ReactNode }) => (
 const patientsRoute = createRoute({
   getParentRoute: () => labRoute,
   path: '/patients',
+  validateSearch: (search): { register?: true } =>
+    search['register'] === true ? { register: true } : {},
   component: function Patients() {
     const active = useLab();
+    const { register } = patientsRoute.useSearch();
+    const navigate = patientsRoute.useNavigate();
     return useCan()('patients.read') ? (
       <Later>
-        <PatientsPage active={active} />
+        <PatientsPage
+          active={active}
+          registering={register === true}
+          onRegistering={(open) => {
+            void navigate({ search: open ? { register: true } : {}, replace: true });
+          }}
+        />
       </Later>
     ) : (
       <NoAccess />
