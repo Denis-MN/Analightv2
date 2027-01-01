@@ -242,6 +242,9 @@ const SAMPLES: Readonly<Record<string, () => readonly Sample[]>> = {
   ],
   // With a visit on it: provider-invoices.test.ts looks at each field.
   getProviderInvoice: () => [{ params: { providerInvoiceId: randomUUID() }, status: 404 }],
+  downloadProviderInvoice: () => [
+    { params: { providerInvoiceId: randomUUID() }, body: { use: 'save' }, status: 404 },
+  ],
   recordProviderPayment: () => [
     {
       params: { providerInvoiceId: randomUUID() },

@@ -218,7 +218,8 @@ export interface Paper {
   readonly lab: Lab;
   /** Report No. or Invoice No., as printed. */
   readonly number: string;
-  readonly patient: { readonly name: string; readonly number: string };
+  /** Named on top from the second page. id: the patient's. null: a provider. */
+  readonly who: { readonly name: string; readonly id: string | null };
 }
 /** "Name: value" in half of the box. */
 export function fact(s: Sheet, label: string, value: string, color: string = COLOR.ink): Block {
@@ -259,8 +260,8 @@ export function runningHead(s: Sheet, r: Paper, page: number, pages: number): Bl
   const w = WIDE - 220;
   const quiet = { size: 11, high: 16, color: COLOR.muted, align: 'right' as const };
   const who = stack([
-    s.words(r.patient.name, w, { ...quiet, weight: 'semibold', color: COLOR.ink }),
-    s.line(`Patient ID ${r.patient.number}`, w, quiet),
+    s.words(r.who.name, w, { ...quiet, weight: 'semibold', color: COLOR.ink }),
+    ...(r.who.id === null ? [] : [s.line(`Patient ID ${r.who.id}`, w, quiet)]),
     s.line([r.number, `Page ${String(page)} of ${String(pages)}`].filter((t) => t !== '').join(' · '), w, quiet), // prettier-ignore
   ]);
   const lab = r.lab.logo

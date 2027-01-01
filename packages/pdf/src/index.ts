@@ -1,6 +1,7 @@
 // Report and invoice layouts, and the PDFs made from them (ADR-011).
 export { layOutReport } from './layout.js';
 export { invoiceFiles, layOutInvoice, type InvoiceSnapshot } from './invoice.js';
+export { layOutProviderInvoice, type ProviderInvoiceSnapshot } from './provider-invoice.js';
 export {
   A4,
   boxPath,

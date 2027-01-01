@@ -5,6 +5,7 @@ import {
   cancelProviderInvoice,
   changePaymentSplit,
   createProviderInvoice,
+  downloadProviderInvoice,
   getProvider,
   getProviderInvoice,
   HEADERS,
@@ -219,6 +220,22 @@ describe('one provider invoice (W-35)', () => {
       `/l/test-lab-a/finance/invoices/${id(902)}`,
     );
     expect(screen.getByText('Total, 3 visits')).toBeTruthy();
+  });
+
+  it('downloads its PDF', async () => {
+    const went = vi.fn();
+    vi.stubGlobal('location', { assign: went });
+    inLabAs('auditor');
+    shows(invoice);
+    const PDF = 'https://files.example.test/invoice.pdf';
+    const ready = { state: 'ready' as const, url: PDF, expiresAt: '2030-01-10T08:01:00.000Z' };
+    api.answer(downloadProviderInvoice, ready, `${URL}/pdf`);
+    await openIt();
+    await user.click(await button('Download PDF'));
+    await waitFor(() => {
+      expect(went).toHaveBeenCalledWith(PDF);
+    });
+    expect(api.calls(`POST ${URL}/pdf`)[0]?.body).toEqual({ use: 'save' });
   });
 
   it('says how late it is', async () => {

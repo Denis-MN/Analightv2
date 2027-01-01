@@ -1065,6 +1065,22 @@ test('a visit on credit is billed to its provider, who pays in two parts (REQ-PR
   await expect(amount).toHaveCount(0);
   await fitsPhones();
 
+  // The worker makes the PDF. The test answers for storage, as for a patient's invoice.
+  let link = '';
+  await adminPage.route(`${STORAGE}**`, async (route) => {
+    link = route.request().url();
+    await route.fulfill({
+      contentType: 'application/pdf',
+      headers: { 'content-disposition': 'attachment; filename="invoice.pdf"' },
+      body: '%PDF-synthetic',
+    });
+  });
+  const file = adminPage.waitForEvent('download', { timeout: 40_000 });
+  await adminPage.getByRole('button', { name: 'Download PDF' }).click();
+  expect((await file).suggestedFilename()).toBe('invoice.pdf');
+  expect(link).toMatch(/\/invoice_pdf\/.*X-Amz-Expires=60/);
+  await adminPage.unroute(`${STORAGE}**`);
+
   await adminPage.getByRole('link', { name: /^INV-/ }).click();
   await expect(adminPage.getByText(/^From PRV-.*, cheque TST-77$/)).toBeVisible();
   await adminPage.getByRole('link', { name: /^PRV-/ }).click();

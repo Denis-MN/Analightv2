@@ -19,19 +19,18 @@ import {
 } from '@labflow/contracts';
 import {
   billing,
-  files,
   invoiceDocuments,
   moneyCheck,
   patients,
   providers,
   type TenantDb,
 } from '@labflow/db';
-import { downloadLink } from '../files/files.js';
 import type { FileStorage } from '../files/storage.js';
 import { AppError } from '../http/errors.js';
 import { isMfaFresh, type Session } from '../http/guards.js';
 import type { addRoute, RouteDeps } from '../http/routes.js';
 import type { EmailQueue } from '../identity/email.js';
+import { pdfLinkOf } from './invoice-pdf.js';
 import { withinPatientLimit } from './patient-limit.js';
 
 type View = ResponseOf<typeof getInvoice>;
@@ -123,20 +122,13 @@ export function registerBillingRoutes(
   });
 
   add(app, deps, downloadInvoice, async ({ db, lab, params: { invoiceId }, body: { use } }) => {
-    const found = await invoiceDocuments.invoiceFile(db, invoiceId);
-    if (found === 'missing') throw new AppError('NOT_FOUND');
-    if (found === 'not_active') throw new AppError('LAB_NOT_VERIFIED');
-    if (found === 'preparing') return { state: 'preparing' as const };
-    const file = await files.getFile(db, found.fileId);
-    if (!file) throw new AppError('NOT_FOUND');
-    const link = downloadLink(storage, lab.labId, file, use);
-    await files.recordDownload(db, file.id, file.kind);
+    const link = await pdfLinkOf(db, storage, lab, 'patient', invoiceId, use);
     // Whoever takes payments hands it to the patient (D-46). An Auditor or a Doctor who
     // looks at it changes nothing.
-    if (lab.permissions.has('billing.payments.record')) {
+    if (link.state === 'ready' && lab.permissions.has('billing.payments.record')) {
       await invoiceDocuments.markSent(db, invoiceId);
     }
-    return { state: 'ready' as const, url: link.url, expiresAt: link.expiresAt.toISOString() };
+    return link;
   });
 
   add(app, deps, searchInvoices, async ({ db, body, lab }) => {

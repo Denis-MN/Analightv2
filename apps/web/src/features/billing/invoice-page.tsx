@@ -1,6 +1,6 @@
 // W-15: one patient invoice. REQ-FIN-02, REQ-FIN-04 to 07, REQ-PRV-02, REQ-PRV-04.
 // Emailing an invoice to a patient is not in Phase 1 (security/57).
-import type { ProviderPaymentMethod } from '@labflow/contracts';
+import { downloadInvoice, type ProviderPaymentMethod } from '@labflow/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Pencil } from 'lucide-react';
@@ -14,7 +14,7 @@ import {
 } from '../../shared/data/billing.js';
 import { priceLabel, type ActiveLab } from '../../shared/data/catalogue.js';
 import { INVOICE_STATUS } from '../../shared/data/visits.js';
-import { isApiError } from '../../shared/lib/api.js';
+import { call, isApiError } from '../../shared/lib/api.js';
 import { useCleared, useTitle, useWide } from '../../shared/lib/hooks.js';
 import { dayOf } from '../../shared/lib/labels.js';
 import { actionError } from '../../shared/lib/step-up.js';
@@ -239,7 +239,15 @@ function Loaded({
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {gives && <DownloadInvoice labId={labId} invoiceId={n.id} prints={prints} />}
+          {gives && (
+            <DownloadInvoice
+              labId={labId}
+              prints={prints}
+              link={(use) =>
+                call(downloadInvoice, { params: { labId, invoiceId: n.id }, body: { use } })
+              }
+            />
+          )}
           {may.cancel && changeable && (
             <Button
               variant="dangerOutline"
