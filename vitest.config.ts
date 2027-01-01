@@ -12,6 +12,7 @@ export default defineConfig({
       'apps/*/{src,test}/**/*.test.{ts,tsx}',
       'packages/*/{src,test}/**/*.test.{ts,tsx}',
       'tests/stack/**/*.test.ts',
+      'tools/*/test/**/*.test.ts',
     ],
     // Database tests run separately: pnpm test:db (vitest.db.config.ts).
     // Login service and mail tests too: pnpm test:gotrue (vitest.gotrue.config.ts),
