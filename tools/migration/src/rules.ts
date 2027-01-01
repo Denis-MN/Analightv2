@@ -113,6 +113,9 @@ export function plainText(value: string): { readonly text: string; readonly chan
     if (next === text) break;
     text = next;
   }
+  // Nothing that could still start a tag, closed or not (security/72). A space and not a cut:
+  // "a<b" in a note must not become "ab".
+  text = text.replace(/<(?=[a-z/!?])/gi, '< ');
   return { text: text === value ? value : text.trim(), changed: text !== value };
 }
 

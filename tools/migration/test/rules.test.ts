@@ -29,7 +29,7 @@ describe('money (L4, REQ-MIG-07)', () => {
 describe('text (REQ-MIG-12, MA-04)', () => {
   it.each([
     ['WBC < 4 and > 2', 'WBC < 4 and > 2', false],
-    ['a<b', 'a<b', false],
+    ['a<b', 'a< b', true],
     ['<p>One</p><p>Two</p>', 'One\nTwo', true],
     ['Hi<script>alert(1)</script>', 'Hi', true],
     ['<img src=x onerror=alert(1)>ok', 'ok', true],
@@ -37,7 +37,11 @@ describe('text (REQ-MIG-12, MA-04)', () => {
     ['&amp;lt;b&amp;gt;ok', 'ok', true],
     ['<scr<b>ipt>alert(1)</script>', 'alert(1)', true],
     ['<!-- x -->ok', 'ok', true],
-    ['<!-- never closed', '<!-- never closed', false],
+    ['<!-- never closed', '< !-- never closed', true],
+    ['&lt;script src=x', '< script src=x', true],
+    ['&amp;lt;img src=x onerror=alert(1) ', '< img src=x onerror=alert(1)', true],
+    ['</script', '< /script', true],
+    ['<?xml', '< ?xml', true],
     ['<SCRIPT >alert(1)</SCRIPT >ok', 'ok', true],
     ['<script>never closed', 'never closed', true],
     ['<br/>ok<svg/onload=alert(1)>', 'ok', true],
@@ -46,6 +50,18 @@ describe('text (REQ-MIG-12, MA-04)', () => {
   ])('%s', (value, text, changed) => {
     expect(rules.plainText(value)).toEqual({ text, changed });
   });
+});
+
+it('never leaves the start of a tag, whatever is mixed (security/72)', () => {
+  const parts = ['<', '&lt;', '&amp;lt;', 'script', '<b>', '</', '!--', '-->', '>', '&gt;', ' ', 'x', '<!--', '?']; // prettier-ignore
+  let n = 1;
+  const pick = (): string => parts[(n = (n * 48_271) % 2_147_483_647) % parts.length] ?? '';
+  for (let k = 0; k < 20_000; k += 1) {
+    const { text } = rules.plainText(Array.from({ length: 8 }, pick).join(''));
+    expect(text).not.toMatch(/<[a-z/!?]/i);
+    // Once more changes nothing.
+    expect(rules.plainText(text).text).toBe(text);
+  }
 });
 
 it('classes a result by its age or its report (D-22, REQ-MIG-04)', () => {
