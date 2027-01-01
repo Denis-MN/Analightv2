@@ -30,6 +30,26 @@ export function LockScreen({ labName }: { readonly labName: string | null }) {
     void router.navigate({ to: '/login', replace: true });
   };
 
+  const refused = async (e: unknown): Promise<void> => {
+    setPassword('');
+    if (isApiError(e, 'LOGIN_FAILED', 'UNAUTHENTICATED')) {
+      // The fifth wrong try ends the session. The API answers the same way,
+      // so ask it who is signed in.
+      const me = await client.query({ ...meQuery, staleTime: 0 }).catch(() => undefined);
+      if (me === null) {
+        endLocally(client, 'Too many wrong tries. Sign in again to continue.');
+        tellOtherTabs({ kind: 'signed_out' });
+        toSignIn();
+        return;
+      }
+      setError("That password doesn't match.");
+    } else if (isApiError(e)) {
+      if (e.retryAfter !== null) wait(e.retryAfter);
+      if (e.code !== 'RATE_LIMITED') setError(e.message);
+    } else setError('Something went wrong. Try again.');
+    input.current?.focus();
+  };
+
   const submit = async (event: SyntheticEvent): Promise<void> => {
     event.preventDefault();
     if (busy || left > 0) return;
@@ -37,33 +57,18 @@ export function LockScreen({ labName }: { readonly labName: string | null }) {
     setError(null);
     try {
       await call(unlock, { body: { password }, quiet: true });
-      tellOtherTabs({ kind: 'unlocked' });
-      locked.set(false);
-      // Not the two-step setup: asking again would make a new key under someone
-      // who has just scanned the first one.
-      await client.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'mfa-setup' });
-      await router.invalidate();
     } catch (e) {
-      setPassword('');
-      if (isApiError(e, 'LOGIN_FAILED', 'UNAUTHENTICATED')) {
-        // The fifth wrong try ends the session. The API answers the same way,
-        // so ask it who is signed in.
-        const me = await client.query({ ...meQuery, staleTime: 0 }).catch(() => undefined);
-        if (me === null) {
-          endLocally(client, 'Too many wrong tries. Sign in again to continue.');
-          tellOtherTabs({ kind: 'signed_out' });
-          toSignIn();
-          return;
-        }
-        setError("That password doesn't match.");
-      } else if (isApiError(e)) {
-        if (e.retryAfter !== null) wait(e.retryAfter);
-        if (e.code !== 'RATE_LIMITED') setError(e.message);
-      } else setError('Something went wrong. Try again.');
-      input.current?.focus();
-    } finally {
+      await refused(e);
       setBusy(false);
+      return;
     }
+    tellOtherTabs({ kind: 'unlocked' });
+    // This screen is gone from here on, so nothing below may change it.
+    locked.set(false);
+    // Not the two-step setup: asking again would make a new key under someone
+    // who has just scanned the first one.
+    await client.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'mfa-setup' });
+    await router.invalidate();
   };
 
   const firstName = user?.fullName.trim().split(/\s+/)[0];
