@@ -59,7 +59,7 @@ jobs:
           for f in $files $prev; do
             case "$f" in
               packages/db/*|packages/config/*|packages/contracts/*|packages/storage/*|eslint.config.js|\
-              apps/api/*|apps/worker/*|\
+              apps/api/*|apps/worker/*|apps/web/src/features/auth/*|\
               tests/*|packages/*/test/*|vitest*.config.ts|turbo.json|tsconfig.json|\
               apps/*/package.json|packages/*/package.json|\
               apps/*/tsconfig*.json|packages/*/tsconfig*.json|\

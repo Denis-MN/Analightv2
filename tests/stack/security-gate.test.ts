@@ -58,6 +58,9 @@ describe('security review gate', () => {
     '.dockerignore',
     'scripts/prod.mjs',
     'tools/migration/src/rules.ts',
+    // security/73
+    'apps/web/src/features/auth/lock-screen.tsx',
+    'apps/api/src/identity/auth.ts',
     'playwright.config.ts',
     'tests/e2e/smoke.spec.ts',
     'tests/prod/stack.test.ts',
@@ -95,6 +98,7 @@ describe('security review gate', () => {
 
   it.each([
     'apps/web/src/routes/lab-picker.tsx',
+    'apps/web/src/features/patients/patient-page.tsx',
     'packages/tokens/src/index.ts',
     'packages/pdf/src/index.ts',
     'README.md',

@@ -14,6 +14,9 @@
 /apps/api/                 @Denis-MN
 /apps/worker/              @Denis-MN
 
+# The sign-in and lock screens (security/73)
+/apps/web/src/features/auth/ @Denis-MN
+
 # Tests and test config: skipping or weakening the isolation suite needs review
 /tests/                    @Denis-MN
 /packages/*/test/          @Denis-MN
