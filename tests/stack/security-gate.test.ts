@@ -57,6 +57,7 @@ describe('security review gate', () => {
     'docker/prod/initdb/01-provision.sh',
     '.dockerignore',
     'scripts/prod.mjs',
+    'tools/migration/src/rules.ts',
     'playwright.config.ts',
     'tests/e2e/smoke.spec.ts',
     'tests/prod/stack.test.ts',
