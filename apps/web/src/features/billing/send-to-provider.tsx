@@ -1,10 +1,11 @@
 // "Email to provider" on W-35, and what became of it. REQ-PRV-05, D-120.
 import { sendProviderInvoice } from '@labflow/contracts';
-import { useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useId, useState } from 'react';
 import { billingKey } from '../../shared/data/billing.js';
 import type { ProviderInvoice } from '../../shared/data/provider-billing.js';
-import { call } from '../../shared/lib/api.js';
+import { providerQuery, providersKey } from '../../shared/data/providers.js';
+import { call, isApiError } from '../../shared/lib/api.js';
 import { actionError } from '../../shared/lib/step-up.js';
 import { Button } from '../../shared/ui/button.js';
 import { toast } from '../../shared/ui/toast.js';
@@ -37,16 +38,29 @@ export function SentLine({ sent }: { readonly sent: Sent }) {
 
 export function SendToProvider({
   labId,
+  providerId,
   providerInvoiceId,
   again,
 }: {
   readonly labId: string;
+  readonly providerId: string;
   readonly providerInvoiceId: string;
   readonly again: boolean;
 }) {
   const client = useQueryClient();
   const [busy, setBusy] = useState(false);
   const here = useHere();
+  const line = useId();
+  // The server says no as well, when this changed just now.
+  const provider = useQuery(providerQuery(labId, providerId)).data;
+  const missing =
+    provider === undefined
+      ? null
+      : provider.inactive !== null
+        ? 'This provider is switched off. Switch it on to send.'
+        : provider.billingEmail === null
+          ? 'This provider has no billing email. Add it on the provider first.'
+          : null;
   const send = async (): Promise<void> => {
     setBusy(true);
     try {
@@ -64,13 +78,29 @@ export function SendToProvider({
     } catch (error) {
       const problem = actionError(error);
       if (problem !== null) toast(problem);
+      if (isApiError(error, 'PROVIDER_NO_ADDRESS')) {
+        await client.invalidateQueries({ queryKey: providersKey(labId) });
+      }
     } finally {
       setBusy(false);
     }
   };
   return (
-    <Button busy={busy} onClick={() => void send()}>
-      {again ? 'Send again' : 'Email to provider'}
-    </Button>
+    <div className="flex max-w-[260px] flex-col gap-1">
+      <Button
+        className="self-start"
+        busy={busy}
+        disabled={missing !== null}
+        aria-describedby={missing === null ? undefined : line}
+        onClick={() => void send()}
+      >
+        {again ? 'Send again' : 'Email to provider'}
+      </Button>
+      {missing !== null && (
+        <p id={line} className="text-small text-muted">
+          {missing}
+        </p>
+      )}
+    </div>
   );
 }
