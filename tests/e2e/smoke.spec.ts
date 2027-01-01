@@ -1183,7 +1183,6 @@ test('the finance overview has the money of today (REQ-DSH-02)', async () => {
   await expect(adminPage.getByText('Nothing is overdue.')).toBeVisible();
   await adminPage.getByRole('button', { name: '90 days' }).click();
   await fitsPhones();
-  await adminPage.screenshot({});
   // The longest menu, on a low screen: its last page is still in reach.
   await main.getByRole('link', { name: 'Lab settings' }).click();
   await expect(adminPage).toHaveURL(/\/settings\//);
