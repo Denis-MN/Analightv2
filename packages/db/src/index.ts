@@ -89,6 +89,7 @@ export * as invoiceDocuments from './billing/documents.js';
 export * as visits from './visits/store.js';
 export * as results from './results/store.js';
 export * as trends from './results/trends.js';
+export * as notifications from './notifications/store.js';
 export * as approvals from './results/approvals.js';
 export {
   benchOverview,

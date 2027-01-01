@@ -14,6 +14,7 @@ import { registerBillingRoutes } from './billing.js';
 import { registerProviderBillingRoutes } from './provider-billing.js';
 import { registerProviderLinkRoutes } from './provider-link.js';
 import { registerActivityRoutes } from './activity.js';
+import { registerNotificationRoutes } from './notifications.js';
 import { registerBookingRoutes } from './bookings.js';
 import { registerReportRoutes } from './reports.js';
 import { registerRequestFormRoutes } from './request-forms.js';
@@ -72,6 +73,7 @@ export function registerRoutes(
   registerFinanceRoutes(app, deps, add);
   registerDashboardRoutes(app, deps, identity.email, add);
   registerActivityRoutes(app, deps, add);
+  registerNotificationRoutes(app, deps, add);
   registerProviderLinkRoutes(app, deps, identity, storage, add);
   registerResultRoutes(app, deps, identity.email, add);
   registerTrendRoutes(app, deps, storage, add);

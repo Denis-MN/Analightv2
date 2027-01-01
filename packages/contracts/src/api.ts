@@ -3,6 +3,7 @@
 import { z } from 'zod';
 import { AUTH_ROUTES } from './auth.js';
 import { searchActivity } from './activity.js';
+import { getNotifications, readNotifications } from './notifications.js';
 import { BILLING_ROUTES } from './billing.js';
 import { BOOKING_ROUTES } from './bookings.js';
 import { CATALOG_IMPORT_ROUTES } from './catalog-import.js';
@@ -77,6 +78,8 @@ export const API_ROUTES: readonly RouteContract[] = [
   getBenchOverview,
   getWaitingApprovals,
   searchActivity,
+  getNotifications,
+  readNotifications,
   ...RESULT_ROUTES,
   ...TREND_ROUTES,
   ...APPROVAL_ROUTES,
