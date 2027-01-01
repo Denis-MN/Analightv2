@@ -408,6 +408,8 @@ const BILLABLE = 'read.list_billable_patients';
 const PROVIDER_INVOICE = 'read.provider_invoice_patients';
 /** And the patients a provider pays for. */
 const PROVIDER_PATIENTS = 'read.list_provider_patients';
+/** And the lists of the first page (security/68). */
+const DASHBOARD = 'read.dashboard';
 const COUNTED_INVOICE = 'read.provider_invoice_counted';
 const LIMIT_REACHED = 'read.patient_limit_reached';
 
@@ -437,7 +439,7 @@ export async function shownLastHour(
            AND e.occurred_at > now() - interval '1 hour'
            AND e.action IN (${SEARCHED}, ${PAST_BOOKINGS}, ${PAST_WORKLIST}, ${SEARCHED_REPORTS},
                             ${SEARCHED_INVOICES}, ${BILLABLE}, ${PROVIDER_INVOICE},
-                            ${PROVIDER_PATIENTS})
+                            ${PROVIDER_PATIENTS}, ${DASHBOARD})
            AND e.actor_user_id = app.current_user_id()`,
   );
   return {
@@ -479,6 +481,19 @@ export const recordInvoiceSearch = (
     entityType: 'lab',
     entityId: labId,
     counts: seen,
+  });
+
+/** How many rows each list of the first page showed (security/68). Never a name. */
+export const recordDashboard = (
+  tx: TenantDb,
+  labId: string,
+  lists: Readonly<Record<string, number>>,
+) =>
+  recordRead(tx, {
+    action: DASHBOARD,
+    entityType: 'lab',
+    entityId: labId,
+    counts: { ...lists, shown: Object.values(lists).reduce((sum, n) => sum + n, 0) },
   });
 
 /** How many patients a provider's visits to bill showed (security/60). */

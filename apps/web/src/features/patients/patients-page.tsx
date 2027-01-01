@@ -20,7 +20,16 @@ import {
 } from '../../shared/data/patients.js';
 import { RegisterDialog } from './patient-dialog.js';
 
-export function PatientsPage({ active }: { readonly active: ActiveLab }) {
+export function PatientsPage({
+  active,
+  registering,
+  onRegistering,
+}: {
+  readonly active: ActiveLab;
+  /** The dialog is open. In the address, so the dashboard can link to it. */
+  readonly registering: boolean;
+  readonly onRegistering: (open: boolean) => void;
+}) {
   useTitle('Patients');
   const { lab, permissions } = active;
   const wide = useWide();
@@ -28,14 +37,13 @@ export function PatientsPage({ active }: { readonly active: ActiveLab }) {
   const [typed, setTyped] = useState('');
   const [includeDeactivated, setIncludeDeactivated] = useState(false);
   const [page, setPage] = useState(1);
-  const [registering, setRegistering] = useState(false);
   const term = useSettled(typed.trim());
 
   // Before the licence is checked too: the dialog then says why not yet (W-03).
   const canRegister = wide && lab.status !== 'suspended' && permissions.includes('patients.create');
   const register = canRegister
     ? () => {
-        setRegistering(true);
+        onRegistering(true);
       }
     : null;
   return (
@@ -86,11 +94,11 @@ export function PatientsPage({ active }: { readonly active: ActiveLab }) {
           onRegister={register}
         />
       )}
-      {registering && (
+      {registering && canRegister && (
         <RegisterDialog
           active={active}
           onClose={() => {
-            setRegistering(false);
+            onRegistering(false);
           }}
         />
       )}

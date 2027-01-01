@@ -776,7 +776,7 @@ test('a Doctor sends a result back, and approves it once it is entered again', a
   await visit.getByRole('button', { name: /^Test Patient/ }).click();
   await approve.click();
   await expect(adminPage.getByText('Approved. Results released.')).toBeVisible();
-  await expect(adminPage.getByText('Nothing waiting. Well done.')).toBeVisible();
+  await expect(adminPage.getByText('Nothing waiting for approval.')).toBeVisible();
   await adminPage.getByRole('button', { name: 'Approved today · 1' }).click();
   await visit.getByRole('button', { name: /^Test Patient/ }).click();
   await expect(visit.getByText(/^Approved .* by Test Admin$/)).toBeVisible();
@@ -1040,6 +1040,17 @@ test('a Lab Admin sees what took money off the books today (D-125)', async () =>
   ).toBeVisible();
   await expect(adminPage.getByRole('row', { name: /^Voided payments 1 KES 800 Test Admin$/ })).toBeVisible(); // prettier-ignore
   await fitsPhones();
+  // The short lists, with names (security/68). All is paid, and the report is out.
+  const card = (title: string) =>
+    adminPage.locator('section', { has: adminPage.getByRole('heading', { name: title }) });
+  await expect(card('Recently released').getByRole('listitem')).toHaveCount(1);
+  await expect(card('Balances to collect')).toContainText('Nobody owes anything for today.');
+  await fitsPhones();
+  await adminPage.getByRole('link', { name: 'Register patient' }).click();
+  await expect(adminPage.getByRole('dialog', { name: 'Register patient' })).toBeVisible();
+  await adminPage.keyboard.press('Escape');
+  await expect(adminPage.getByRole('dialog')).toHaveCount(0);
+  expect(adminPage.url()).toMatch(/\/patients$/);
 });
 
 test('a visit on credit is billed to its provider, who pays in two parts (REQ-PRV-05, REQ-PRV-06)', async ({

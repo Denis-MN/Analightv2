@@ -61,6 +61,10 @@ type Options<C extends RouteContract> = Omit<CallOptions, 'params' | 'body'> &
 type Args<C extends RouteContract> =
   Partial<Options<C>> extends Options<C> ? [options?: Options<C>] : [options: Options<C>];
 
+let changedAt = 0;
+/** When this tab last changed something in the lab. What was loaded before may be old. */
+export const lastChange = (): number => changedAt;
+
 let csrf: string | null = null;
 
 /** Sign-in steps answer with a new token bound to the new session. */
@@ -140,6 +144,7 @@ async function send(contract: RouteContract, options: CallOptions): Promise<unkn
     );
   }
   if (!response.ok) throw await problemFrom(response);
+  if (mutating && !contract.reads) changedAt = Date.now();
   const answer: unknown = response.status === 204 ? null : await response.json();
   const parsed = contract.response.safeParse(answer);
   if (!parsed.success) {

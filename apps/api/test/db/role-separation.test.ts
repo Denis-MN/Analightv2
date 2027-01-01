@@ -240,6 +240,8 @@ const SAMPLES: Readonly<Record<string, () => readonly Sample[]>> = {
   getFinanceOverview: () => [{}],
   getDashboard: () => [{}],
   getBenchOverview: () => [{}],
+  getDashboardLists: () => [{}],
+  getWaitingApprovals: () => [{}],
   getProviderBalances: () => [{}],
   listAllProviderInvoices: () => [{}],
   getProviderActivity: () => [{ params: { providerId }, query: '?from=2030-01-01&to=2030-01-31' }],

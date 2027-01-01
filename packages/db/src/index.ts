@@ -84,7 +84,14 @@ export * as visits from './visits/store.js';
 export * as results from './results/store.js';
 export * as trends from './results/trends.js';
 export * as approvals from './results/approvals.js';
-export { benchOverview, frontDesk, type Part as DashboardPart } from './results/dashboard.js';
+export {
+  benchOverview,
+  expectedToday,
+  frontDesk,
+  owedToday,
+  recentReports,
+  type Part as DashboardPart,
+} from './results/dashboard.js';
 export * as catalog from './catalog/store.js';
 export * as patients from './patients/store.js';
 export * as providers from './providers/store.js';

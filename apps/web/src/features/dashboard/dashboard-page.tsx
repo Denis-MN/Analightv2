@@ -1,5 +1,5 @@
 // W-01: the lab today. REQ-DSH-01, REQ-DSH-03, REQ-ACC-04, REQ-ACC-23. Every part shows by
-// permission, never by role name. Counts only: what the API may not say is null.
+// permission, never by role name. What the API may not say is null.
 import { DASHBOARD_DAYS, type Permission } from '@labflow/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -17,6 +17,7 @@ import { Button, buttonClass } from '../../shared/ui/button.js';
 import { DayCard } from '../../shared/ui/day-chart.js';
 import { Badge, Card, ErrorNote, textLink } from '../../shared/ui/surface.js';
 import { Tile, TILES } from '../../shared/ui/tile.js';
+import { DeskLists, WaitingForYou } from './lists.js';
 
 const TITLE = /^(dr|prof|mr|mrs|ms|miss)\.?$/i;
 /** "Test" of "Dr. Test User 1". */
@@ -64,16 +65,24 @@ export function DashboardPage({
             {desk.data && `${weekday.format(Date.parse(desk.data.today))}. `}Here is your lab today.
           </p>
         </div>
-        {can('orders.create') && lab.status === 'active' && (
-          // A visit starts on the patient's page.
-          <Link
-            to="/l/$labSlug/patients"
-            params={params}
-            className={`${buttonClass('primary')} max-md:hidden`}
-          >
-            Order tests
-          </Link>
-        )}
+        <div className="flex flex-wrap gap-3 max-md:hidden">
+          {can('patients.create') && lab.status !== 'suspended' && (
+            <Link
+              to="/l/$labSlug/patients"
+              params={params}
+              search={{ register: true }}
+              className={buttonClass('secondary')}
+            >
+              Register patient
+            </Link>
+          )}
+          {can('orders.create') && lab.status === 'active' && (
+            // A visit starts on the patient's page.
+            <Link to="/l/$labSlug/patients" params={params} className={buttonClass('primary')}>
+              Order tests
+            </Link>
+          )}
+        </div>
       </div>
       {wrong && (
         <>
@@ -97,7 +106,11 @@ export function DashboardPage({
         <>
           {desk.data && <Tiles labSlug={lab.slug} desk={desk.data} bench={bench.data} />}
           {desk.data?.started === false && can('settings.read') && <GetStarted active={active} />}
+          {bench.data?.approval && <WaitingForYou lab={lab} waiting={bench.data.approval.visits} />}
           {bench.data && <TestsDone bench={bench.data} />}
+          {(can('reports.read') ||
+            can('bookings.read') ||
+            (can('billing.read') && can('billing.payments.record'))) && <DeskLists lab={lab} />}
         </>
       )}
       {moneyCheck}
